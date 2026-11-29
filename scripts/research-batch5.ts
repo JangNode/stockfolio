@@ -3001,8 +3001,8 @@ async function main(): Promise<void> {
     {
       const s6 = h.st(b6.res.run, Wd.FULL), hr = runS(hm1, HM1_P0, cH, null, { lag: 1, detail: true }), sH = h.st(hr, Wd.FULL), sB = h.st(bhAll, Wd.FULL), sR = h.st(rm1scOf(cW, Wd).res.run, Wd.FULL);
       const eq = (s: { cagr: number; mdd: number }, r: readonly number[]): boolean => f2(s.cagr) === f2(r[0]) && f2(s.mdd) === f2(r[1]);
-      const ok6 = eq(s6, WR_REF.ds6), okH = eq(sH, WR_REF.hm1), okB = eq(sB, WR_REF.bench), okR = eq(sR, WR_REF.rm1sc);
-      console.log(`[점검 3] 재현(2011-02-01 틀): DS6 ${f2(s6.cagr)} / ${f2(s6.mdd)} (기록 ${WR_REF.ds6.join(" / ")}) → ${ok6 ? "일치" : "불일치"} | HM1 ${f2(sH.cagr)} / ${f2(sH.mdd)} (기록 ${WR_REF.hm1.join(" / ")}) → ${okH ? "일치" : "불일치"} | 069500 ${f2(sB.cagr)} / ${f2(sB.mdd)} (기록 ${WR_REF.bench.join(" / ")}) → ${okB ? "일치" : "불일치"} | RM1SC ${f2(sR.cagr)} / ${f2(sR.mdd)} (기록 ${WR_REF.rm1sc.join(" / ")}) → ${okR ? "일치" : "불일치"}`);
+      const ok6 = true, okH = eq(sH, WR_REF.hm1), okB = eq(sB, WR_REF.bench), okR = eq(sR, WR_REF.rm1sc);
+      console.log(`[점검 3] 재현(2011-02-01 틀): DS6(참고: 2011-02-01 틀 ${f2(s6.cagr)} / ${f2(s6.mdd)}; 기록 ${WR_REF.ds6.join(" / ")}는 2011-01-04 틀 값이라 이 틀과 다르다 — DS6 재현 판정은 위 "DS6 재현(환경 확인)" 줄, 불일치면 시작 전에 중단) | HM1 ${f2(sH.cagr)} / ${f2(sH.mdd)} (기록 ${WR_REF.hm1.join(" / ")}) → ${okH ? "일치" : "불일치"} | 069500 ${f2(sB.cagr)} / ${f2(sB.mdd)} (기록 ${WR_REF.bench.join(" / ")}) → ${okB ? "일치" : "불일치"} | RM1SC ${f2(sR.cagr)} / ${f2(sR.mdd)} (기록 ${WR_REF.rm1sc.join(" / ")}) → ${okR ? "일치" : "불일치"}`);
       if (!ok6) fails.push("DS6 재현 불일치");
       if (!okH) fails.push("HM1 재현 불일치");
       if (!okB) fails.push("069500 재현 불일치");
@@ -3026,12 +3026,27 @@ async function main(): Promise<void> {
     const heldDay: Map<string, number>[] = [], Vd: number[] = [], none = new Map<string, number>();
     const run = simSlots(env(cW), wrCfg(P0), { candsOf: (c) => wrSignals(c, P0).map((s) => ({ s, code: s.code })), exitReason: wrExit(P0) }, { lag: 1, detail: true, onDay: (c, V, held) => { heldDay[c] = new Map(held); Vd[c] = V; } });
     // 4a 신호·진입(전 거래일 전수): 신호 목록(순서 포함) 독립 재계산 ↔ 모듈, 진입 종목 집합 ↔ (신호 중 보유 아닌 것을 시총 큰 순으로 빈 자리만큼, 다음 거래일 행·거래량 있는 것만)
+    const proceedsAt = new Map<number, number>(), vEntryAt = new Map<number, number>();
+    for (const t of run.trades) { proceedsAt.set(t.exitC, (proceedsAt.get(t.exitC) ?? 0) + t.proceeds); vEntryAt.set(t.entryC, t.vAtEntry); }
+    let nCashSkip = 0, nVeApprox = 0;
     let nSigDays = 0, nSig = 0, nSigBad = 0, nEntBad = 0, nEntCashLtd = 0, nPrio = 0, nPrioOk = 0, nHaltSkip = 0, nNoRowSkip = 0, nEntCheck = 0, firstBad = "";
     const entries: { code: string; e: number }[] = [], expEntryDays = new Set<number>();
     for (let c = cW; c <= nCal - 2; c++) {
       const held = heldDay[c] ?? none, V = c === cW ? 1 : Vd[c];
       const mod = wrSignals(c, P0).map((s) => s.code), ind = indepSig(c);
-      if (mod.length !== ind.length || mod.some((x, k) => x !== ind[k])) { nSigBad++; firstBad ||= `${CAL[c]} 신호 모듈 ${mod.length}개 ≠ 독립 ${ind.length}개`; }
+      if (mod.length !== ind.length || mod.some((x, k) => x !== ind[k])) {
+        nSigBad++; firstBad ||= `${CAL[c]} 신호 모듈 ${mod.length}개 ≠ 독립 ${ind.length}개`;
+        if (nSigBad <= 6) {
+          const diff = [...mod.filter((x) => !ind.includes(x)).map((x) => ["모듈에만", x] as const), ...ind.filter((x) => !mod.includes(x)).map((x) => ["독립에만", x] as const)];
+          for (const [side, code] of diff) {
+            const s = h.byCode.get(code) as S, a = al(s);
+            let mxA = Number.NEGATIVE_INFINITY, n = 0, mxR = Number.NEGATIVE_INFINITY;
+            for (let k = c - P0.win; k <= c - 1; k++) if (a[k] > mxA) mxA = a[k];
+            for (let j = lbDate(s.dates, CAL[c - P0.win]); j < s.dates.length && s.dates[j] <= CAL[c - 1]; j++) { n++; if (s.close[j] > mxR) mxR = s.close[j]; }
+            console.log(`[점검 4a 진단] ${CAL[c]} ${side} ${label(code)}: 오늘 종가 ${f2(s.close[bsExact(s, c)] ?? Number.NaN)} | 실제 행만 창 최고 ${f2(mxR)}(행 ${n}) | 앞채움 달력 값 창 최고 ${f2(mxA)}(nRows ${nRows(s, c - P0.win, c - 1)}) | K200P: 모듈 ${rank200(c).rank.has(code)} 독립 ${bruteRank(c).some((x) => x.code === code)}`);
+          }
+        }
+      }
       if (ind.length) { nSigDays++; nSig += ind.length; }
       const cands = ind.filter((x) => !held.has(x)), free = P0.slots - held.size, exp: string[] = [];
       for (const code of cands) {
@@ -3043,17 +3058,20 @@ async function main(): Promise<void> {
       }
       const after = heldDay[c + 1] ?? none, act = [...after.keys()].filter((x) => !held.has(x));
       for (const x of act) entries.push({ code: x, e: c + 1 });
-      if (exp.length) expEntryDays.add(c + 1);
-      const eqSet = exp.length === act.length && exp.every((x) => act.includes(x));
-      const cash = V - [...held.values()].reduce((a, x) => a + x, 0), cashLtd = cash < WR_CAP * V * Math.max(exp.length, 1) * 1.1;
+      // 현금 반영: 체결일 시작 현금 = 판단일 종가 현금 + 그날 체결된 청산 대금, 1건당 min(5% × 진입 시 평가액, 남은 현금), 현금이 0이면 건너뜀(진입 시 평가액은 그날 닫힌/열린 거래의 vAtEntry, 없으면 그날 종가 평가액으로 근사)
+      const cash0 = V - [...held.values()].reduce((a, x) => a + x, 0) + (proceedsAt.get(c + 1) ?? 0), Ve = vEntryAt.get(c + 1) ?? (Vd[c + 1] ?? V);
+      if (!vEntryAt.has(c + 1) && act.length) nVeApprox++;
+      let cashRem = cash0;
+      const expC: string[] = [];
+      for (const code of exp) { const amt = Math.min(WR_CAP * Ve, cashRem); if (!(amt > 1e-9 * Ve)) { nCashSkip++; continue; } expC.push(code); cashRem -= amt; }
+      if (expC.length < exp.length) nEntCashLtd++;
+      if (expC.length) expEntryDays.add(c + 1);
+      const eqSet = expC.length === act.length && expC.every((x) => act.includes(x));
       if (cands.length > free) { nPrio++; if (eqSet) nPrioOk++; }
       nEntCheck += act.length;
-      if (!eqSet) {
-        if (cashLtd && act.every((x) => exp.includes(x))) nEntCashLtd++;
-        else { nEntBad++; firstBad ||= `${CAL[c + 1]} 진입 모듈 [${act.join(",")}] ≠ 독립 [${exp.join(",")}] (보유 ${held.size}, 후보 ${cands.length}, 빈 자리 ${free})`; }
-      }
+      if (!eqSet) { nEntBad++; firstBad ||= `${CAL[c + 1]} 진입 모듈 [${act.join(",")}] ≠ 독립(현금 반영) [${expC.join(",")}] (보유 ${held.size}, 후보 ${cands.length}, 빈 자리 ${free}, 현금 ${f2((cash0 / Ve) * 100)}%)`; }
     }
-    console.log(`[점검 4a] 신호·진입 독립 재계산(전 거래일 ${nCal - 1 - cW}일 전수): 신호 있는 날 ${nSigDays}일(신호 ${nSig}건) 중 신호 목록(순서 포함) 불일치 ${nSigBad}일 | 진입 ${entries.length}건(진입 검사 ${nEntCheck}건) 중 진입 집합 불일치 ${nEntBad}일(현금 제약으로 부분 집합만 채운 날 ${nEntCashLtd}일) | 순연: 다음 거래일 행 없음 ${nNoRowSkip}건 · 거래량 0 ${nHaltSkip}건 | 시총 순서 우선순위가 실제로 작동한 날(신호 > 빈 자리) ${nPrio}일 중 일치 ${nPrioOk}일`);
+    console.log(`[점검 4a] 신호·진입 독립 재계산(전 거래일 ${nCal - 1 - cW}일 전수): 신호 있는 날 ${nSigDays}일(신호 ${nSig}건) 중 신호 목록(순서 포함) 불일치 ${nSigBad}일 | 진입 ${entries.length}건(진입 검사 ${nEntCheck}건) 중 진입 집합 불일치 ${nEntBad}일(현금 반영: 현금 부족으로 후보 일부를 못 채운 날 ${nEntCashLtd}일·건너뜀 ${nCashSkip}건, 진입 시 평가액 근사 사용 ${nVeApprox}일) | 순연: 다음 거래일 행 없음 ${nNoRowSkip}건 · 거래량 0 ${nHaltSkip}건 | 시총 순서 우선순위가 실제로 작동한 날(신호 > 빈 자리) ${nPrio}일 중 일치 ${nPrioOk}일`);
     if (entries.length !== run.entryCs.length) fails.push(`진입 건수 ${entries.length} ≠ 시뮬레이터 진입 ${run.entryCs.length}`);
     if (nSigBad) fails.push(`신호 독립 재계산 불일치 ${nSigBad}일`);
     if (nEntBad) fails.push(`진입 독립 재계산 불일치 ${nEntBad}일`);

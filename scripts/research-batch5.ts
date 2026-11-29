@@ -1365,9 +1365,10 @@ async function main(): Promise<void> {
     for (const s of rank200(c).list) {
       if (rowAt(s, c) === undefined) continue;
       if (nRows(s, c - P.win, c - 1) < P.minValid) continue;
+      // 창 최고 종가는 창 안 실제 가격 행만으로 구한다(행 없는 날의 앞채움 값은 창 이전 종가일 수 있어 쓰지 않는다 — 사전 점검 run 46221473251에서 발견·수정, 시험 전).
       const a = al(s);
       let mx = Number.NEGATIVE_INFINITY;
-      for (let k = c - P.win; k <= c - 1; k++) if (a[k] > mx) mx = a[k];
+      for (let k = c - P.win; k <= c - 1; k++) if (rowAt(s, k) !== undefined && a[k] > mx) mx = a[k];
       if (a[c] > mx) out.push(s);
     }
     return out;

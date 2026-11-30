@@ -2,15 +2,15 @@
 
 사용자 요청(2026-11-29)으로 미국 시장 스크리닝을 일시 중지한다. **삭제는 하지 않는다** — 일정만 비활성화하며 코드·테이블·데이터·Storage는 그대로다. 한국 시장 스크리닝·운영 코드와 데이터는 건드리지 않는다.
 
-- 중지 일시: **(적용 후 기입)** — 마이그레이션 `20261129040000_pause_us_screening_cron.sql`을 "Apply Supabase Migrations"로 적용한 시각(KST)
-- 현재 상태: PR 검토 대기, **미적용(스크리닝은 아직 도는 중)**
+- 중지 일시: **2026-11-30(정확한 시각 미기록)**
+- 현재 상태: **적용 완료(2026-11-30, SQL Editor 직접 실행, 두 잡 active=false 확인)** — 경위는 아래 "적용 경위" 참고
 
 ## 중지한 항목 (미국 전용)
 
-| 항목 | 종류 | 원래 일정 | 중지 방법 | jobid(적용 로그 notice에서 기입) |
+| 항목 | 종류 | 원래 일정 | 중지 방법 | jobid |
 |---|---|---|---|---|
-| `trigger-us-screening-edt` | Supabase pg_cron | `0 19 * * 1-5` (UTC, 서머타임 시 뉴욕 15:00) | `cron.alter_job(jobid, active := false)` | (기입) |
-| `trigger-us-screening-est` | Supabase pg_cron | `0 20 * * 1-5` (UTC, 표준시 시 뉴욕 15:00) | 위와 같음 | (기입) |
+| `trigger-us-screening-edt` | Supabase pg_cron | `0 19 * * 1-5` (UTC, 서머타임 시 뉴욕 15:00) | `cron.alter_job(jobid, active := false)` | 복원은 jobname 기준이라 불필요 |
+| `trigger-us-screening-est` | Supabase pg_cron | `0 20 * * 1-5` (UTC, 표준시 시 뉴욕 15:00) | 위와 같음 | 복원은 jobname 기준이라 불필요 |
 
 두 잡은 `public.trigger_us_screening_dispatch(schedule_cron)`을 호출해 GitHub Actions `screening-us.yml`을 `workflow_dispatch`로 띄운다. 이 워크플로는 **미국 스크리닝(`npm run screen:us-stocks`) + 미국 AI 모의투자(`PAPER_TRADE_MARKET=US npm run paper:trade`)** 두 스텝이라 잡이 멈추면 둘 다 멈춘다(미국 모의 계좌 평가·매매도 정지, 보유 종목·현금은 그대로 보존).
 
@@ -26,8 +26,11 @@ Supabase SQL Editor(또는 새 마이그레이션)에서 실행한다. 이름으
 select cron.alter_job(jobid, active := true)
 from cron.job
 where jobname in ('trigger-us-screening-edt', 'trigger-us-screening-est');
+```
 
--- 확인: 두 줄이 active = true, 원래 일정(위 표)과 같아야 한다
+복원 후 확인 쿼리(두 행이 모두 `active = true`이고 일정이 위 표의 원래 일정과 같아야 한다 — `trigger-us-screening-edt` `0 19 * * 1-5`, `trigger-us-screening-est` `0 20 * * 1-5`):
+
+```sql
 select jobid, jobname, schedule, active from cron.job where jobname like 'trigger-us-screening-%';
 ```
 
@@ -54,4 +57,4 @@ select jobid, jobname, schedule, active from cron.job where jobname like 'trigge
 - "Apply Supabase Migrations" 워크플로로 적용하려 했으나 두 번 실패했다. 1차: 최신 Supabase CLI가 `db push` 기본 대상을 로컬 스택으로 바꿔 연결 실패(run 46312415156) → `--remote` 추가(#502). 2차: 운영 대상 적용 전 확인을 요구하는데 Actions는 터미널이 아니라 중단(run 46318369717, "Nothing was changed") → `--yes` 추가.
 - 그래서 마이그레이션 SQL(`20261129040000_pause_us_screening_cron.sql`의 `do $$ ... $$` 블록)을 **Supabase SQL Editor에서 직접 실행**해 적용했다. 이 방식은 **`schema_migrations`에 기록되지 않는다.**
 - 따라서 이후 "Apply Supabase Migrations"를 실행하면 같은 마이그레이션이 **1회 재실행**된다. 이 SQL은 잡 이름으로 찾아 `active := false`만 하므로 **재실행해도 안전**하다(이미 비활성이어도 오류 없음). 재실행되면 `schema_migrations`에 기록돼 이후엔 다시 실행되지 않는다.
-- jobid·중지 일시는 SQL Editor 실행 후 확인해 위 표에 기입한다.
+- 2026-11-30 사용자가 SQL Editor에서 두 잡 `active = false`를 확인했다. jobid는 복원이 jobname 기준이라 기록하지 않는다.

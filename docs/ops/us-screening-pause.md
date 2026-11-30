@@ -48,3 +48,10 @@ select jobid, jobname, schedule, active from cron.job where jobname like 'trigge
 ## 앱 화면
 
 미국 스크리닝 화면은 코드상 빈 데이터로 오류를 내지 않는다(결과 쿼리가 빈 배열이면 빈 표). 다만 중지 중엔 저장된 마지막 결과가 갱신 없이 그대로 보여 최신으로 오인될 수 있다. 안내 문구 제안은 PR 설명 참고(승인 전 구현하지 않음).
+
+## 적용 경위 (2026-11-30 기록)
+
+- "Apply Supabase Migrations" 워크플로로 적용하려 했으나 두 번 실패했다. 1차: 최신 Supabase CLI가 `db push` 기본 대상을 로컬 스택으로 바꿔 연결 실패(run 46312415156) → `--remote` 추가(#502). 2차: 운영 대상 적용 전 확인을 요구하는데 Actions는 터미널이 아니라 중단(run 46318369717, "Nothing was changed") → `--yes` 추가.
+- 그래서 마이그레이션 SQL(`20261129040000_pause_us_screening_cron.sql`의 `do $$ ... $$` 블록)을 **Supabase SQL Editor에서 직접 실행**해 적용했다. 이 방식은 **`schema_migrations`에 기록되지 않는다.**
+- 따라서 이후 "Apply Supabase Migrations"를 실행하면 같은 마이그레이션이 **1회 재실행**된다. 이 SQL은 잡 이름으로 찾아 `active := false`만 하므로 **재실행해도 안전**하다(이미 비활성이어도 오류 없음). 재실행되면 `schema_migrations`에 기록돼 이후엔 다시 실행되지 않는다.
+- jobid·중지 일시는 SQL Editor 실행 후 확인해 위 표에 기입한다.

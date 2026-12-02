@@ -3655,6 +3655,22 @@ async function main(): Promise<void> {
       for (const kind of ["EQ", "BONUS"]) {
         const all = evs.filter((e) => e.kind === kind), up = all.filter((e) => e.chg >= NS_CHK_DIR_MIN), hid = all.filter((e) => e.adj), flat = all.filter((e) => Math.abs(e.chg) < NS_CHK_DIR_MIN), down = all.filter((e) => e.chg <= -NS_CHK_DIR_MIN);
         console.log(`${kind === "EQ" ? "유상증자" : "무상증자"} 전체(K200P 소속 시점·2011 이후 ${all.length}건): 대리값 증가(≥ +${NS_CHK_DIR_MIN * 100}%) ${up.length}건(${f2((up.length / Math.max(all.length, 1)) * 100)}%) · 변화 없음 ${flat.length}건 · 감소 ${down.length}건 | 같은 기간(−10일~+${NS_CHK_WINDOW_DAYS + 30}일) 분할·병합 가격 조정 이벤트 동반 ${hid.length}건(${f2((hid.length / Math.max(all.length, 1)) * 100)}%)`);
+        if (kind === "EQ") {
+          const flatYrs = new Map<string, number>(), allYrs = new Map<string, number>();
+          let late = 0;
+          for (const e of all) {
+            const y = e.dt.slice(0, 4); allYrs.set(y, (allYrs.get(y) ?? 0) + 1);
+            if (Math.abs(e.chg) >= NS_CHK_DIR_MIN) continue;
+            flatYrs.set(y, (flatYrs.get(y) ?? 0) + 1);
+            const s2 = h.byCode.get(e.code) as S, i0 = nsRowLE(s2, e.dt), i1 = nsRowLE(s2, addDays(e.dt, 365)), sh2 = nsShares(s2);
+            if (i1 > i0 && sh2[i1] / sh2[i0] - 1 >= NS_CHK_DIR_MIN) late++;
+          }
+          console.log(`[보강] 유상증자 120일 변화 없음 ${all.filter((e) => Math.abs(e.chg) < NS_CHK_DIR_MIN).length}건 중 365일 안에 대리값이 증가한 건 ${late}건 | 연도별 변화 없음/전체: ${[...allYrs.entries()].sort().map(([y, n]) => `${y} ${flatYrs.get(y) ?? 0}/${n}`).join(" · ")}`);
+          for (const e of all.filter((x) => Math.abs(x.chg) < NS_CHK_DIR_MIN && x.mc > 100_000).sort((a, b) => b.mc - a.mc).slice(0, 8)) {
+            const s2 = h.byCode.get(e.code) as S, i0 = nsRowLE(s2, e.dt), sh2 = nsShares(s2), at = (n: number): string => { const i = nsRowLE(s2, addDays(e.dt, n)); return i > i0 ? pct(sh2[i] / sh2[i0] - 1) : "-"; };
+            console.log(`  [보강] 변화 없음(시총 상위): ${label(e.code)} 공시 ${e.dt} | 대리값 +120일 ${at(120)} · +240일 ${at(240)} · +365일 ${at(365)} · +730일 ${at(730)} | 원 상장주식수 공시일 ${f2(s2.mcapRow[i0] * 1e8 / s2.raw[i0] / 1e6)}백만주`);
+          }
+        }
         const pick: Ev[] = [], seen = new Set<string>();
         for (const e of all.slice().sort((a, b) => b.mc - a.mc)) { if (seen.has(e.code)) continue; seen.add(e.code); pick.push(e); if (pick.length >= NS_CHK_EVENT_CASES) break; }
         console.log(`| 종류 | 종목 | 공시일 | 공시일 시총(억) | ${NS_CHK_WINDOW_DAYS}일 뒤 대리값 변화 | 가격 조정 이벤트 동반 | 방향(증가) |\n|---|---|---|---|---|---|---|`);

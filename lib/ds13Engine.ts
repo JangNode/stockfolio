@@ -28,6 +28,8 @@ export type K200PInfo = Awaited<ReturnType<typeof loadK200P>>;
 export interface CorePos { code: string; s: S; shares: number; lastPx: number; entryC: number; spend: number; vAtEntry: number; rep: boolean; repVal: number; realized: number; out: number; /** 필터로 현금 상태인 종목의 현금 몫(코어 안 비중 재배분 없음) */ cashPart: number; /** false면 현금 상태(주식 없음) */ exposed: boolean }
 /** 코어 종목별 이동평균 필터(연구 CF): lib/coreFilterConfig.ts. forceHold = 사전 점검 불변식용(기구는 거치되 항상 보유), override = 게이트 F 무작위 대조용(코드·판단일별 상태 지정). */
 export interface CoreFilterOpt { win: number; buf: number; minValidFrac: number; forceHold?: boolean; override?: (code: string, c: number) => boolean | undefined }
+/** 연구 CW: 코어 종목 수 N과 코어 안 종목당 상한 capW(없으면 DS6 코어 그대로: 상한 없음). */
+export interface CoreSpec { N: number; capW?: number }
 export interface CoreFilterLog { code: string; c: number; hold: boolean; kind: "start" | "change" }
 export interface CoreFilterFlip { code: string; c: number; to: "hold" | "cash" }
 export interface CoreFilterSpan { code: string; from: number; to: number; states: Uint8Array }
@@ -190,7 +192,7 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
     maMemo.set(key, v);
     return v;
   };
-  const simCore = (N: number, o: { lag: number; replace?: Set<string>; onDay?: (c: number, V: number, held: [string, number][]) => void; exclude?: ReadonlySet<string>; dropTop?: number; /** 연구 DS9: 코어 안 종목당 상한 비중(없으면 DS6과 같은 시총 비율) */ capW?: number; /** 연구 CF: 코어 종목별 이동평균 필터(없으면 DS6 코어 그대로) */ filter?: CoreFilterOpt }): CoreRun => {
+  const simCore = (N: number, o: { lag: number; replace?: Set<string>; onDay?: (c: number, V: number, held: [string, number][]) => void; exclude?: ReadonlySet<string>; dropTop?: number; /** 연구 DS9: 코어 안 종목당 상한 비중(없으면 DS6과 같은 시총 비율) */ capW?: number; /** 연구 CF: 코어 종목별 이동평균 필터(없으면 DS6 코어 그대로) */ filter?: CoreFilterOpt; /** 연구 CW 게이트 F: 판단일 c의 시총 순서 후보 목록을 대신 쓴다(없으면 K200P 시총 순위 목록) */ topOverride?: (c: number) => S[] }): CoreRun => {
     const e = env(cPE), buyMult = e.stockBuyMult, flt = o.filter;
     const pos = new Map<string, CorePos>();
     let cash = 1, prevV = 1, forcedExit = 0;
@@ -335,7 +337,7 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
         out.wMax.push(expN && V > 0 ? mx / V : Number.NaN);
       }
       if (c + o.lag < nCal) {
-        const top = megaAt(c, CS_RANK_DEPTH).list.filter((s) => !o.exclude?.has(s.code)).slice(o.dropTop ?? 0, (o.dropTop ?? 0) + N), topSet = new Set(top.map((s) => s.code));
+        const top = (o.topOverride ? o.topOverride(c) : megaAt(c, CS_RANK_DEPTH).list).filter((s) => !o.exclude?.has(s.code)).slice(o.dropTop ?? 0, (o.dropTop ?? 0) + N), topSet = new Set(top.map((s) => s.code));
         for (const p of pos.values()) p.out = topSet.has(p.code) ? 0 : p.out + 1;
         if (flt) {
           for (const [code, t] of tracked) {
@@ -391,14 +393,14 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
   const zeroSl: Sl = { dates: dates0, ret: zeros, costFrac: zeros, nPos: zeros, inv: zeros, turn: zeros, wMax: zeros };
   const bhRet = new Map(h.bhP.dates.map((d, i) => [d, h.bhP.ret[i]]));
   const coreCache = new Map<string, CoreX>();
-  const coreOf = (N: number, capW: number | undefined, lag: number, o: { repl?: Set<string>; exclude?: ReadonlySet<string>; filter?: CoreFilterOpt } = {}): CoreX => {
+  const coreOf = (N: number, capW: number | undefined, lag: number, o: { repl?: Set<string>; exclude?: ReadonlySet<string>; filter?: CoreFilterOpt; topOverride?: (c: number) => S[] } = {}): CoreX => {
     const key = `${N}|${capW ?? "-"}|${lag}|${replKey(o.repl)}|${o.exclude ? [...o.exclude].sort().join(",") : ""}${o.filter ? `|F${o.filter.win}|${o.filter.buf}|${o.filter.minValidFrac}|${o.filter.forceHold ? 1 : 0}` : ""}`;
-    let v = o.filter?.override ? undefined : coreCache.get(key);
+    let v = o.filter?.override || o.topOverride ? undefined : coreCache.get(key);
     if (!v) {
-      const run = simCore(N, { lag, replace: o.repl, exclude: o.exclude, capW, filter: o.filter });
+      const run = simCore(N, { lag, replace: o.repl, exclude: o.exclude, capW, filter: o.filter, topOverride: o.topOverride });
       const sl = slice(run);
       if (sl.dates.length !== nDays || sl.dates.some((d, k) => d !== dates0[k])) throw new Error("코어와 LV1의 날짜 축이 다르다");
-      v = { run, sl }; if (!o.filter?.override) coreCache.set(key, v);
+      v = { run, sl }; if (!o.filter?.override && !o.topOverride) coreCache.set(key, v);
     }
     return v;
   };
@@ -715,20 +717,20 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
     return { run: { dates: parts[0].dates, ret, costFrac, nPos, inv, turn: turn.map((v, i) => ({ d: parts[0].dates[i], v })), trades: [], entryCs: [], wMax, haltSkip: 0, exitDefer: 0 }, moved, cost, contribDaily, wEnd };
   };
 
-  const d13Of = (kind: "MV1" | "LV1", cS: number, Wx: Windows, shift = 0, coreFilter?: CoreFilterOpt) => {
+  const d13Of = (kind: "MV1" | "LV1", cS: number, Wx: Windows, shift = 0, coreFilter?: CoreFilterOpt, coreSpec?: CoreSpec) => {
     const from = Wx.FULL.from, W0 = DS13_W, rmP0 = RM1.P0;
     // shift > 0은 정보용 견고성 점검: 첫 신호일(cS) 뒤의 월 신호일(RM1·MV1 신호, 하위 계좌 간 재조정 신호)만 마지막 거래일에서 shift 거래일 앞당긴다. shift = 0이면 정의 그대로.
     const shiftDays = <T extends { signalDays: number[] }>(st: T): T => (shift === 0 ? st : { ...st, signalDays: st.signalDays.map((c) => (c > cS ? c - shift : c)) });
     const RM1x = shiftDays(RM1), MV1x = shiftDays(MV1);
     const sigSet = new Set(monthEndIdx.filter((c) => c > cS).map((c) => CAL[c - shift]));
-    const coreSlOf = (lag: number, repl?: Set<string>, filt?: CoreFilterOpt): { run: CoreRun; sl: Sl } => { const x = coreOf(2, undefined, lag, { filter: filt ?? coreFilter, repl }); return { run: x.run, sl: sliceSl(x.sl, from) }; };
+    const coreSlOf = (lag: number, repl?: Set<string>, filt?: CoreFilterOpt, spec?: CoreSpec): { run: CoreRun; sl: Sl } => { const sp = spec ?? coreSpec; const x = coreOf(sp?.N ?? 2, sp?.capW, lag, { filter: filt ?? coreFilter, repl }); return { run: x.run, sl: sliceSl(x.sl, from) }; };
     const lowOf = (lag: number, repl?: Set<string>): { run: SimRun; sl: Sl } => {
       if (kind === "MV1") { const r = runS(MV1x, MV1.P0, cS, null, { lag, detail: true, replace: repl }); return { run: r, sl: slFromRun(r) }; }
       const x = lv1Of(lag, undefined, repl);
       return { run: x.run, sl: sliceSl(x.sl, from) };
     };
-    const build = (o: { w?: Alloc3; rmP?: RmP; lag: number; repl?: { rm: Set<string>; low: Set<string>; core?: Set<string> }; coreFilt?: CoreFilterOpt }): D13Parts => {
-      const rm = runS(RM1x, o.rmP ?? rmP0, cS, null, { lag: o.lag, detail: true, replace: o.repl?.rm }), lo = lowOf(o.lag, o.repl?.low), cx = coreSlOf(o.lag, o.repl?.core, o.coreFilt);
+    const build = (o: { w?: Alloc3; rmP?: RmP; lag: number; repl?: { rm: Set<string>; low: Set<string>; core?: Set<string> }; coreFilt?: CoreFilterOpt; coreSpec?: CoreSpec }): D13Parts => {
+      const rm = runS(RM1x, o.rmP ?? rmP0, cS, null, { lag: o.lag, detail: true, replace: o.repl?.rm }), lo = lowOf(o.lag, o.repl?.low), cx = coreSlOf(o.lag, o.repl?.core, o.coreFilt, o.coreSpec);
       const sls = [cx.sl, slFromRun(rm), lo.sl];
       return { res: combineN(sls, o.w ?? W0, CS_MOVE_COST, sigSet), rm, low: lo.run, core: cx.run, sls };
     };
@@ -744,12 +746,12 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
   };
 
   /** RM1SC = 코어 40% + RM1S 60%, 월 리밸런스(combineN). shift > 0은 정보용 견고성 점검(첫 신호일 뒤 월 신호일과 하위 계좌 간 재조정 신호를 shift 거래일 앞당김). */
-  const rm1scOf = (cS: number, Wx: Windows, o: { lag?: number; shift?: number; stopP?: Partial<RmsP>; replace?: Set<string>; onDay?: RmsHook; coreFilter?: CoreFilterOpt; coreRepl?: Set<string> } = {}) => {
+  const rm1scOf = (cS: number, Wx: Windows, o: { lag?: number; shift?: number; stopP?: Partial<RmsP>; replace?: Set<string>; onDay?: RmsHook; coreFilter?: CoreFilterOpt; coreRepl?: Set<string>; coreSpec?: CoreSpec } = {}) => {
     const lag = o.lag ?? 1, shift = o.shift ?? 0, from = Wx.FULL.from;
     const rms = mkRMS("RM1S", RM1S_P0, RM1S_NB, { shift, onDay: o.onDay });
     const sigSet = new Set(monthEndIdx.filter((c) => c > cS).map((c) => CAL[c - shift]));
     const sat = runS(rms, { ...RM1S_P0, ...o.stopP }, cS, null, { lag, detail: true, replace: o.replace });
-    const cx = coreOf(2, undefined, lag, { filter: o.coreFilter, repl: o.coreRepl }), core = sliceSl(cx.sl, from), sls = [core, slFromRun(sat)];
+    const cx = coreOf(o.coreSpec?.N ?? 2, o.coreSpec?.capW, lag, { filter: o.coreFilter, repl: o.coreRepl }), core = sliceSl(cx.sl, from), sls = [core, slFromRun(sat)];
     return { res: combineN(sls, [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet), sat, core: cx.run, sls, rms, sigSet, from };
   };
 

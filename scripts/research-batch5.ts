@@ -1801,6 +1801,8 @@ async function main(): Promise<void> {
   const axMeByYm = new Map<string, string>();
   for (const d of h.monthEnds) axMeByYm.set(d.slice(0, 7), d);
   const axYm = (y: number, m: number): string => `${y}-${String(m).padStart(2, "0")}`;
+  /** 그날 거래대금(원) = 저장소 표준 `tradingValueWon`(lib/pitUniverse.ts): trading_value > 0이면 그 값, 아니면(2015~2022 기존 행은 0) 원 종가 × 거래량. */
+  const axTv = (s: S, i: number): number => (s.tv[i] > 0 ? s.tv[i] : s.raw[i] * s.vol[i]);
   /** 신호값(가설별). 계산 불가면 NaN. 일간 수익률은 공통 정의(그날과 전 거래일 둘 다 가격 행이 있을 때만). */
   const axScore = (hy: AxHyp, s: S, c: number, P: AxP): number => {
     const cl = mxClose(s);
@@ -1816,7 +1818,7 @@ async function main(): Promise<void> {
     if (hy.id === "ILQ1") {
       if (c - P.a < 0) return Number.NaN;
       let sum = 0, n = 0;
-      for (let k = c - P.a + 1; k <= c; k++) { const r = dret(k), i = s.idx.get(CAL[k]); if (i === undefined || !Number.isFinite(r) || !(s.tv[i] > 0)) continue; sum += Math.abs(r) / s.tv[i]; n++; }
+      for (let k = c - P.a + 1; k <= c; k++) { const r = dret(k), i = s.idx.get(CAL[k]); if (i === undefined || !Number.isFinite(r) || !(axTv(s, i) > 0)) continue; sum += Math.abs(r) / axTv(s, i); n++; }
       return n >= P.minA ? sum / n : Number.NaN;
     }
     if (hy.id === "SEA1") {
@@ -1840,7 +1842,7 @@ async function main(): Promise<void> {
     }
     if (hy.id === "AV1") {
       if (c - P.b < 0) return Number.NaN;
-      const mean = (len: number): { m: number; n: number } => { let sum = 0, n = 0; for (let k = c - len + 1; k <= c; k++) { const i = s.idx.get(CAL[k]); if (i !== undefined && s.tv[i] > 0) { sum += s.tv[i]; n++; } } return { m: n ? sum / n : Number.NaN, n }; };
+      const mean = (len: number): { m: number; n: number } => { let sum = 0, n = 0; for (let k = c - len + 1; k <= c; k++) { const i = s.idx.get(CAL[k]); if (i !== undefined && axTv(s, i) > 0) { sum += axTv(s, i); n++; } } return { m: n ? sum / n : Number.NaN, n }; };
       const sh = mean(P.a), lg = mean(P.b);
       return sh.n >= P.minA && lg.n >= P.minB && lg.m > 0 ? sh.m / lg.m : Number.NaN;
     }
@@ -1861,7 +1863,7 @@ async function main(): Promise<void> {
     if (hy.id === "ILQ1") {
       if (c - P.a < 0) return Number.NaN;
       const ds = wd(P.a), vals: number[] = [];
-      for (let t = 1; t < ds.length; t++) { const r = retOn(ds[t], ds[t - 1]), i = rowOf.get(ds[t]); if (Number.isFinite(r) && i !== undefined && s.tv[i] > 0) vals.push(Math.abs(r) / s.tv[i]); }
+      for (let t = 1; t < ds.length; t++) { const r = retOn(ds[t], ds[t - 1]), i = rowOf.get(ds[t]); if (Number.isFinite(r) && i !== undefined && axTv(s, i) > 0) vals.push(Math.abs(r) / axTv(s, i)); }
       return vals.length >= P.minA ? vals.reduce((a, b) => a + b, 0) / vals.length : Number.NaN;
     }
     if (hy.id === "SEA1") {
@@ -1888,7 +1890,7 @@ async function main(): Promise<void> {
     }
     if (hy.id === "AV1") {
       if (c - P.b < 0) return Number.NaN;
-      const m = (len: number): { m: number; n: number } => { const v = wd(len - 1).map((d) => rowOf.get(d)).filter((i): i is number => i !== undefined && s.tv[i] > 0).map((i) => s.tv[i]); return { m: v.length ? v.reduce((a, b) => a + b, 0) / v.length : Number.NaN, n: v.length }; };
+      const m = (len: number): { m: number; n: number } => { const v = wd(len - 1).map((d) => rowOf.get(d)).filter((i): i is number => i !== undefined && axTv(s, i) > 0).map((i) => axTv(s, i)); return { m: v.length ? v.reduce((a, b) => a + b, 0) / v.length : Number.NaN, n: v.length }; };
       const sh = m(P.a), lg = m(P.b);
       return sh.n >= P.minA && lg.n >= P.minB && lg.m > 0 ? sh.m / lg.m : Number.NaN;
     }

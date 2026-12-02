@@ -32,7 +32,7 @@ import { intradayInspect } from "./intradayInspect";
 import { intradayStats } from "./intradayStats";
 import { intradayPre, intradayTest } from "./intradayTest";
 import { makeRoeIndex, preRowToRep, type FinRep, type RoeOut, type RoeWhy } from "@/lib/qualityRoe";
-import { R_STORE_PREFIX } from "@/lib/kodexSectorSatConfig";
+import { R_STORE_PREFIX, Q2F_STORE_PATH } from "@/lib/kodexSectorSatConfig";
 import { selectAll } from "./researchHarness";
 import { ZERO_SUSPECT_ON, suspectLog, zeroSuspects } from "./researchHarness";
 import { VB1_P0, VB2_P0, VB1_NB, VB2_NB, VB_FIRST_TRIAL, VB_PRIOR_TESTS, VB_F_DENOMINATOR, VB_COVERAGE_MIN, VB_C2_START, VB_C2_WINDOW1_TO, VB_C2_WINDOW2_FROM, VB_EQ_AGE_NB, type VbP } from "@/lib/valueConfig";
@@ -68,7 +68,7 @@ async function main(): Promise<void> {
   if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
-  if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw)(pre|info|test)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
+  if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
   console.log(`연구 묶음 5 ${MODE === "repro" ? "사전 점검(DS6 재현·신호 독립 대조·체결 타이밍, 성과 미계산)" : `블록 ${MODE} 시험`} 시작(읽기 전용): ${new Date().toISOString()}`);
   if (!SNAP_END || process.env.PARQUET_CACHE_FROZEN !== "1") throw new Error("고정 스냅샷 모드(RESEARCH_DATA_END, PARQUET_CACHE_FROZEN=1)가 아니면 실행하지 않는다");
   if (process.env.BENCH_AUX_069500 !== "1") throw new Error("069500 보조 파일 모드(BENCH_AUX_069500=1)가 아니면 실행하지 않는다");
@@ -666,7 +666,7 @@ async function main(): Promise<void> {
     const sF = h.st(b6.res.run, FULL), s1 = h.st(b6.res.run, { from: FULL.from, to: "2016-12-30" });
     const ok = f2(sF.cagr) === f2(DS89_DS6_REF.전체[0]) && f2(sF.mdd) === f2(DS89_DS6_REF.전체[1]) && f2(s1.cagr) === f2(DS89_DS6_REF.구간1[0]) && f2(s1.mdd) === f2(DS89_DS6_REF.구간1[1]);
     console.log(`\nDS6 재현(환경 확인): 연속 전체 ${f2(sF.cagr)} / ${f2(sF.mdd)} (기록 ${DS89_DS6_REF.전체.join(" / ")}), 구간 1(CAGR 기간 ${FULL.from}~2016-12-30) ${f2(s1.cagr)} / ${f2(s1.mdd)} (기록 ${DS89_DS6_REF.구간1.join(" / ")}) → ${ok ? "일치" : "불일치"}`);
-    if (!ok && (MODE === "vpre" || MODE === "vtest" || MODE === "vinfo" || /^v[23]/.test(MODE) || (/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw)(pre|info|test)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo") && NEUTRALIZE_ON) || (!PRICE_CORRECTION_ON && !NEUTRALIZE_ON))) throw new Error("DS6 기록과 다르다 — 시험을 시작하지 않고 중단해 보고한다");
+    if (!ok && (MODE === "vpre" || MODE === "vtest" || MODE === "vinfo" || /^v[23]/.test(MODE) || (/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo") && NEUTRALIZE_ON) || (!PRICE_CORRECTION_ON && !NEUTRALIZE_ON))) throw new Error("DS6 기록과 다르다 — 시험을 시작하지 않고 중단해 보고한다");
     if (!ok) console.log("  (보정 적용·중립화 모드: 기록값과 달라짐은 기대된 결과이며 중단하지 않는다)");
   }
   const ds6Lines = new Map<string, string>();
@@ -3483,6 +3483,68 @@ async function main(): Promise<void> {
     console.log(`\n정보용 실행 종료(시험 아님) | ${storageLine()} | 외부 요청 0 | DART 호출 0 | 연구 DB 쓰기 0`);
     return;
   }
+  if (MODE === "imdata") {
+    // 업종 모멘텀 1단계 데이터 점검(시험 아님, 성과 미계산): 보유 업종 분류(DART induty_code 현재값)가 K200P(PIT) 월별 구성을 얼마나 덮는지, 업종 수·업종별 종목 수, 소멸 종목 누락 비율.
+    const IM_FROM = "2011-01-31";
+    const layers: [string, Map<string, string>][] = [["DB 표", new Map(indOf)]];
+    const ldFill = async (path: string, label: string): Promise<Map<string, string>> => {
+      const b = await cachedBytes(path, () => downloadBuf(path));
+      const m = new Map<string, string>();
+      if (!b) { console.log(`${label}: 파일 없음(${path})`); return m; }
+      let tot = 0;
+      for (const r of await decodeTable(b)) { tot++; if (r.status === "ok" && r.induty_code) m.set(String(r.stock_code), String(r.induty_code)); }
+      console.log(`${label}(${path}): 행 ${tot}, 분류 있는 종목 ${m.size}`);
+      return m;
+    };
+    const q2 = await ldFill(Q2F_STORE_PATH, "Q2 보완 파일"), rf = await ldFill(`${R_STORE_PREFIX}/induty_fill.parquet`, "R 보완 파일");
+    const all = new Map(indOf); let confl = 0, ovl = 0;
+    for (const [c, v] of [...q2, ...rf]) { if (all.has(c)) { ovl++; if (all.get(c)!.slice(0, 2) !== v.slice(0, 2)) confl++; } else all.set(c, v); }
+    console.log(`분류 합집합 ${all.size}종목(DB 표 ${indOf.size} + 보완 ${all.size - indOf.size}); 출처 간 겹침 ${ovl}건 중 2자리 불일치 ${confl}건`);
+    const sec2 = (c: string): string => (all.get(c) ?? "").slice(0, 2);
+    const secL = (c: string): string => { const d = Number(sec2(c)); if (!d) return ""; return d <= 3 ? "A" : d <= 9 ? "B" : d <= 34 ? "C" : d === 35 ? "D" : d <= 39 ? "E" : d <= 42 ? "F" : d <= 47 ? "G" : d <= 52 ? "H" : d <= 56 ? "I" : d <= 63 ? "J" : d <= 66 ? "K" : d === 68 ? "L" : d <= 73 ? "M" : d <= 76 ? "N" : d === 84 ? "O" : d === 85 ? "P" : d <= 87 ? "Q" : d <= 91 ? "R" : d <= 96 ? "S" : d <= 98 ? "T" : "U"; };
+    const yrs = new Map<string, { n: number; mem: number; clsDb: number; clsAll: number; mc: number; mcDb: number; mcAll: number; nSec2: number; nSecL: number; small2: number; sec2m: number; smallL: number; secLm: number; ge3: number }>();
+    const seen = new Set<string>(); const memMonths = new Map<string, number>(); let nMonths = 0, small2 = 0, sec2m = 0, smallL = 0, secLm = 0, minSec2 = 999, minSecL = 999, ge3Months = 0;
+    const per2: number[] = [], perL: number[] = [];
+    for (const d of h.monthEnds) {
+      if (d < IM_FROM) continue;
+      const mem = k200pInfo.kAt(d); nMonths++;
+      const y = d.slice(0, 4); let e = yrs.get(y); if (!e) { e = { n: 0, mem: 0, clsDb: 0, clsAll: 0, mc: 0, mcDb: 0, mcAll: 0, nSec2: 0, nSecL: 0, small2: 0, sec2m: 0, smallL: 0, secLm: 0, ge3: 0 }; yrs.set(y, e); }
+      const c2 = new Map<string, number>(), cL = new Map<string, number>();
+      e.n++;
+      for (const s of mem) {
+        const i = s.idx.get(d) as number, mc = s.mcapRow[i]; e.mem++; e.mc += mc; seen.add(s.code); memMonths.set(s.code, (memMonths.get(s.code) ?? 0) + 1);
+        if (indOf.has(s.code)) { e.clsDb++; e.mcDb += mc; }
+        if (all.has(s.code)) { e.clsAll++; e.mcAll += mc; c2.set(sec2(s.code), (c2.get(sec2(s.code)) ?? 0) + 1); cL.set(secL(s.code), (cL.get(secL(s.code)) ?? 0) + 1); }
+      }
+      e.nSec2 += c2.size; e.nSecL += cL.size; per2.push(c2.size); perL.push(cL.size); minSec2 = Math.min(minSec2, c2.size); minSecL = Math.min(minSecL, cL.size);
+      const g2 = [...c2.values()].filter((v) => v >= 3).length; if (g2 >= 3) ge3Months++; e.ge3 += g2 >= 3 ? 1 : 0;
+      for (const v of c2.values()) { e.sec2m++; sec2m++; if (v < 3) { e.small2++; small2++; } }
+      for (const v of cL.values()) { e.secLm++; secLm++; if (v < 3) { e.smallL++; smallL++; } }
+    }
+    console.log(`\n=== [D1] K200P(PIT) 월말 구성의 업종 분류 보유율과 업종 수 (신호일 ${IM_FROM} 이후 ${nMonths}개 월말; 분류 = DART induty_code 현재값, 앞 2자리 = repo 관례 "대분류"(KSIC 중분류), 영문 섹션 = KSIC 대분류 21개) ===`);
+    console.log(`| 연도 | 월 수 | 종목-월 | DB 표만 보유율 %(수) | 합집합 보유율 %(수) | 합집합 보유율 %(시총) | 2자리 업종 수 평균 | 섹션 수 평균 | 3종목 미만 2자리 업종-월 % | 3종목 미만 섹션-월 % | 3종목 이상 2자리 업종 3개 이상인 월 % |\n|---|---|---|---|---|---|---|---|---|---|---|`);
+    for (const [y, e] of [...yrs.entries()].sort()) console.log(`| ${y} | ${e.n} | ${e.mem} | ${f2((e.clsDb / e.mem) * 100)} | ${f2((e.clsAll / e.mem) * 100)} | ${f2((e.mcAll / e.mc) * 100)} | ${f2(e.nSec2 / e.n)} | ${f2(e.nSecL / e.n)} | ${f2((e.small2 / (e.sec2m || 1)) * 100)} | ${f2((e.smallL / (e.secLm || 1)) * 100)} | ${f2((e.ge3 / e.n) * 100)} |`);
+    const mean = (a: number[]): number => a.reduce((x, y) => x + y, 0) / (a.length || 1);
+    console.log(`전체: 2자리 업종 수 평균 ${f2(mean(per2))}(최소 ${minSec2}), 섹션 수 평균 ${f2(mean(perL))}(최소 ${minSecL}) | 3종목 미만 2자리 업종-월 ${small2}/${sec2m} = ${f2((small2 / (sec2m || 1)) * 100)}%, 섹션-월 ${smallL}/${secLm} = ${f2((smallL / (secLm || 1)) * 100)}% | 3종목 이상 2자리 업종이 3개 이상인 월 ${ge3Months}/${nMonths}`);
+    // 업종별 월말 종목 수 분포(2자리, 전 기간 평균 종목 수 상위)
+    const avgBy = new Map<string, number>(); for (const d of h.monthEnds) { if (d < IM_FROM) continue; for (const s of k200pInfo.kAt(d)) { const k = sec2(s.code); if (k) avgBy.set(k, (avgBy.get(k) ?? 0) + 1); } }
+    console.log(`2자리 업종별 월평균 K200P 종목 수(상위 12): ${[...avgBy.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => `${k} ${f2(v / nMonths)}`).join(", ")} | 업종 총 ${avgBy.size}개, 월평균 1종목 미만 업종 ${[...avgBy.values()].filter((v) => v / nMonths < 1).length}개`);
+    // 소멸 종목 누락
+    const endCut = (() => { const t = new Date(h.dataEnd); t.setUTCDate(t.getUTCDate() - 60); return t.toISOString().slice(0, 10); })();
+    const stk = new Map(h.stocks.map((s) => [s.code, s]));
+    const dead = [...seen].filter((c) => (stk.get(c) as S).last < endCut), live = [...seen].filter((c) => !dead.includes(c));
+    const deadNo = dead.filter((c) => !all.has(c)), deadNoDb = dead.filter((c) => !indOf.has(c)), liveNo = live.filter((c) => !all.has(c));
+    const mm = (cs: string[]): number => cs.reduce((a, c) => a + (memMonths.get(c) ?? 0), 0);
+    console.log(`\n=== [D2] 소멸 종목(2011-01 이후 K200P에 든 종목 중 마지막 가격일 < ${endCut}) 분류 누락 ===`);
+    console.log(`K200P 이력 종목 ${seen.size}개: 소멸 ${dead.length}개, 현존 ${live.length}개 | 소멸 중 분류 없음(합집합) ${deadNo.length}개 = ${f2((deadNo.length / (dead.length || 1)) * 100)}% (DB 표만: ${deadNoDb.length}개 ${f2((deadNoDb.length / (dead.length || 1)) * 100)}%) | 소멸 종목-월 기준 누락 ${mm(deadNo)}/${mm(dead)} = ${f2((mm(deadNo) / (mm(dead) || 1)) * 100)}% | 현존 중 분류 없음 ${liveNo.length}개 ${f2((liveNo.length / (live.length || 1)) * 100)}%`);
+    console.log(`전체 이력 종목 중 분류 없음 ${deadNo.length + liveNo.length}개 = ${f2(((deadNo.length + liveNo.length) / seen.size) * 100)}% | 종목-월 기준 ${f2((([...seen].filter((c) => !all.has(c)).reduce((a, c) => a + (memMonths.get(c) ?? 0), 0)) / ([...memMonths.values()].reduce((a, b) => a + b, 0))) * 100)}%`);
+    console.log(`분류 없는 소멸 종목 예(상위 12, 종목-월 순): ${deadNo.sort((a, b) => (memMonths.get(b) ?? 0) - (memMonths.get(a) ?? 0)).slice(0, 12).map((c) => `${nameOf.get(c) ?? c}(${c}, ${memMonths.get(c)}개월)`).join(", ")}`);
+    // 업종 변경 종목 수: 과거 이력이 없어 직접 셀 수 없다. 합집합 안에서 같은 종목의 출처 간 2자리 불일치만 측정(위 한 줄), 종목 코드 자릿수 분포(정보).
+    const lenDist = new Map<number, number>(); for (const v of all.values()) lenDist.set(v.length, (lenDist.get(v.length) ?? 0) + 1);
+    console.log(`업종 변경 종목 수: 과거 시점 분류(PIT)가 저장돼 있지 않아 셀 수 없음(현재값 하나). 출처 간 2자리 불일치 ${confl}건 | induty_code 자릿수 분포 ${[...lenDist.entries()].sort().map(([k, v]) => `${k}자리 ${v}`).join(", ")}`);
+    console.log(`\n점검 종료(시험 아님, 성과 미계산) | ${storageLine()} | 외부 요청 0 | DART 호출 0 | 연구 DB 쓰기 0`);
+    return;
+  }
   if (MODE === "cwpre") {
     // 코어 확장 사전 점검(CW1·CW2 성과 미계산): 데이터 표준·시작·재현(DS6·DS13L·RM1SC), 코어를 2종목(상한 없음·상한 100%)으로 되돌리는 불변식(기본·하루 지연), 코어 구성(월말 시총 순위)·목표 비중(상한) 독립 재계산, 구조.
     const fails: string[] = [];
@@ -3571,7 +3633,7 @@ async function main(): Promise<void> {
     console.log(`\n코어 확장 사전 점검 통과(CW1·CW2 성과는 계산·출력하지 않았다; DS6·DS13L·RM1SC 재현 줄은 환경 확인용) | ${storageLine()} | 외부 요청 0 | DART 호출 0 | 연구 DB 쓰기 0`);
     return;
   }
-  if (MODE === "cwinfo") {
+  if (MODE === "cwinfo" || MODE === "iminfo") {
     const Wx = windowsFor(cW), sp = cwSpec(CW_P0);
     const rows: { nm: string; run: { dates: string[]; ret: number[] } }[] = [
       { nm: "CW1", run: d13Of("LV1", cW, Wx, 0, undefined, sp).base.res.run }, { nm: "CW2", run: rm1scOf(cW, Wx, { coreSpec: sp }).res.run }, { nm: "DS13L", run: d13Of("LV1", cW, Wx).base.res.run }, { nm: "RM1SC", run: rm1scOf(cW, Wx).res.run },

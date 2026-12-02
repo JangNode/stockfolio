@@ -25,9 +25,14 @@ import type { Windows } from "@/scripts/researchGates";
 
 export type K200PInfo = Awaited<ReturnType<typeof loadK200P>>;
 
-export interface CorePos { code: string; s: S; shares: number; lastPx: number; entryC: number; spend: number; vAtEntry: number; rep: boolean; repVal: number; realized: number; out: number }
+export interface CorePos { code: string; s: S; shares: number; lastPx: number; entryC: number; spend: number; vAtEntry: number; rep: boolean; repVal: number; realized: number; out: number; /** 필터로 현금 상태인 종목의 현금 몫(코어 안 비중 재배분 없음) */ cashPart: number; /** false면 현금 상태(주식 없음) */ exposed: boolean }
+/** 코어 종목별 이동평균 필터(연구 CF): lib/coreFilterConfig.ts. forceHold = 사전 점검 불변식용(기구는 거치되 항상 보유), override = 게이트 F 무작위 대조용(코드·판단일별 상태 지정). */
+export interface CoreFilterOpt { win: number; buf: number; minValidFrac: number; forceHold?: boolean; override?: (code: string, c: number) => boolean | undefined }
+export interface CoreFilterLog { code: string; c: number; hold: boolean; kind: "start" | "change" }
+export interface CoreFilterFlip { code: string; c: number; to: "hold" | "cash" }
+export interface CoreFilterSpan { code: string; from: number; to: number; states: Uint8Array }
 export interface CoreEvent { c: number; sells: string[]; buys: string[]; set: string[]; w: number[]; /** 신호일 시총(set 순서) */ mcv: number[]; /** 체결일 목표 비중(set 순서; 상한 있으면 상한 적용 뒤) */ tw: number[] }
-export type CoreRun = SimRun & { open: SimTrade[]; events: CoreEvent[]; forcedExit: number };
+export type CoreRun = SimRun & { open: SimTrade[]; events: CoreEvent[]; forcedExit: number; fLog: CoreFilterLog[]; flips: CoreFilterFlip[]; spans: CoreFilterSpan[] };
 export interface CoreX { run: CoreRun; sl: Sl }
 export interface CombOut { run: SimRun; wCore: number[]; cost: number[]; moved: number[] }
 export interface Def { id: string; trial: number; coreN: number; capW?: number; smooth?: number; wC: number }
@@ -170,13 +175,58 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
   // 교체: 보유 종목이 상위 N위 밖에 CS_SWAP_CONFIRM_DAYS 거래일 연속 머물 때만, 그 종목을 팔고 상위 N위 안에 있으나 보유하지 않은 가장 시총 큰 종목으로 바꾼다.
   // 비중: 처음 편입과 구성이 바뀌는 체결일에만 신호일 시총 비율로 맞추고(팔고 사는 금액에만 비용), 그 사이엔 가격 변동 그대로 둔다. 비용: env의 매수 배수·매도 비용률(수수료 0.015% + 거래세 + 슬리피지 0.1%).
   const mcapNear = (s: S, c: number): number => { for (let k = c; k >= Math.max(c - 10, 0); k--) { const i = s.idx.get(CAL[k]); if (i !== undefined && s.mcapRow[i] > 0) return s.mcapRow[i]; } return Number.NaN; };
-  const simCore = (N: number, o: { lag: number; replace?: Set<string>; onDay?: (c: number, V: number, held: [string, number][]) => void; exclude?: ReadonlySet<string>; dropTop?: number; /** 연구 DS9: 코어 안 종목당 상한 비중(없으면 DS6과 같은 시총 비율) */ capW?: number }): CoreRun => {
-    const e = env(cPE), buyMult = e.stockBuyMult;
+  /** 코어 필터 이동평균(당일 포함 win거래일 종가 행 평균). 기간이 모자라거나 행이 win × minValidFrac개 미만이면 NaN. */
+  const maMemo = new Map<string, number>();
+  const maAt = (s: S, c: number, win: number, minFrac: number): number => {
+    const key = `${s.code}|${c}|${win}|${minFrac}`, hit = maMemo.get(key);
+    if (hit !== undefined) return hit;
+    let v = Number.NaN;
+    const k0 = c - win + 1;
+    if (k0 >= 0) {
+      let sum = 0, n = 0;
+      for (let k = k0; k <= c; k++) { const i = s.idx.get(CAL[k]); if (i !== undefined) { sum += s.close[i]; n++; } }
+      if (n >= Math.ceil(win * minFrac)) v = sum / n;
+    }
+    maMemo.set(key, v);
+    return v;
+  };
+  const simCore = (N: number, o: { lag: number; replace?: Set<string>; onDay?: (c: number, V: number, held: [string, number][]) => void; exclude?: ReadonlySet<string>; dropTop?: number; /** 연구 DS9: 코어 안 종목당 상한 비중(없으면 DS6과 같은 시총 비율) */ capW?: number; /** 연구 CF: 코어 종목별 이동평균 필터(없으면 DS6 코어 그대로) */ filter?: CoreFilterOpt }): CoreRun => {
+    const e = env(cPE), buyMult = e.stockBuyMult, flt = o.filter;
     const pos = new Map<string, CorePos>();
     let cash = 1, prevV = 1, forcedExit = 0;
-    const out: CoreRun = { dates: [], ret: [], costFrac: [], nPos: [], inv: [], turn: [], trades: [], entryCs: [], wMax: [], haltSkip: 0, exitDefer: 0, open: [], events: [], forcedExit: 0 };
+    const out: CoreRun = { dates: [], ret: [], costFrac: [], nPos: [], inv: [], turn: [], trades: [], entryCs: [], wMax: [], haltSkip: 0, exitDefer: 0, open: [], events: [], forcedExit: 0, fLog: [], flips: [], spans: [] };
     let pend: { c: number; sells: string[]; buys: string[]; mc: Map<string, number> } | null = null;
-    const val = (p: CorePos): number => (p.rep ? p.repVal : p.shares * p.lastPx);
+    // 필터 상태 이력: 코드별 추적 시작일 from과 판단일별 상태(true 보유 / false 현금)
+    const tracked = new Map<string, { from: number; st: boolean[] }>();
+    const stateOf = (code: string, s: S, c: number, prev: boolean | undefined): boolean => {
+      const f = flt as CoreFilterOpt;
+      if (f.forceHold) return true;
+      const ov = f.override?.(code, c);
+      if (ov !== undefined) return ov;
+      const ic = s.idx.get(CAL[c]);
+      if (ic === undefined) return prev ?? true;
+      const ma = maAt(s, c, f.win, f.minValidFrac);
+      if (!Number.isFinite(ma)) return prev ?? true;
+      const px = s.close[ic];
+      if (prev === undefined) return px > ma;
+      if (px > ma * (1 + f.buf)) return true;
+      if (px < ma * (1 - f.buf)) return false;
+      return prev;
+    };
+    const trackInit = (code: string, c: number): void => {
+      const st = stateOf(code, byCode.get(code) as S, c, undefined);
+      tracked.set(code, { from: c, st: [st] });
+      out.fLog.push({ code, c, hold: st, kind: "start" });
+    };
+    const untrack = (code: string, c: number): void => {
+      const t = tracked.get(code);
+      if (!t) return;
+      out.spans.push({ code, from: t.from, to: c, states: Uint8Array.from(t.st, (x) => (x ? 1 : 0)) });
+      tracked.delete(code);
+    };
+    /** 체결일 c의 목표 상태 = 판단일 c − lag의 상태(없으면 보유). */
+    const tgtOf = (code: string, c: number): boolean => { const t = tracked.get(code); if (!t) return true; const k = c - o.lag - t.from; return k >= 0 && k < t.st.length ? t.st[k] : t.st[t.st.length - 1]; };
+    const val = (p: CorePos): number => (p.exposed === false ? p.cashPart : p.rep ? p.repVal : p.shares * p.lastPx);
     const pushTrade = (p: CorePos, c: number, net: number, reason: string, into: SimTrade[]): void => { into.push({ code: p.code, entryC: p.entryC, exitC: c, spend: p.spend, proceeds: net + p.realized, vAtEntry: p.vAtEntry, reason, entryAdj: 0, peakAdj: 0, exitAdj: 0, entryRaw: 0 }); };
     for (let c = cPE; c < nCal; c++) {
       const d = CAL[c], sr = e.sellRate(d);
@@ -184,7 +234,33 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
       for (const p of [...pos.values()]) {
         const i = p.s.idx.get(d);
         if (i !== undefined) { p.lastPx = p.s.close[i]; if (p.rep) p.repVal *= 1 + (e.bhRet.get(d) ?? 0); }
-        else if (p.s.last < d && p.s.last < e.endedBefore) { const v = val(p); cash += v * (1 - sr); pushTrade(p, c, v * (1 - sr), "폐지", out.trades); pos.delete(p.code); costF += (v * sr) / prevV; sellN += v; forcedExit++; }
+        else if (p.s.last < d && p.s.last < e.endedBefore) {
+          if (p.exposed === false) { cash += p.cashPart; pos.delete(p.code); if (flt) untrack(p.code, c); continue; }
+          const v = val(p); cash += v * (1 - sr); pushTrade(p, c, v * (1 - sr), "폐지", out.trades); pos.delete(p.code); costF += (v * sr) / prevV; sellN += v; forcedExit++;
+          if (flt) untrack(p.code, c);
+        }
+      }
+      // 필터 전환 체결: 목표 상태(판단일 c − lag의 상태)와 노출이 다르면 그날 종가에 맞춘다(거래정지면 다음 거래일 다시)
+      if (flt) {
+        for (const p of pos.values()) {
+          const tg = tgtOf(p.code, c);
+          if (tg === (p.exposed !== false)) continue;
+          const i = p.s.idx.get(d);
+          if (i === undefined || p.s.vol[i] === 0) continue;
+          if (!tg) {
+            const v = val(p), net = v * (1 - sr);
+            pushTrade(p, c, net, "필터 현금", out.trades);
+            p.exposed = false; p.cashPart = net; p.shares = 0; p.repVal = 0; p.realized = 0; costF += (v * sr) / prevV; sellN += v;
+            out.flips.push({ code: p.code, c, to: "cash" });
+          } else {
+            let Vc = cash;
+            for (const q of pos.values()) Vc += val(q);
+            const outlay = p.cashPart, x = outlay / buyMult, adj = p.s.close[i];
+            p.exposed = true; p.cashPart = 0; p.shares = x / adj; p.lastPx = adj; p.entryC = c; p.spend = outlay; p.vAtEntry = Vc; p.rep = !!o.replace?.has(`${p.code}|${c}`); p.repVal = x; p.realized = 0;
+            buyN += outlay; costF += (outlay - x) / prevV; out.entryCs.push(c);
+            out.flips.push({ code: p.code, c, to: "hold" });
+          }
+        }
       }
       if (pend && pend.c === c) {
         const ev = pend;
@@ -195,8 +271,10 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
           for (const code of ev.sells) {
             const p = pos.get(code);
             if (!p) continue;
+            if (p.exposed === false) { cash += p.cashPart; pos.delete(code); if (flt) untrack(code, c); continue; }
             const v = val(p);
             cash += v * (1 - sr); pushTrade(p, c, v * (1 - sr), "시총 순위 밖", out.trades); pos.delete(code); costF += (v * sr) / prevV; sellN += v;
+            if (flt) untrack(code, c);
           }
           const sumMc = final.reduce((a, code) => a + (ev.mc.get(code) as number), 0);
           let V0 = cash;
@@ -209,6 +287,7 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
             const cur = val(p), t = target(p.code);
             if (!(cur > t)) continue;
             const sold = cur - t;
+            if (p.exposed === false) { p.cashPart -= sold; cash += sold; continue; }
             p.shares -= sold / p.lastPx;
             if (p.rep) p.repVal -= sold;
             const net = sold * (1 - sr);
@@ -216,14 +295,27 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
           }
           const needs: { code: string; need: number }[] = [];
           for (const code of final) { const p = pos.get(code); const cur = p ? val(p) : 0, t = target(code); if (t > cur) needs.push({ code, need: t - cur }); }
-          const totalNeed = needs.reduce((a, x) => a + x.need, 0);
+          // 현금 상태인 종목의 부족분은 비용 없이 코어 현금에서 채운다(전환 없음). 새 종목이 현금 상태로 들어오면 매수하지 않고 목표 몫만 현금으로 둔다.
+          const buyNeeds: { code: string; need: number }[] = [];
+          for (const nd of needs) {
+            const p = pos.get(nd.code);
+            if (p && p.exposed === false) { p.cashPart += nd.need; cash -= nd.need; continue; }
+            if (!p && flt && !tgtOf(nd.code, c)) {
+              const s = byCode.get(nd.code) as S;
+              pos.set(nd.code, { code: nd.code, s, shares: 0, lastPx: s.close[s.idx.get(d) as number], entryC: c, spend: 0, vAtEntry: V0, rep: false, repVal: 0, realized: 0, out: 0, cashPart: nd.need, exposed: false });
+              cash -= nd.need;
+              continue;
+            }
+            buyNeeds.push(nd);
+          }
+          const totalNeed = buyNeeds.reduce((a, x) => a + x.need, 0);
           const scale = totalNeed > 0 ? Math.min(1, cash / (buyMult * totalNeed)) : 0;
-          for (const { code, need } of needs) {
+          for (const { code, need } of buyNeeds) {
             const x = need * scale, outlay = x * buyMult, p = pos.get(code);
             cash -= outlay; buyN += outlay; costF += (outlay - x) / prevV;
             if (p) { p.spend += outlay; p.shares += x / p.lastPx; if (p.rep) p.repVal += x; } else {
               const s = byCode.get(code) as S, i = s.idx.get(d) as number, adj = s.close[i];
-              pos.set(code, { code, s, shares: x / adj, lastPx: adj, entryC: c, spend: outlay, vAtEntry: V0, rep: !!o.replace?.has(`${code}|${c}`), repVal: x, realized: 0, out: 0 });
+              pos.set(code, { code, s, shares: x / adj, lastPx: adj, entryC: c, spend: outlay, vAtEntry: V0, rep: !!o.replace?.has(`${code}|${c}`), repVal: x, realized: 0, out: 0, cashPart: 0, exposed: true });
               out.entryCs.push(c);
             }
           }
@@ -231,20 +323,27 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
           out.events.push({ c, sells: ev.sells, buys: ev.buys, set: final, w: pv.map((x) => x / pvs), mcv, tw });
         }
       }
-      let V = cash;
-      for (const p of pos.values()) V += val(p);
+      let V = cash, cp = 0, expN = 0;
+      for (const p of pos.values()) { V += val(p); if (p.exposed === false) cp += p.cashPart; else expN++; }
       if (c > cPE) {
-        out.dates.push(d); out.ret.push((V / prevV - 1) * 100); out.costFrac.push(costF); out.nPos.push(pos.size);
-        out.inv.push(V > 0 ? (V - cash) / V : 0);
-        o.onDay?.(c, V, [...pos.values()].map((p) => [p.code, val(p)] as [string, number]));
+        out.dates.push(d); out.ret.push((V / prevV - 1) * 100); out.costFrac.push(costF); out.nPos.push(expN);
+        out.inv.push(V > 0 ? (V - cash - cp) / V : 0);
+        o.onDay?.(c, V, [...pos.values()].filter((p) => p.exposed !== false).map((p) => [p.code, val(p)] as [string, number]));
         if (buyN + sellN > 1e-12) out.turn.push({ d, v: prevV > 0 ? (buyN + sellN) / 2 / prevV : 0 });
         let mx = 0;
-        for (const p of pos.values()) { const v = val(p); if (v > mx) mx = v; }
-        out.wMax.push(pos.size && V > 0 ? mx / V : Number.NaN);
+        for (const p of pos.values()) { if (p.exposed === false) continue; const v = val(p); if (v > mx) mx = v; }
+        out.wMax.push(expN && V > 0 ? mx / V : Number.NaN);
       }
       if (c + o.lag < nCal) {
         const top = megaAt(c, CS_RANK_DEPTH).list.filter((s) => !o.exclude?.has(s.code)).slice(o.dropTop ?? 0, (o.dropTop ?? 0) + N), topSet = new Set(top.map((s) => s.code));
         for (const p of pos.values()) p.out = topSet.has(p.code) ? 0 : p.out + 1;
+        if (flt) {
+          for (const [code, t] of tracked) {
+            const prev = t.st[t.st.length - 1], st = stateOf(code, byCode.get(code) as S, c, prev);
+            t.st.push(st);
+            if (st !== prev) out.fLog.push({ code, c, hold: st, kind: "change" });
+          }
+        }
         if (!pend) {
           const sells = [...pos.values()].filter((p) => p.out >= CS_SWAP_CONFIRM_DAYS).map((p) => p.code);
           const need = N - (pos.size - sells.length);
@@ -255,11 +354,13 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
             if ([...mc.values()].every((x) => Number.isFinite(x) && x > 0) && (sells.length > 0 || buys.length > 0)) pend = { c: c + o.lag, sells, buys, mc };
           }
         }
+        if (flt && pend) for (const code of pend.buys) if (!tracked.has(code)) trackInit(code, c);
       }
       prevV = V;
     }
     const last = CAL[nCal - 1], srl = e.sellRate(last);
-    for (const p of pos.values()) pushTrade(p, nCal - 1, val(p) * (1 - srl), "기간 끝 평가", out.open);
+    for (const p of pos.values()) if (p.exposed !== false) pushTrade(p, nCal - 1, val(p) * (1 - srl), "기간 끝 평가", out.open);
+    if (flt) for (const code of [...tracked.keys()]) untrack(code, nCal - 1);
     out.forcedExit = forcedExit;
     return out;
   };
@@ -290,14 +391,14 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
   const zeroSl: Sl = { dates: dates0, ret: zeros, costFrac: zeros, nPos: zeros, inv: zeros, turn: zeros, wMax: zeros };
   const bhRet = new Map(h.bhP.dates.map((d, i) => [d, h.bhP.ret[i]]));
   const coreCache = new Map<string, CoreX>();
-  const coreOf = (N: number, capW: number | undefined, lag: number, o: { repl?: Set<string>; exclude?: ReadonlySet<string> } = {}): CoreX => {
-    const key = `${N}|${capW ?? "-"}|${lag}|${replKey(o.repl)}|${o.exclude ? [...o.exclude].sort().join(",") : ""}`;
-    let v = coreCache.get(key);
+  const coreOf = (N: number, capW: number | undefined, lag: number, o: { repl?: Set<string>; exclude?: ReadonlySet<string>; filter?: CoreFilterOpt } = {}): CoreX => {
+    const key = `${N}|${capW ?? "-"}|${lag}|${replKey(o.repl)}|${o.exclude ? [...o.exclude].sort().join(",") : ""}${o.filter ? `|F${o.filter.win}|${o.filter.buf}|${o.filter.minValidFrac}|${o.filter.forceHold ? 1 : 0}` : ""}`;
+    let v = o.filter?.override ? undefined : coreCache.get(key);
     if (!v) {
-      const run = simCore(N, { lag, replace: o.repl, exclude: o.exclude, capW });
+      const run = simCore(N, { lag, replace: o.repl, exclude: o.exclude, capW, filter: o.filter });
       const sl = slice(run);
       if (sl.dates.length !== nDays || sl.dates.some((d, k) => d !== dates0[k])) throw new Error("코어와 LV1의 날짜 축이 다르다");
-      v = { run, sl }; coreCache.set(key, v);
+      v = { run, sl }; if (!o.filter?.override) coreCache.set(key, v);
     }
     return v;
   };
@@ -614,20 +715,20 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
     return { run: { dates: parts[0].dates, ret, costFrac, nPos, inv, turn: turn.map((v, i) => ({ d: parts[0].dates[i], v })), trades: [], entryCs: [], wMax, haltSkip: 0, exitDefer: 0 }, moved, cost, contribDaily, wEnd };
   };
 
-  const d13Of = (kind: "MV1" | "LV1", cS: number, Wx: Windows, shift = 0) => {
+  const d13Of = (kind: "MV1" | "LV1", cS: number, Wx: Windows, shift = 0, coreFilter?: CoreFilterOpt) => {
     const from = Wx.FULL.from, W0 = DS13_W, rmP0 = RM1.P0;
     // shift > 0은 정보용 견고성 점검: 첫 신호일(cS) 뒤의 월 신호일(RM1·MV1 신호, 하위 계좌 간 재조정 신호)만 마지막 거래일에서 shift 거래일 앞당긴다. shift = 0이면 정의 그대로.
     const shiftDays = <T extends { signalDays: number[] }>(st: T): T => (shift === 0 ? st : { ...st, signalDays: st.signalDays.map((c) => (c > cS ? c - shift : c)) });
     const RM1x = shiftDays(RM1), MV1x = shiftDays(MV1);
     const sigSet = new Set(monthEndIdx.filter((c) => c > cS).map((c) => CAL[c - shift]));
-    const coreSlOf = (lag: number): { run: CoreRun; sl: Sl } => { const x = coreOf(2, undefined, lag, {}); return { run: x.run, sl: sliceSl(x.sl, from) }; };
+    const coreSlOf = (lag: number, repl?: Set<string>, filt?: CoreFilterOpt): { run: CoreRun; sl: Sl } => { const x = coreOf(2, undefined, lag, { filter: filt ?? coreFilter, repl }); return { run: x.run, sl: sliceSl(x.sl, from) }; };
     const lowOf = (lag: number, repl?: Set<string>): { run: SimRun; sl: Sl } => {
       if (kind === "MV1") { const r = runS(MV1x, MV1.P0, cS, null, { lag, detail: true, replace: repl }); return { run: r, sl: slFromRun(r) }; }
       const x = lv1Of(lag, undefined, repl);
       return { run: x.run, sl: sliceSl(x.sl, from) };
     };
-    const build = (o: { w?: Alloc3; rmP?: RmP; lag: number; repl?: { rm: Set<string>; low: Set<string> } }): D13Parts => {
-      const rm = runS(RM1x, o.rmP ?? rmP0, cS, null, { lag: o.lag, detail: true, replace: o.repl?.rm }), lo = lowOf(o.lag, o.repl?.low), cx = coreSlOf(o.lag);
+    const build = (o: { w?: Alloc3; rmP?: RmP; lag: number; repl?: { rm: Set<string>; low: Set<string>; core?: Set<string> }; coreFilt?: CoreFilterOpt }): D13Parts => {
+      const rm = runS(RM1x, o.rmP ?? rmP0, cS, null, { lag: o.lag, detail: true, replace: o.repl?.rm }), lo = lowOf(o.lag, o.repl?.low), cx = coreSlOf(o.lag, o.repl?.core, o.coreFilt);
       const sls = [cx.sl, slFromRun(rm), lo.sl];
       return { res: combineN(sls, o.w ?? W0, CS_MOVE_COST, sigSet), rm, low: lo.run, core: cx.run, sls };
     };
@@ -643,12 +744,12 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
   };
 
   /** RM1SC = 코어 40% + RM1S 60%, 월 리밸런스(combineN). shift > 0은 정보용 견고성 점검(첫 신호일 뒤 월 신호일과 하위 계좌 간 재조정 신호를 shift 거래일 앞당김). */
-  const rm1scOf = (cS: number, Wx: Windows, o: { lag?: number; shift?: number; stopP?: Partial<RmsP>; replace?: Set<string>; onDay?: RmsHook } = {}) => {
+  const rm1scOf = (cS: number, Wx: Windows, o: { lag?: number; shift?: number; stopP?: Partial<RmsP>; replace?: Set<string>; onDay?: RmsHook; coreFilter?: CoreFilterOpt; coreRepl?: Set<string> } = {}) => {
     const lag = o.lag ?? 1, shift = o.shift ?? 0, from = Wx.FULL.from;
     const rms = mkRMS("RM1S", RM1S_P0, RM1S_NB, { shift, onDay: o.onDay });
     const sigSet = new Set(monthEndIdx.filter((c) => c > cS).map((c) => CAL[c - shift]));
     const sat = runS(rms, { ...RM1S_P0, ...o.stopP }, cS, null, { lag, detail: true, replace: o.replace });
-    const cx = coreOf(2, undefined, lag, {}), core = sliceSl(cx.sl, from), sls = [core, slFromRun(sat)];
+    const cx = coreOf(2, undefined, lag, { filter: o.coreFilter, repl: o.coreRepl }), core = sliceSl(cx.sl, from), sls = [core, slFromRun(sat)];
     return { res: combineN(sls, [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet), sat, core: cx.run, sls, rms, sigSet, from };
   };
 

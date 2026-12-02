@@ -45,6 +45,8 @@ import { EG_F_DENOMINATOR, EG_LAG_MONTHS, EG_COVERAGE_MIN, EG_START, EG_REF, EG1
 import { RV_F_DENOMINATOR, RV_MIN_VALID_FRAC, RV_REF, RV1_P0, RV1_NB, type RvP } from "@/lib/rm1vConfig";
 import { DS15_F_DENOMINATOR, DS15_NB_W, DS15_REF } from "@/lib/ds15Config";
 import { DIV_DATA_FILE } from "@/lib/dividendConfig";
+import { CF_FIRST_TRIAL, CF_F_DENOMINATOR, CF_P0, CF_NB, CF_REF, CF_START_SIGNAL, CF_START_FIRST_FILL, CF_F_SEED, CF_F_DRAWS, CF_INVARIANT_TOL, CF_SHIFTS, type CfP } from "@/lib/coreFilterConfig";
+import type { CoreFilterOpt } from "@/lib/ds13Engine";
 import { WR_FIRST_TRIAL, WR_F_DENOMINATOR, WR1_P0, WR_CAP, WR_NB, WR1C_W, WR_START_SIGNAL, WR_START_FIRST_FILL, WR_REF, WR_RECALC_ENTRIES, WR_RECALC_EXITS, WR_RECALC_PRIORITY_DAYS, type WrP } from "@/lib/trendHoldConfig";
 import { DV_F_DENOMINATOR, DV_FIRST_TRIAL, DV_PRIOR_TESTS, DV1_P0, DV_NB, DV_COVERAGE_MIN, DV1C_W, DV_WIN1_TO, DV_WIN2_FROM, DV_DS6_REF, DV_RECALC_N, DV_START, DV_HIST_YEARS, type DvP } from "@/lib/dividendTestConfig";
 import { S_F_DENOMINATOR, S_NEXT_MONTH_DAYS, S_REF, RM1S_P0, RM1S_NB, type RmsP } from "@/lib/stopConfig";
@@ -62,10 +64,10 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
-  if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr)(pre|info|test)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
+  if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf)(pre|info|test)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
   console.log(`연구 묶음 5 ${MODE === "repro" ? "사전 점검(DS6 재현·신호 독립 대조·체결 타이밍, 성과 미계산)" : `블록 ${MODE} 시험`} 시작(읽기 전용): ${new Date().toISOString()}`);
   if (!SNAP_END || process.env.PARQUET_CACHE_FROZEN !== "1") throw new Error("고정 스냅샷 모드(RESEARCH_DATA_END, PARQUET_CACHE_FROZEN=1)가 아니면 실행하지 않는다");
   if (process.env.BENCH_AUX_069500 !== "1") throw new Error("069500 보조 파일 모드(BENCH_AUX_069500=1)가 아니면 실행하지 않는다");
@@ -663,7 +665,7 @@ async function main(): Promise<void> {
     const sF = h.st(b6.res.run, FULL), s1 = h.st(b6.res.run, { from: FULL.from, to: "2016-12-30" });
     const ok = f2(sF.cagr) === f2(DS89_DS6_REF.전체[0]) && f2(sF.mdd) === f2(DS89_DS6_REF.전체[1]) && f2(s1.cagr) === f2(DS89_DS6_REF.구간1[0]) && f2(s1.mdd) === f2(DS89_DS6_REF.구간1[1]);
     console.log(`\nDS6 재현(환경 확인): 연속 전체 ${f2(sF.cagr)} / ${f2(sF.mdd)} (기록 ${DS89_DS6_REF.전체.join(" / ")}), 구간 1(CAGR 기간 ${FULL.from}~2016-12-30) ${f2(s1.cagr)} / ${f2(s1.mdd)} (기록 ${DS89_DS6_REF.구간1.join(" / ")}) → ${ok ? "일치" : "불일치"}`);
-    if (!ok && (MODE === "vpre" || MODE === "vtest" || MODE === "vinfo" || /^v[23]/.test(MODE) || (/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr)(pre|info|test)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo") && NEUTRALIZE_ON) || (!PRICE_CORRECTION_ON && !NEUTRALIZE_ON))) throw new Error("DS6 기록과 다르다 — 시험을 시작하지 않고 중단해 보고한다");
+    if (!ok && (MODE === "vpre" || MODE === "vtest" || MODE === "vinfo" || /^v[23]/.test(MODE) || (/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf)(pre|info|test)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo") && NEUTRALIZE_ON) || (!PRICE_CORRECTION_ON && !NEUTRALIZE_ON))) throw new Error("DS6 기록과 다르다 — 시험을 시작하지 않고 중단해 보고한다");
     if (!ok) console.log("  (보정 적용·중립화 모드: 기록값과 달라짐은 기대된 결과이며 중단하지 않는다)");
   }
   const ds6Lines = new Map<string, string>();
@@ -1438,6 +1440,79 @@ async function main(): Promise<void> {
         console.log(`${id} 게이트 E 해석(사전등록, DS8·DS9와 같음): 위성의 닫힌 거래 중 손익 상위 3개를 069500 수익률로 바꾼 위성 + 실제 코어를 같은 합성 규칙으로 돌린 연속 전체 CAGR ≥ 069500. F: 위성 무작위 대조를 실제 코어(고정)와 40:60 월 합성. G: 위성+코어 진입 합.`);
         reportCommon({ id, trial, cS: cW, Wx, sleeveW: wS, trades: [...baseSat.trades], open: [], extraLines: (r) => ds6GateLine(id, Wx, r) }, run);
         console.log(`${id} 코어-위성 리밸 이동 금액 연 % ${f2(base.res.moved.reduce((a, x) => a + x, 0) * 100 / Math.max((Date.parse(h.dataEnd) - Date.parse(from)) / 86_400_000 / 365.25, 1e-9))}, 위성 단독(같은 구간) CAGR/MDD ${cellS(slFromRun(baseSat as unknown as RebalRun), Wx.FULL)} | 코어 단독 ${cellS(sliceSl(coreOf(2, undefined, 1).sl, from), Wx.FULL)}`);
+      },
+    };
+  };
+  // =====================================================================================================================
+  // 코어 이동평균 필터 CF1(345)·CF2(346): 사전등록 docs/research/corefilter-prereg.md, 기준값 lib/coreFilterConfig.ts (코어 종목별 필터는 lib/ds13Engine.ts simCore의 filter 옵션, 위성·합성은 DS13L·RM1SC 그대로)
+  // =====================================================================================================================
+  const cfOpt = (P: CfP, extra: Partial<CoreFilterOpt> = {}): CoreFilterOpt => ({ win: P.win, buf: P.buf, minValidFrac: P.minValidFrac, ...extra });
+  /** CF1 = DS13L 구조, CF2 = RM1SC 구조. parts(lag, o) = 그 구조를 코어 필터 옵션·대체 집합으로 한 번 돌린 결과. */
+  const cfParts = (which: "CF1" | "CF2", Wx: Windows) => {
+    const from = Wx.FULL.from;
+    if (which === "CF1") {
+      const d = d13Of("LV1", cW, Wx), W0 = d.W0;
+      const parts = (lag: number, o: { coreFilt?: CoreFilterOpt; repl?: { sat: Set<string>; low: Set<string>; core: Set<string> } } = {}) => {
+        const b = d.build({ lag, coreFilt: o.coreFilt, repl: o.repl ? { rm: o.repl.sat, low: o.repl.low, core: o.repl.core } : undefined });
+        return { res: b.res, core: b.core, sls: b.sls, satTrades: [{ list: b.rm.trades, w: W0[1] }, { list: b.low.trades, w: W0[2] }], coreW: W0[0], sat: b.rm, low: b.low, merge: () => d.merge(b) };
+      };
+      return { from, W0: [...W0] as number[], sigSet: d.sigSet, parts };
+    }
+    const sigSet = new Set(monthEndIdx.filter((c) => c > cW).map((c) => CAL[c]));
+    const parts = (lag: number, o: { coreFilt?: CoreFilterOpt; repl?: { sat: Set<string>; low: Set<string>; core: Set<string> } } = {}) => {
+      const x = rm1scOf(cW, Wx, { lag, replace: o.repl?.sat, coreFilter: o.coreFilt, coreRepl: o.repl?.core });
+      const merge = (): SimRun => {
+        const r: SimRun = { ...x.res.run };
+        r.trades = [...x.sat.trades.map((t) => ({ ...t, vAtEntry: t.vAtEntry / (1 - B5_CORE_W) })), ...x.core.trades.map((t) => ({ ...t, vAtEntry: t.vAtEntry / B5_CORE_W }))];
+        r.entryCs = [...x.sat.entryCs, ...x.core.entryCs]; r.haltSkip = x.sat.haltSkip + x.core.haltSkip; r.exitDefer = x.sat.exitDefer + x.core.exitDefer;
+        return r;
+      };
+      return { res: x.res, core: x.core, sls: x.sls, satTrades: [{ list: x.sat.trades, w: 1 - B5_CORE_W }], coreW: B5_CORE_W, sat: x.sat, low: undefined as SimRun | undefined, merge };
+    };
+    return { from, W0: [B5_CORE_W, 1 - B5_CORE_W] as number[], sigSet, parts };
+  };
+  const mkCF = (id: string, trial: number, which: "CF1" | "CF2", Wx: Windows): CandSpec => {
+    const P0 = CF_P0, F = cfParts(which, Wx), { from, W0, sigSet } = F, f0 = cfOpt(P0);
+    const base = F.parts(1, { coreFilt: f0 });
+    const nbs = CF_NB.map(([lb, ch]) => ({ label: lb, run: () => F.parts(1, { coreFilt: cfOpt({ ...P0, ...ch }) }).merge() }));
+    const topReplCF = (): { sat: Set<string>; low: Set<string>; core: Set<string> } => {
+      const arr: { k: "sat" | "low" | "core"; key: string; pnl: number }[] = [];
+      base.satTrades.forEach((st, j) => { for (const t of st.list) if (CAL[t.exitC] >= from) arr.push({ k: which === "CF1" && j === 1 ? "low" : "sat", key: `${t.code}|${t.entryC}`, pnl: pnlS(t) * st.w }); });
+      for (const t of base.core.trades) if (CAL[t.exitC] >= from) arr.push({ k: "core", key: `${t.code}|${t.entryC}`, pnl: pnlS(t) * base.coreW });
+      arr.sort((a, b) => b.pnl - a.pnl);
+      const top = arr.slice(0, F_E_TOP_TRADES), pick = (k: string): Set<string> => new Set(top.filter((x) => x.k === k).map((x) => x.key));
+      return { sat: pick("sat"), low: pick("low"), core: pick("core") };
+    };
+    const spans = (base.core as CoreRun).spans;
+    let kDraw = 0;
+    return {
+      id, trial, title: `${id}: ${which === "CF1" ? "DS13L 구조(코어 40% + RM1 위성 30% + LV1 위성 30%)" : "RM1SC 구조(코어 40% + RM1S 60%, 손절 −20%)"}에서 코어 종목별 200일 이동평균 필터(±2% 완충, 현금 종목 비중 재배분 없음), 매일 판단·다음 거래일 종가 체결, 위성·월 합성은 그대로`, defense: false, capFrac: 0.015, fDenominator: CF_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
+      run: (o) => (o.replace ? F.parts(1, { coreFilt: f0, repl: topReplCF() }).merge() : F.parts(o.lag, { coreFilt: f0 }).merge()),
+      neighbors: nbs,
+      random: (rng) => {
+        const draw = new Map<string, Uint8Array>();
+        for (const sp of spans) {
+          const n = sp.states.length, r = Math.floor(rng() * n);
+          let a = draw.get(sp.code);
+          if (!a) { a = new Uint8Array(CAL.length).fill(2); draw.set(sp.code, a); }
+          for (let k = 0; k < n; k++) a[sp.from + k] = sp.states[(k + r) % n];
+        }
+        const ov = (code: string, c: number): boolean | undefined => { const a = draw.get(code); if (!a || a[c] === 2) return undefined; return a[c] === 1; };
+        const cx = coreOf(2, undefined, 1, { filter: cfOpt(P0, { override: ov }) }), coreSl = sliceSl(cx.sl, from);
+        return combineN([coreSl, ...base.sls.slice(1)], W0, CS_MOVE_COST, sigSet).run;
+      },
+      reasons: ["순위 밖", "목표 0", "폐지", "폐지(전액 손실)", "시총 순위 밖", "필터 현금", "기간 끝 평가"], label,
+      extra: (run) => {
+        void kDraw;
+        gateNotes(id, trial, nbs.length);
+        console.log(`${id} 게이트 E 해석(사전등록): 닫힌 거래 중 계좌 기준 손익 상위 3개(위성 + 코어 레그 통틀어)를 069500 수익률로 바꾼 연속 전체 CAGR ≥ 069500. F: 코어 종목별 편입 구간 안에서 실제 상태열을 무작위 순환 이동(보유·현금 일수·전환 횟수 보존)해 같은 코어 구성·같은 위성으로 월 합성, ${CF_F_DRAWS}회(시드 ${CF_F_SEED}), 백분위 ≥ 95(참고선 97.50). G: 위성 진입 + 코어 레그 진입 합. C: 코어 상태 체결·위성·월 재조정 모두 +1거래일.`);
+        const cr = base.core as CoreRun, yrs = Math.max((Date.parse(h.dataEnd) - Date.parse(from)) / 86_400_000 / 365.25, 1e-9);
+        const nFlip = cr.flips.filter((x) => CAL[x.c] >= from).length, coreCash = 1 - avg(base.sls[0].inv);
+        console.log(`${id} 코어 필터: 전환 체결 ${nFlip}회(연평균 ${f2(nFlip / yrs)}회, 보유→현금 ${cr.flips.filter((x) => CAL[x.c] >= from && x.to === "cash").length} · 현금→보유 ${cr.flips.filter((x) => CAL[x.c] >= from && x.to === "hold").length}), 평균 코어 현금 비중 ${f2(coreCash * 100)}%(코어 안; 계좌 대비 ${f2(coreCash * W0[0] * 100)}%), 코어 편입 구간 ${cr.spans.length}개, 코어 레그 진입 ${cr.entryCs.length}건 | 코어 단독(같은 구간) ${cellS(base.sls[0], Wx.FULL)}`);
+        const contrib = new Map<string, { pct: number; days: number }>();
+        for (const x of [base.sat as unknown as RebalRun, base.low as unknown as RebalRun | undefined]) if (x && (x as RebalRun).contrib) { const w = x === base.sat ? W0[1] : W0[2]; for (const [code, v] of (x as RebalRun).contrib) { const o = contrib.get(code); contrib.set(code, { pct: (o?.pct ?? 0) + v.pct * w, days: (o?.days ?? 0) + v.days }); } }
+        reportCommon({ id, trial, cS: cW, Wx, sleeveW: 1, contrib, trades: [...base.satTrades.flatMap((x) => x.list), ...base.core.trades], open: [...((base.sat as RebalRun).open ?? []), ...(((base.low as RebalRun | undefined)?.open) ?? [])], extraLines: (r) => ds6GateLine(id, Wx, r) }, run);
       },
     };
   };
@@ -3198,6 +3273,135 @@ async function main(): Promise<void> {
     ];
     console.log(`\n=== [W7·W8] 정보용: ${ZERO_SUSPECT_ON ? `의심 종목-일 0% 처리 적용(${suspectLog.length}건)` : "의심 종목-일 처리 없음"}${NEUTRALIZE_ON ? ` · 수익 0 처리 종목 ${process.env.NEUTRALIZE_CODES ?? ""}(가격 수익만 0으로 둔 중립화)` : ""} — CAGR % / MDD % (같은 구간 ${from}~) ===\n| 구간 | ${rows.map((r) => r.nm).join(" | ")} |\n|---|${rows.map(() => "---").join("|")}|`);
     for (const [nm, w] of Wx.ALL) console.log(`| ${nm} | ${rows.map((r) => `${f2(h.st(r.run, w).cagr)} / ${f2(h.st(r.run, w).mdd)}`).join(" | ")} |`);
+    console.log(`\n정보용 실행 종료(시험 아님) | ${storageLine()} | 외부 요청 0 | DART 호출 0 | 연구 DB 쓰기 0`);
+    return;
+  }
+  if (MODE === "cfpre") {
+    // 코어 필터 사전 점검(CF1·CF2 성과 미계산): 데이터 표준·시작·재현(DS6·DS13L·RM1SC), 필터 끔 불변식(기본·하루 지연), 필터 상태·전환 독립 재계산, 구조(노출 일치·보유 수·필터 이전 구간 동일·이웃 전환 수).
+    const fails: string[] = [];
+    const Wd = windowsFor(cW), P0 = CF_P0, f0 = cfOpt(P0), fHold = cfOpt(P0, { forceHold: true });
+    console.log(`[점검 1] 데이터 표준: 가격 보정 ${PRICE_CORRECTION_ON ? "k200p17 적용" : "미적용"} · 의심 종목-일 0% 처리 ${ZERO_SUSPECT_ON ? `적용 ${suspectLog.length}건` : "미적용"} | 소멸 관례: 코어·위성 모두 기존과 같음(코어 소멸 종목은 마지막 종가 청산, 현금 몫은 코어 현금)`);
+    if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) fails.push("보정 또는 의심 종목-일 0% 처리 미적용(correct=k200p17 zero=1 필요)");
+    console.log(`[점검 2] 신호 시작일 ${CAL[cW]}(기대 ${CF_START_SIGNAL}) | 수익률 집계 ${Wd.FULL.from}~${h.dataEnd}(기대 시작 ${CF_START_FIRST_FILL}) | 구간 ${Wd.NW.map(([nm, w]) => `${nm} ${w.from}~${w.to === "9999-12-31" ? h.dataEnd : w.to}`).join(" / ")}`);
+    if (CAL[cW] !== CF_START_SIGNAL) fails.push(`신호 시작일 ${CAL[cW]} ≠ ${CF_START_SIGNAL}`);
+    if (Wd.FULL.from !== CF_START_FIRST_FILL) fails.push(`수익률 집계 시작 ${Wd.FULL.from} ≠ ${CF_START_FIRST_FILL}`);
+    // [점검 3] 재현
+    const d13 = d13Of("LV1", cW, Wd), rm1sc = rm1scOf(cW, Wd);
+    {
+      const s6 = h.st(b6.res.run, Wd.FULL), sD = h.st(d13.base.res.run, Wd.FULL), sR = h.st(rm1sc.res.run, Wd.FULL);
+      const eq = (s: { cagr: number; mdd: number }, r: readonly number[]): boolean => f2(s.cagr) === f2(r[0]) && f2(s.mdd) === f2(r[1]);
+      const okD = eq(sD, CF_REF.ds13l), okR = eq(sR, CF_REF.rm1sc);
+      console.log(`[점검 3] 재현(2011-02-01 틀, 시험 표준): DS13L ${f2(sD.cagr)} / ${f2(sD.mdd)} (기록 ${CF_REF.ds13l.join(" / ")}) → ${okD ? "일치" : "불일치"} | RM1SC ${f2(sR.cagr)} / ${f2(sR.mdd)} (기록 ${CF_REF.rm1sc.join(" / ")}) → ${okR ? "일치" : "불일치"} | DS6(2011-02-01 틀 참고 ${f2(s6.cagr)} / ${f2(s6.mdd)}; 기록 ${CF_REF.ds6Full.join(" / ")}는 2011-01-04 틀 값 — 판정은 위 "DS6 재현(환경 확인)" 줄, 불일치면 시작 전에 중단)`);
+      if (!okD) fails.push("DS13L 재현 불일치");
+      if (!okR) fails.push("RM1SC 재현 불일치");
+    }
+    // [점검 4] 불변식: 필터를 끄면(필터 옵션 없음 = 위 재현으로 대체, 그리고 필터 기구는 거치되 항상 "보유") 기본·하루 지연 경로 모두 일별 수익률까지 같다
+    {
+      const mx = (a: number[], b: number[]): number => { if (a.length !== b.length) return Number.POSITIVE_INFINITY; let m = 0; for (let k = 0; k < a.length; k++) m = Math.max(m, Math.abs(a[k] - b[k])); return m; };
+      const dH = d13Of("LV1", cW, Wd, 0, fHold);
+      for (const lag of [1, 2]) {
+        const ref = lag === 1 ? d13.base : d13.build({ lag }), got = lag === 1 ? dH.base : dH.build({ lag });
+        const m1 = mx(got.res.run.ret, ref.res.run.ret), mc = Math.max(mx(got.sls[0].ret, ref.sls[0].ret), mx(got.sls[0].costFrac, ref.sls[0].costFrac), mx(got.sls[0].nPos, ref.sls[0].nPos), mx(got.sls[0].turn, ref.sls[0].turn));
+        const rRef = rm1scOf(cW, Wd, { lag }), rGot = rm1scOf(cW, Wd, { lag, coreFilter: fHold }), m2 = mx(rGot.res.run.ret, rRef.res.run.ret);
+        console.log(`[점검 4] 불변식(${lag === 1 ? "기본 경로" : "하루 지연 경로"}): CF1(필터 항상 보유) ↔ DS13L 일수익률 최대 차이 ${m1.toExponential(2)}%p(코어 단독 일수익·비용·보유 수·회전 ${mc.toExponential(2)}) | CF2(필터 항상 보유) ↔ RM1SC ${m2.toExponential(2)}%p`);
+        if (!(m1 < CF_INVARIANT_TOL) || !(mc < CF_INVARIANT_TOL)) fails.push(`CF1(필터 끔) ≠ DS13L (lag ${lag}, 최대 차이 ${m1}·코어 ${mc})`);
+        if (!(m2 < CF_INVARIANT_TOL)) fails.push(`CF2(필터 끔) ≠ RM1SC (lag ${lag}, 최대 차이 ${m2})`);
+      }
+    }
+    // [점검 5] 코어 필터 상태·전환 독립 재계산(따로 짠 코드: 종가 행을 날짜 문자열로 이진 탐색해 직접 훑음) + 노출 일치(onDay)
+    const lbD = (a: string[], d: string): number => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < d) lo = m + 1; else hi = m; } return lo; };
+    const indepMa = (s: S, c: number, P: CfP): number => {
+      if (c - P.win + 1 < 0) return Number.NaN;
+      const d0 = CAL[c - P.win + 1], d1 = CAL[c];
+      let sum = 0, n = 0;
+      for (let j = lbD(s.dates, d0); j < s.dates.length && s.dates[j] <= d1; j++) { sum += s.close[j]; n++; }
+      return n >= Math.ceil(P.win * P.minValidFrac) ? sum / n : Number.NaN;
+    };
+    const indepStates = (code: string, from: number, len: number, P: CfP): boolean[] => {
+      const s = h.byCode.get(code) as S, out: boolean[] = [];
+      let prev: boolean | undefined;
+      for (let k = 0; k < len; k++) {
+        const c = from + k, ic = bsExact(s, c);
+        let st: boolean;
+        if (ic < 0) st = prev ?? true;
+        else {
+          const ma = indepMa(s, c, P);
+          if (!Number.isFinite(ma)) st = prev ?? true;
+          else { const px = s.close[ic]; st = prev === undefined ? px > ma : px > ma * (1 + P.buf) ? true : px < ma * (1 - P.buf) ? false : prev; }
+        }
+        out.push(st); prev = st;
+      }
+      return out;
+    };
+    const verify = (P: CfP, lag: number, tag: string, detail: boolean): void => {
+      const held = new Map<number, Set<string>>();
+      const run = E.simCore(2, { lag, filter: cfOpt(P), onDay: (c, _V, hl) => { held.set(c, new Set(hl.map((x) => x[0]))); } });
+      let nSpan = 0, nDays = 0, nBad = 0;
+      for (const sp of run.spans) {
+        nSpan++;
+        const ind = indepStates(sp.code, sp.from, sp.states.length, P);
+        for (let k = 0; k < ind.length; k++) { nDays++; if ((sp.states[k] === 1) !== ind[k]) { nBad++; if (nBad <= 3) fails.push(`[${tag}] 필터 상태 불일치 ${sp.code} ${CAL[sp.from + k]}`); } }
+      }
+      const spanOf = (code: string, c: number): { from: number; states: Uint8Array } | undefined => run.spans.find((sp) => sp.code === code && c - lag >= sp.from && c - lag < sp.from + sp.states.length);
+      let nFlipBad = 0;
+      for (const f of run.flips) { const sp = spanOf(f.code, f.c); const tgt = sp ? sp.states[f.c - lag - sp.from] === 1 : undefined; if (tgt === undefined || tgt !== (f.to === "hold")) { nFlipBad++; if (nFlipBad <= 3) fails.push(`[${tag}] 전환 체결 목표 불일치 ${f.code} ${CAL[f.c]}`); } }
+      // 편입 구간(이벤트 체결일 기준)의 노출 일치: 노출 = 판단일 c − lag의 상태, 거래정지(행 없음·거래량 0)인 날의 불일치만 허용
+      const open = new Map<string, number>(), ivs: { code: string; a: number; b: number }[] = [];
+      for (const ev of run.events) {
+        for (const code of ev.sells) { const a = open.get(code); if (a !== undefined) { ivs.push({ code, a, b: ev.c }); open.delete(code); } }
+        for (const code of ev.buys) open.set(code, ev.c);
+      }
+      for (const [code, a] of open) ivs.push({ code, a, b: nCal });
+      let nChk = 0, nHalt = 0, nExpBad = 0, mxHeld = 0;
+      for (const iv of ivs) {
+        const s = h.byCode.get(iv.code) as S;
+        for (let c = iv.a; c < iv.b && c < nCal; c++) {
+          const hs = held.get(c); if (!hs) continue;
+          const sp = spanOf(iv.code, c); if (!sp) continue;
+          nChk++;
+          const exp = sp.states[c - lag - sp.from] === 1, got = hs.has(iv.code);
+          if (exp !== got) { const i = bsExact(s, c); if (i < 0 || s.vol[i] === 0 || s.last < CAL[c]) nHalt++; else { nExpBad++; if (nExpBad <= 3) fails.push(`[${tag}] 노출 불일치 ${iv.code} ${CAL[c]} 기대 ${exp ? "보유" : "현금"}`); } }
+        }
+      }
+      for (const hs of held.values()) mxHeld = Math.max(mxHeld, hs.size);
+      const firstCash = run.fLog.filter((x) => !x.hold).map((x) => x.c);
+      const refCore = coreOf(2, undefined, lag, {}).run, c0 = firstCash.length ? Math.min(...firstCash) + lag : nCal;
+      let mxPre = 0, nPre = 0;
+      for (let k = 0; k < run.dates.length && k < refCore.dates.length; k++) { if (run.dates[k] >= CAL[Math.min(c0, nCal - 1)]) break; nPre++; mxPre = Math.max(mxPre, Math.abs(run.ret[k] - refCore.ret[k])); }
+      console.log(`[점검 5·${tag}] 코어 필터(윈도 ${P.win}·완충 ${P.buf * 100}%, lag ${lag}): 편입 구간 ${nSpan}개·판단일 ${nDays}일의 상태 독립 재계산 불일치 ${nBad}일 | 전환 체결 ${run.flips.length}회(보유→현금 ${run.flips.filter((x) => x.to === "cash").length}) 목표 상태 불일치 ${nFlipBad}회 | 편입 구간 노출 점검 ${nChk}종목-일 중 거래정지 순연 ${nHalt}일·그 밖 불일치 ${nExpBad}일 | 동시 보유 최대 ${mxHeld}종목 | 첫 현금 판단 이전 ${nPre}일 일별 수익이 필터 없는 코어와 최대 ${mxPre.toExponential(2)}%p 차이`);
+      if (nBad) fails.push(`[${tag}] 필터 상태 독립 재계산 불일치 ${nBad}일`);
+      if (nFlipBad) fails.push(`[${tag}] 전환 체결 목표 불일치 ${nFlipBad}건`);
+      if (nExpBad) fails.push(`[${tag}] 노출 불일치 ${nExpBad}일`);
+      if (mxHeld > 2) fails.push(`[${tag}] 동시 보유 ${mxHeld} > 2`);
+      if (!(mxPre < CF_INVARIANT_TOL)) fails.push(`[${tag}] 첫 현금 판단 이전 구간이 필터 없는 코어와 다름(${mxPre})`);
+      if (detail) console.log(`  판단일 상태 전환 기록(기본) 처음 6건: ${run.fLog.slice(0, 6).map((x) => `${label(x.code)} ${CAL[x.c]} ${x.kind === "start" ? "시작" : "전환"}→${x.hold ? "보유" : "현금"}`).join(" | ")}`);
+    };
+    verify(P0, 1, "기본", true);
+    verify(P0, 2, "하루 지연", false);
+    for (const [lb, ch] of CF_NB) { const P = { ...P0, ...ch }; const r = coreOf(2, undefined, 1, { filter: cfOpt(P) }).run as CoreRun; console.log(`[점검 6] 이웃 ${lb}: 코어 전환 체결 ${r.flips.length}회 · 코어 레그 진입 ${r.entryCs.length}건`); if (!r.flips.length) fails.push(`이웃 ${lb} 전환 0회`); }
+    console.log(`\n정보용 항목 구현 목록(시험 출력에서 이 머리표로 대조): [R3] 연도별 승패 · [R5] 나란히 비교 표(069500·DS6·DS13L·RM1SC·CF1·CF2) · [R6] 연 회전율·비용 합계 · [C1] 코어 필터 전환 횟수(연평균)·평균 코어 현금 비중(평가 출력의 "코어 필터" 줄) · [C2] 삼성전자·SK하이닉스 평균 비중(코어 노출 기준)과 두 종목 수익 0일 때 CAGR(cfinfo + NEUTRALIZE_CODES) · [C3] 월 신호일 5·10거래일 앞당김(cfinfo2) · [C4] VB1 MDD 구간 수익 · [C5] 2025·2026년 069500 대비 · [C6] DS13L·RM1SC와 일간 상관 · [C7] 의심 종목-일 처리 없음 비교(cfinfo) · [C8] 누적 시험·우연 통과 기대(요약)`);
+    if (fails.length) { console.log(`\n사전 점검 실패 ${fails.length}건:\n${fails.slice(0, 40).map((x) => `  - ${x}`).join("\n")}`); throw new Error("사전 점검 실패 — 시험하지 않고 중단해 보고한다"); }
+    console.log(`\n코어 필터 사전 점검 통과(CF1·CF2 성과는 계산·출력하지 않았다; DS6·DS13L·RM1SC 재현 줄은 환경 확인용) | ${storageLine()} | 외부 요청 0 | DART 호출 0 | 연구 DB 쓰기 0`);
+    return;
+  }
+  if (MODE === "cfinfo") {
+    // 정보용(시험 아님): CF1·CF2·DS13L·RM1SC·DS6·069500 기준 실행의 구간별 CAGR/MDD — 의심 종목-일 0% 처리 유무(zero=0) 또는 삼성전자·SK하이닉스 수익 0(neutralize) 비교용.
+    const Wx = windowsFor(cW), f0 = cfOpt(CF_P0);
+    const rows: { nm: string; run: { dates: string[]; ret: number[] } }[] = [
+      { nm: "CF1", run: d13Of("LV1", cW, Wx, 0, f0).base.res.run }, { nm: "CF2", run: rm1scOf(cW, Wx, { coreFilter: f0 }).res.run }, { nm: "DS13L", run: d13Of("LV1", cW, Wx).base.res.run }, { nm: "RM1SC", run: rm1scOf(cW, Wx).res.run },
+      { nm: "069500", run: { dates: h.bhP.dates, ret: h.bhP.ret } }, { nm: "DS6", run: b6.res.run },
+    ];
+    console.log(`\n=== [C2·C7] 정보용: ${ZERO_SUSPECT_ON ? `의심 종목-일 0% 처리 적용(${suspectLog.length}건)` : "의심 종목-일 처리 없음"}${NEUTRALIZE_ON ? ` · 수익 0 처리 종목 ${process.env.NEUTRALIZE_CODES ?? ""}(가격 수익만 0으로 둔 중립화)` : ""} — CAGR % / MDD % (같은 구간 ${Wx.FULL.from}~) ===\n| 구간 | ${rows.map((r) => r.nm).join(" | ")} |\n|---|${rows.map(() => "---").join("|")}|`);
+    for (const [nm, w] of Wx.ALL) console.log(`| ${nm} | ${rows.map((r) => `${f2(h.st(r.run, w).cagr)} / ${f2(h.st(r.run, w).mdd)}`).join(" | ")} |`);
+    console.log(`\n정보용 실행 종료(시험 아님) | ${storageLine()} | 외부 요청 0 | DART 호출 0 | 연구 DB 쓰기 0`);
+    return;
+  }
+  if (MODE === "cfinfo2") {
+    // 정보용(시험 아님, 판정 변경 없음): 월 신호일(RM1·RM1S 신호, 하위 계좌 재조정 신호)을 마지막 거래일에서 5·10거래일 앞당긴 CF1·CF2·DS13L·RM1SC — 코어 필터는 그대로.
+    const Wx = windowsFor(cW), f0 = cfOpt(CF_P0);
+    const cell = (r: { dates: string[]; ret: number[] }): string => { const s = h.st(r, Wx.FULL); return `${f2(s.cagr)} / ${f2(s.mdd)}`; };
+    console.log(`\n=== [C3] 월 신호일 앞당김 민감도(연속 전체 CAGR % / MDD %, 기준 = 앞당김 0) ===\n| 앞당김 | CF1 | DS13L | CF2 | RM1SC |\n|---|---|---|---|---|`);
+    for (const sh of [0, ...CF_SHIFTS]) console.log(`| ${sh}일 | ${cell(d13Of("LV1", cW, Wx, sh, f0).base.res.run)} | ${cell(d13Of("LV1", cW, Wx, sh).base.res.run)} | ${cell(rm1scOf(cW, Wx, { shift: sh, coreFilter: f0 }).res.run)} | ${cell(rm1scOf(cW, Wx, { shift: sh }).res.run)} |`);
     console.log(`\n정보용 실행 종료(시험 아님) | ${storageLine()} | 외부 요청 0 | DART 호출 0 | 연구 DB 쓰기 0`);
     return;
   }
@@ -6150,6 +6354,65 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
       const mkSer = (name: string, r: { dates: string[]; ret: number[] }): { name: string; m: Map<string, number> } => ({ name, m: new Map(r.dates.map((d, i2) => [d, r.ret[i2]])) });
       const ser = cmpRows.map((r) => mkSer(r.nm, r.run));
       const dd = gRun.dates.filter((d) => d >= from && ser.every((x) => x.m.has(d)));
+      const corr = (x: Map<string, number>, y: Map<string, number>): number => { const xs = dd.map((d) => x.get(d) as number), ys = dd.map((d) => y.get(d) as number), n = xs.length, mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i2 = 0; i2 < n; i2++) { sxy += (xs[i2] - mx) * (ys[i2] - my); sxx += (xs[i2] - mx) ** 2; syy += (ys[i2] - my) ** 2; } return sxy / Math.sqrt(sxx * syy); };
+      console.log(`공통 ${dd.length}일\n| | ${ser.map((x) => x.name).join(" | ")} |\n|---|${ser.map(() => "---").join("|")}|`);
+      for (const x of ser) console.log(`| ${x.name} | ${ser.map((y) => f2(corr(x.m, y.m))).join(" | ")} |`);
+    }
+  } else if (MODE === "cftest") {
+    if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) throw new Error("보정 또는 의심 종목-일 0% 처리 미적용(correct=k200p17 zero=1 필요) — 시험하지 않고 중단해 보고한다");
+    const Wx = windowsFor(cW), from = Wx.FULL.from, f0 = cfOpt(CF_P0);
+    if (CAL[cW] !== CF_START_SIGNAL || from !== CF_START_FIRST_FILL) throw new Error(`신호 시작일 ${CAL[cW]}·수익률 집계 시작 ${from} ≠ 사전등록(${CF_START_SIGNAL}·${CF_START_FIRST_FILL}) — 중단`);
+    console.log(`코어 필터 시험 설정: 신호 시작일 ${CAL[cW]}, 수익률 집계 ${from}~${h.dataEnd} | 구간 ${Wx.NW.map(([n, w]) => `${n} ${w.from}~${w.to === "9999-12-31" ? h.dataEnd : w.to}`).join(" / ")} | 데이터: K200P 17건 보정 적용 + 의심 종목-일 0% 처리 ${suspectLog.length}건 | 필터: 코어 종목별 ${CF_P0.win}일 이동평균, 완충 ±${CF_P0.buf * 100}%, 매일 판단·다음 거래일 종가 체결`);
+    for (const [id, which] of [["CF1", "CF1"], ["CF2", "CF2"]] as const) {
+      const trial = tn++;
+      trialNums.push(trial);
+      console.log(`\n연속 평가(${id}, 시험 ${trial})`);
+      verdicts.push(evaluate(h, Wx, mkCF(id, trial, which, Wx)));
+    }
+    // ---- 기준 실행(보고용) ----
+    const win = V3_MDD_WINDOW, d13 = d13Of("LV1", cW, Wx), rm1sc = rm1scOf(cW, Wx);
+    const g1 = verdicts.find((v) => v.id === "CF1")?.run as SimRun, g2 = verdicts.find((v) => v.id === "CF2")?.run as SimRun;
+    const cmpRows: { nm: string; run: { dates: string[]; ret: number[] } }[] = [{ nm: "069500", run: { dates: h.bhP.dates, ret: h.bhP.ret } }, { nm: "DS6", run: b6.res.run }, { nm: "DS13L", run: d13.base.res.run }, { nm: "RM1SC", run: rm1sc.res.run }, { nm: "CF1", run: g1 }, { nm: "CF2", run: g2 }];
+    console.log(`\n=== [R5] 같은 데이터(보정 적용 + 의심 종목-일 0% 처리) 기준 나란히 비교 (CAGR % / MDD %; 같은 시작일 ${from}~, 세 구간, DS13L·RM1SC는 같은 시작일로 새로 계산; DS6은 일별 40:60 재조정, 나머지는 월 1회 재조정) ===`);
+    console.log(`| 구간 | ${cmpRows.map((r) => r.nm).join(" | ")} |\n|---|${cmpRows.map(() => "---").join("|")}|`);
+    for (const [nm, w] of Wx.ALL) console.log(`| ${nm} | ${cmpRows.map((r) => `${f2(h.st(r.run, w).cagr)} / ${f2(h.st(r.run, w).mdd)}`).join(" | ")} |`);
+    const fl = cmpRows.map((r) => ({ nm: r.nm, s: h.st(r.run, Wx.FULL) }));
+    console.log(`\n=== [R6] 연 회전율 % / 비용 합계 %(연속) ===\n${fl.map((x) => `${x.nm} ${f2(x.s.turnover)} / ${f2(x.s.cost)}`).join(" | ")}`);
+    // ---- [R3] 연도별 ----
+    const bh = BH_FROM(from);
+    for (const [nm, run, ref, rn] of [["CF1", g1, d13.base.res.run, "DS13L"], ["CF2", g2, rm1sc.res.run, "RM1SC"]] as [string, SimRun, { dates: string[]; ret: number[] }, string][]) {
+      console.log(`\n=== [R3] ${nm} 연도별 수익률 % ===\n| 연도 | 069500 | DS6 | ${rn} | ${nm} | ${nm} − 069500 %p | ${nm} − DS6 %p | ${nm} − ${rn} %p |\n|---|---|---|---|---|---|---|---|`);
+      const ex: number[][] = [[], [], []];
+      for (let y = Number(from.slice(0, 4)); y <= Number(h.dataEnd.slice(0, 4)); y++) {
+        const a = h.yearRet(bh, y), c6 = h.yearRet({ dates: b6.res.run.dates.filter((d) => d >= from), ret: b6.res.run.ret.filter((_, k) => b6.res.run.dates[k] >= from) }, y), cr = h.yearRet(ref, y), cc = h.yearRet(run, y);
+        ex[0].push(cc - a); ex[1].push(cc - c6); ex[2].push(cc - cr);
+        console.log(`| ${y} | ${f2(a)} | ${f2(c6)} | ${f2(cr)} | ${f2(cc)} | ${sg(cc - a)} | ${sg(cc - c6)} | ${sg(cc - cr)} |`);
+      }
+      console.log(`${nm} 승·패 연수: 069500 대비 승 ${ex[0].filter((x) => x > 0).length} / 패 ${ex[0].filter((x) => x < 0).length} (평균 ${sg(avg(ex[0]))}%p, 중앙값 ${sg(median(ex[0]))}%p) | DS6 대비 승 ${ex[1].filter((x) => x > 0).length} / 패 ${ex[1].filter((x) => x < 0).length} (평균 ${sg(avg(ex[1]))}%p) | ${rn} 대비 승 ${ex[2].filter((x) => x > 0).length} / 패 ${ex[2].filter((x) => x < 0).length} (평균 ${sg(avg(ex[2]))}%p, 중앙값 ${sg(median(ex[2]))}%p)`);
+      console.log(`${nm} 2025·2026년 069500 대비: 2025 ${f2(h.yearRet(run, 2025))}% vs ${f2(h.yearRet(bh, 2025))}%(${sg(h.yearRet(run, 2025) - h.yearRet(bh, 2025))}%p) | 2026 ${f2(h.yearRet(run, 2026))}% vs ${f2(h.yearRet(bh, 2026))}%(${sg(h.yearRet(run, 2026) - h.yearRet(bh, 2026))}%p) [C5]`);
+    }
+    // ---- [C2] 삼성전자·SK하이닉스 코어 평균 비중(코어 노출 기준; 위성 비중은 코어 필터와 무관해 DS13L·RM1SC 시험의 값과 같다) ----
+    console.log(`\n=== [C2] 코어의 삼성전자·SK하이닉스 평균 비중(수익률 집계일 ${from}~ 평균, 계좌 기준 % = 코어 안 노출 비중 × 코어 40%; 필터 없음은 DS6 코어 그대로) ===`);
+    {
+      const avgW = (filt: CoreFilterOpt | undefined): Map<string, number> => {
+        const m = new Map<string, number>(), nDay = { n: 0 };
+        E.simCore(2, { lag: 1, filter: filt, onDay: (c, V, held) => { if (CAL[c] < from) return; nDay.n++; for (const [code, v] of held) if ((V3_WATCH as readonly string[]).includes(code)) m.set(code, (m.get(code) ?? 0) + v / V); } });
+        for (const code of V3_WATCH) m.set(code, ((m.get(code) ?? 0) / Math.max(nDay.n, 1)) * B5_CORE_W * 100);
+        return m;
+      };
+      const w0 = avgW(undefined), w1 = avgW(f0);
+      for (const code of V3_WATCH) console.log(`${label(code)}: 필터 없음 ${f2(w0.get(code) ?? 0)}% → CF 코어 ${f2(w1.get(code) ?? 0)}%`);
+    }
+    // ---- [C4] VB1 MDD 구간 ----
+    console.log(`\n=== [C4] VB1 MDD 구간(${win.from}~${win.to}) 구간 수익·낙폭(정보용) ===`);
+    console.log("| 전략 | 구간 복리 수익 % | 구간 내 낙폭 MDD % | 연속 전체 MDD % |\n|---|---|---|---|");
+    for (const r of cmpRows) { const ws = winStat(r.run, win.from, win.to); console.log(`| ${r.nm} | ${f2(ws.tot)} | ${f2(ws.mdd)} | ${f2(h.st(r.run, Wx.FULL).mdd)} |`); }
+    // ---- [C6] 일간 상관 ----
+    console.log(`\n=== [C6] 일간 수익률 상관계수(공통 구간 ${from}~${h.dataEnd}, 정보용) ===`);
+    {
+      const mkSer = (name: string, r: { dates: string[]; ret: number[] }): { name: string; m: Map<string, number> } => ({ name, m: new Map(r.dates.map((d, i2) => [d, r.ret[i2]])) });
+      const ser = cmpRows.map((r) => mkSer(r.nm, r.run));
+      const dd = g1.dates.filter((d) => d >= from && ser.every((x) => x.m.has(d)));
       const corr = (x: Map<string, number>, y: Map<string, number>): number => { const xs = dd.map((d) => x.get(d) as number), ys = dd.map((d) => y.get(d) as number), n = xs.length, mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i2 = 0; i2 < n; i2++) { sxy += (xs[i2] - mx) * (ys[i2] - my); sxx += (xs[i2] - mx) ** 2; syy += (ys[i2] - my) ** 2; } return sxy / Math.sqrt(sxx * syy); };
       console.log(`공통 ${dd.length}일\n| | ${ser.map((x) => x.name).join(" | ")} |\n|---|${ser.map(() => "---").join("|")}|`);
       for (const x of ser) console.log(`| ${x.name} | ${ser.map((y) => f2(corr(x.m, y.m))).join(" | ")} |`);

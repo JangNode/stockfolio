@@ -10,6 +10,7 @@ import { L_SLIPPAGE } from "@/lib/megacapTrendConfig";
 import { PEAD_H_CAGR_GAIN_PP, PEAD_H_MDD_GAIN_PP, PEAD_H_MDD_GAIN_STRONG_PP, PEAD_H_CAGR_FLOOR_PP } from "@/lib/peadConfig";
 import { KSS_R3_DRAWS, KSS_R3_SEED, F_E_TOP_TRADES, F_C_MAX_CAGR_DROP, F_C_MAX_MDD_WORSEN, F_F_MIN_PCTILE } from "@/lib/kodexSectorSatConfig";
 import { SAT_MDD_EPS, SAT_KSIC_DIVISION_NAMES } from "@/lib/satelliteV1Config";
+import { MX_F_DENOMINATOR, MX1_P0, MX1_NB, MX_REF, MX_START_SIGNAL, MX_START_FIRST_FILL, MX_RECALC_MONTHS, MX_RECALC_SEED, MX_INVARIANT_TOL, MX_SHIFTS, type MxP } from "@/lib/maxConfig";
 import { NS_F_DENOMINATOR, NS1_P0, NS1_NB, NS_TIE_EPS, NS_ROW_LOOKBACK, NS_REF, NS_START_SIGNAL, NS_START_FIRST_FILL, NS_CHK_SPLIT_CASES, NS_CHK_EVENT_CASES, NS_CHK_SPLIT_TOL, NS_CHK_DIR_MIN, NS_CHK_WINDOW_DAYS, NS_CHK_STOP_WRONG_FRAC, NS_CHK_SPLIT_AFTER_ROWS, NS_RECALC_MONTHS, NS_RECALC_SEED, NS_INVARIANT_TOL, NS_SHIFTS, NS_GLITCH_TOL, type NsP } from "@/lib/netIssueConfig";
 import { IM_F_DENOMINATOR, IM_KSIC_LEN, IM1_P0, IM1_NB, IM_ROW_LOOKBACK, IM_REF, IM_START_SIGNAL, IM_START_FIRST_FILL, IM_RECALC_MONTHS, IM_RECALC_SEED, IM_SHIFTS, IM_STOP_MIN_SECTORS, IM_STOP_SMALL_SECTOR_MONTH_FRAC, IM_INVARIANT_TOL, type ImP } from "@/lib/indMomConfig";
 import { rebalSim, type RebalRun } from "@/lib/rebalSim";
@@ -67,10 +68,10 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
-  if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
+  if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
   console.log(`연구 묶음 5 ${MODE === "repro" ? "사전 점검(DS6 재현·신호 독립 대조·체결 타이밍, 성과 미계산)" : `블록 ${MODE} 시험`} 시작(읽기 전용): ${new Date().toISOString()}`);
   if (!SNAP_END || process.env.PARQUET_CACHE_FROZEN !== "1") throw new Error("고정 스냅샷 모드(RESEARCH_DATA_END, PARQUET_CACHE_FROZEN=1)가 아니면 실행하지 않는다");
   if (process.env.BENCH_AUX_069500 !== "1") throw new Error("069500 보조 파일 모드(BENCH_AUX_069500=1)가 아니면 실행하지 않는다");
@@ -418,7 +419,7 @@ async function main(): Promise<void> {
     const nbs: { label: string; run: () => SimRun }[] = def.nbs.map(([lb, ch]) => ({ label: lb, run: () => runS(def, { ...P0, ...ch }, cS, FC(B5_MA_DAYS), { lag: 1 }) }));
     if (F) for (const ma of B5_MA_NB) nbs.push({ label: `이동평균 ${ma}일`, run: () => runS(def, P0, cS, FC(ma), { lag: 1 }) });
     return {
-      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => runS(def, P0, cS, FC(B5_MA_DAYS), o),
       neighbors: nbs,
@@ -455,7 +456,7 @@ async function main(): Promise<void> {
     };
     const nbs: { label: string; run: () => SimRun }[] = def.nbs.map(([lb, ch]) => ({ label: lb, run: () => build({ ...P0, ...ch }, { lag: 1 }).res.run }));
     return {
-      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => (o.replace ? merge(build(P0, { lag: 1, replSat: true })) : merge(build(P0, { lag: o.lag }))),
       neighbors: nbs,
@@ -530,7 +531,7 @@ async function main(): Promise<void> {
     ];
     let kLv = 0;
     return {
-      id, trial, title, defense: false, capFrac: 0.015, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title, defense: false, capFrac: 0.015, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => (o.replace ? d.merge(d.build({ lag: 1, repl: topRepl2() })) : d.merge(d.build({ lag: o.lag }))),
       neighbors: nbs,
@@ -668,7 +669,7 @@ async function main(): Promise<void> {
     const sF = h.st(b6.res.run, FULL), s1 = h.st(b6.res.run, { from: FULL.from, to: "2016-12-30" });
     const ok = f2(sF.cagr) === f2(DS89_DS6_REF.전체[0]) && f2(sF.mdd) === f2(DS89_DS6_REF.전체[1]) && f2(s1.cagr) === f2(DS89_DS6_REF.구간1[0]) && f2(s1.mdd) === f2(DS89_DS6_REF.구간1[1]);
     console.log(`\nDS6 재현(환경 확인): 연속 전체 ${f2(sF.cagr)} / ${f2(sF.mdd)} (기록 ${DS89_DS6_REF.전체.join(" / ")}), 구간 1(CAGR 기간 ${FULL.from}~2016-12-30) ${f2(s1.cagr)} / ${f2(s1.mdd)} (기록 ${DS89_DS6_REF.구간1.join(" / ")}) → ${ok ? "일치" : "불일치"}`);
-    if (!ok && (MODE === "vpre" || MODE === "vtest" || MODE === "vinfo" || /^v[23]/.test(MODE) || (/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo") && NEUTRALIZE_ON) || (!PRICE_CORRECTION_ON && !NEUTRALIZE_ON))) throw new Error("DS6 기록과 다르다 — 시험을 시작하지 않고 중단해 보고한다");
+    if (!ok && (MODE === "vpre" || MODE === "vtest" || MODE === "vinfo" || /^v[23]/.test(MODE) || (/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo") && NEUTRALIZE_ON) || (!PRICE_CORRECTION_ON && !NEUTRALIZE_ON))) throw new Error("DS6 기록과 다르다 — 시험을 시작하지 않고 중단해 보고한다");
     if (!ok) console.log("  (보정 적용·중립화 모드: 기록값과 달라짐은 기대된 결과이며 중단하지 않는다)");
   }
   const ds6Lines = new Map<string, string>();
@@ -710,7 +711,7 @@ async function main(): Promise<void> {
     const P0 = B5_TS_P0;
     const nbs = B5_TS_NB.map(([lb, ch]) => ({ label: lb, run: () => runTS({ ...P0, ...ch }, { lag: 1 }) }));
     return {
-      id, trial, title: `${id}: K200P 종목이 252거래일 신고가(직전 251거래일 종가 최댓값 초과)를 내면 다음 거래일 종가에 평가액의 5% 매수(슬롯 20), 종가가 진입 후 최고 종가의 75% 이하이면 청산`, defense: false, capFrac: B5_TS_CAP, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title: `${id}: K200P 종목이 252거래일 신고가(직전 251거래일 종가 최댓값 초과)를 내면 다음 거래일 종가에 평가액의 5% 매수(슬롯 20), 종가가 진입 후 최고 종가의 75% 이하이면 청산`, defense: false, capFrac: B5_TS_CAP, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => runTS(P0, o), neighbors: nbs, random: (rng, ob) => randomTS(P0, rng, ob),
       reasons: [`손절(고점 −${f2(P0.stop * 100)}%)`], label,
@@ -1736,6 +1737,59 @@ async function main(): Promise<void> {
   /** 날짜(YYYY-MM-DD) 이하 마지막 행 인덱스(없으면 −1). */
   const nsRowLE = (s: S, date: string): number => { let lo = 0, hi = s.dates.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (s.dates[m] <= date) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
   const addDays = (d: string, n: number): string => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
+
+  // =====================================================================================================================
+  // MAX(복권형 급등) MX1(353)·MX1C(354): 사전등록 docs/research/max-prereg.md, 기준값 lib/maxConfig.ts
+  // =====================================================================================================================
+  const mxNeutral = new Set((process.env.NEUTRALIZE_CODES ?? "").split(",").map((x) => x.trim()).filter(Boolean)), mxCloseMemo = new Map<string, Float64Array>();
+  /** MAX 계산용 수정 종가. 보통은 보정·0% 처리가 끝난 S.close. 중립화(두 종목 수익 0 정보용) 실행에서 중립화된 종목만 분할·병합 조정만 적용한 종가(원 종가 × 누적 계수)를 써서 선정이 실제와 같게 한다. */
+  const mxClose = (s: S): Float64Array => {
+    if (!(NEUTRALIZE_ON && mxNeutral.has(s.code))) return s.close;
+    let a = mxCloseMemo.get(s.code);
+    if (!a) { const cum = nsCum(s); a = new Float64Array(s.dates.length); for (let i = 0; i < a.length; i++) a[i] = s.raw[i] * cum[i]; mxCloseMemo.set(s.code, a); }
+    return a;
+  };
+  /** 신호일 c의 MAX = 창(c−win+1 ~ c 거래일) 안 일간 수익률(그날과 전 거래일 둘 다 가격 행이 있는 날만) 중 큰 top개의 평균. 창 안 가격 행이 minRows 미만이거나 계산 가능한 일간 수익률이 top개 미만이면 NaN. */
+  const mxVal = (s: S, c: number, P: MxP): number => {
+    const k0 = c - P.win + 1;
+    if (k0 < 1) return Number.NaN;
+    const cl = mxClose(s), rets: number[] = [];
+    let rows = 0;
+    for (let k = k0; k <= c; k++) {
+      const i = s.idx.get(CAL[k]);
+      if (i === undefined) continue;
+      rows++;
+      const j = s.idx.get(CAL[k - 1]);
+      if (j !== undefined && cl[i] > 0 && cl[j] > 0) rets.push(cl[i] / cl[j] - 1);
+    }
+    if (rows < P.minRows || rets.length < P.top) return Number.NaN;
+    rets.sort((a, b) => b - a);
+    let sum = 0;
+    for (let t = 0; t < P.top; t++) sum += rets[t];
+    return sum / P.top;
+  };
+  const mxMemo = new Map<string, { code: string; x: number }[]>();
+  /** 신호일 c의 순위표: MAX 계산 가능한 K200P(PIT) 종목을 MAX 오름차순(rev면 내림차순), 같으면 신호일 시총 큰 순(K200P 순위). */
+  const mxList = (c: number, P: MxP, rev = false): { code: string; x: number }[] => {
+    const key = `${c}|${P.win}|${P.top}|${P.minRows}|${rev ? 1 : 0}`, hit = mxMemo.get(key);
+    if (hit) return hit;
+    const rk = rank200(c), e: { code: string; x: number; r: number }[] = [];
+    for (const s of rk.list) { const x = mxVal(s, c, P); if (Number.isFinite(x)) e.push({ code: s.code, x, r: rk.rank.get(s.code) as number }); }
+    e.sort(rev ? (a, b) => b.x - a.x || a.r - b.r : (a, b) => a.x - b.x || a.r - b.r);
+    const out = e.map(({ code, x }) => ({ code, x }));
+    mxMemo.set(key, out);
+    return out;
+  };
+  const mkMX = (id: string, P0: MxP, nbs: [string, Partial<MxP>][], o: { shift?: number; rev?: boolean } = {}): Strat<MxP> => {
+    const shift = o.shift ?? 0, first = monthEndIdx.find((x) => x >= 253) as number;
+    return {
+      id, P0, nbs, signalDays: monthEndIdx.map((c) => (shift > 0 && c > first ? c - shift : c)), isSwap: () => true,
+      targets: (c, held, P, m) => equalW(pickKeep(mxList(c, P, o.rev).map((x) => x.code), held, P.n, P.keepRank), 1 / P.n, m),
+      pool: (c, P) => mxList(c, P, o.rev).map((x) => x.code),
+      slip: (code, c, lag) => (rank200(Math.max(c - lag, 0)).rank.has(code) ? B5_BS_SLIP_K200 : B5_BS_SLIP_OTHER), vanish: "rule", vanishLoss: vbVanishLoss, wOf: (P) => 1 / P.n,
+    };
+  };
+  const mxGateTitle = "K200P(PIT) 종목의 MAX(직전 21거래일 일간 수익률 중 큰 5개의 평균, 창 안 가격 행 15일 미만 제외) 낮은 순 상위 30종목 동일 비중(1/30), 기존 보유는 순위 60 이내면 유지, 월말 신호·다음 거래일 종가 체결, 전량 투자";
 
   // =====================================================================================================================
   // 업종 모멘텀 종목 구성 IM1(349)·IM1C(350): 사전등록 docs/research/indmom-prereg.md, 기준값 lib/indMomConfig.ts
@@ -3810,6 +3864,197 @@ async function main(): Promise<void> {
     console.log(`\n점검 종료(시험 아님, 성과 미계산) | ${storageLine()} | 외부 요청 0 | DART·KRX 호출 0 | 연구 DB 쓰기 0`);
     return;
   }
+  if (MODE === "mxpre") {
+    // MAX 사전 점검(MX1·MX1C 성과 미계산): 데이터 표준·시작·재현(DS13L·RM1SC), 계산 가능 비율·불연속 제외, MAX·순위·선정 독립 재계산(월말 20개 × 기본·이웃 4개), 구조·불변식, 체결·소멸, MX1C 날짜 축·월 재조정 경로.
+    const fails: string[] = [];
+    const ns1 = mkMX("MX1", MX1_P0, MX1_NB), cN = startOf(ns1, false), cR = startOf(RM1, false), Wd = windowsFor(cN), days = monthEndIdx.filter((x) => x >= cN);
+    console.log(`[점검 1] 데이터 표준: 가격 보정 ${PRICE_CORRECTION_ON ? "k200p17 적용" : "미적용"} · 의심 종목-일 0% 처리 ${ZERO_SUSPECT_ON ? `적용 ${suspectLog.length}건` : "미적용"} | 소멸 관례: 마지막 종가 청산하되 직전 20거래일 중 거래정지 5일 이상이거나 마지막 종가 1,000원 미만이면 전액 손실(vbVanishLoss) | 슬리피지 신호일 K200P 구성원 ${B5_BS_SLIP_K200 * 100}%·그 밖 ${B5_BS_SLIP_OTHER * 100}% | 일간 수익률 = 보정·0% 처리된 수정 종가(S.close, 중립화 종목은 분할·병합 조정만 적용한 종가)의 연속 거래일 수익률`);
+    if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) fails.push("보정 또는 의심 종목-일 0% 처리 미적용(correct=k200p17 zero=1 필요)");
+    console.log(`[점검 2] 첫 신호일: MX1 ${CAL[cN]} / RM1 ${CAL[cR]} (기대 ${MX_START_SIGNAL}) | 수익률 집계 ${Wd.FULL.from}~${h.dataEnd}(기대 시작 ${MX_START_FIRST_FILL}) | 구간 ${Wd.NW.map(([nm, w]) => `${nm} ${w.from}~${w.to === "9999-12-31" ? h.dataEnd : w.to}`).join(" / ")}`);
+    if (cN !== cR) fails.push(`MX1 첫 신호일 ${CAL[cN]} ≠ RM1 첫 신호일 ${CAL[cR]}`);
+    if (CAL[cN] !== MX_START_SIGNAL) fails.push(`신호 시작일 ${CAL[cN]} ≠ ${MX_START_SIGNAL}`);
+    if (Wd.FULL.from !== MX_START_FIRST_FILL) fails.push(`수익률 집계 시작 ${Wd.FULL.from} ≠ ${MX_START_FIRST_FILL}`);
+    {
+      const d13 = d13Of("LV1", cN, Wd), rm1sc = rm1scOf(cN, Wd);
+      const sD = h.st(d13.base.res.run, Wd.FULL), sR = h.st(rm1sc.res.run, Wd.FULL);
+      const eq = (s: { cagr: number; mdd: number }, r: readonly number[]): boolean => f2(s.cagr) === f2(r[0]) && f2(s.mdd) === f2(r[1]);
+      const okD = eq(sD, MX_REF.ds13l), okR = eq(sR, MX_REF.rm1sc);
+      console.log(`[점검 3] 재현(2011-02-01 틀, 시험 표준): DS13L ${f2(sD.cagr)} / ${f2(sD.mdd)} (기록 ${MX_REF.ds13l.join(" / ")}) → ${okD ? "일치" : "불일치"} | RM1SC ${f2(sR.cagr)} / ${f2(sR.mdd)} (기록 ${MX_REF.rm1sc.join(" / ")}) → ${okR ? "일치" : "불일치"} | DS6 전역 재현선은 위 "DS6 재현" 줄(11.70 / 39.15, 2011-01-04 틀; 2011-02-01 틀 ${(() => { const s6 = h.st(b6.res.run, Wd.FULL); return `${f2(s6.cagr)} / ${f2(s6.mdd)}`; })()})`);
+      if (!okD) fails.push("DS13L 재현 불일치");
+      if (!okR) fails.push("RM1SC 재현 불일치");
+    }
+    // [점검 4] 계산 가능 비율·이웃별 계산 가능 수
+    {
+      const byYr = new Map<string, { n: number; ok: number; mo: number; minOk: number }>();
+      let minOk = 999, lt30 = 0, nAll = 0, okAll = 0;
+      for (const c of days) {
+        const rk = rank200(c).list, y = CAL[c].slice(0, 4);
+        let ok = 0;
+        for (const s of rk) if (Number.isFinite(mxVal(s, c, MX1_P0))) ok++;
+        const e = byYr.get(y) ?? { n: 0, ok: 0, mo: 0, minOk: 999 };
+        e.n += rk.length; e.ok += ok; e.mo++; e.minOk = Math.min(e.minOk, ok); byYr.set(y, e);
+        minOk = Math.min(minOk, ok); if (ok < MX1_P0.n) lt30++; nAll += rk.length; okAll += ok;
+      }
+      console.log(`[점검 4] 계산 가능 비율(창 ${MX1_P0.win}, 최소 행 ${MX1_P0.minRows}, 상위 ${MX1_P0.top}개 평균, 신호일 ${days.length}개): 전체 ${f2((okAll / nAll) * 100)}%(${okAll}/${nAll}), 월별 최소 ${minOk}종목, ${MX1_P0.n}종목 미만인 월 ${lt30}개 | 연도별 계산 가능 %: ${[...byYr.entries()].sort().map(([y, e]) => `${y} ${f2((e.ok / e.n) * 100)}`).join(" · ")}`);
+      if (lt30) fails.push(`계산 가능 종목이 ${MX1_P0.n}개 미만인 월 ${lt30}개(멈추고 보고)`);
+      for (const [lb, ch] of MX1_NB) {
+        const P = { ...MX1_P0, ...ch }, cnt = days.map((c) => mxList(c, P).length);
+        console.log(`[점검 4] 이웃 ${lb}: 계산 가능 종목 수 최소 ${Math.min(...cnt)} 평균 ${f2(avg(cnt))} 최대 ${Math.max(...cnt)}`);
+        if (Math.min(...cnt) < P.n) fails.push(`이웃 ${lb} 계산 가능 종목 최소 ${Math.min(...cnt)} < ${P.n}`);
+      }
+    }
+    // [점검 4b] 의심 종목-일 0% 처리가 MAX 창에서 반영되는지: 처리된 날이 K200P 구성원의 창에 들어가고 전 거래일 행이 있으면 그날 일간 수익률이 0이어야 한다
+    {
+      const byDate = new Map<string, string[]>();
+      for (const sl of suspectLog) (byDate.get(sl.code) ?? (byDate.set(sl.code, []), byDate.get(sl.code)!)).push(sl.date);
+      let inWin = 0, consec = 0, zeroOk = 0, gap = 0;
+      const bad: string[] = [];
+      for (const c of days) {
+        for (const s of rank200(c).list) {
+          const ds = byDate.get(s.code);
+          if (!ds) continue;
+          for (const d of ds) {
+            const k = h.calIdx.get(d) as number;
+            if (k < c - MX1_P0.win + 1 || k > c) continue;
+            inWin++;
+            const i = s.idx.get(d), j = s.idx.get(CAL[k - 1]);
+            if (i === undefined || j === undefined) { gap++; continue; }
+            consec++;
+            const r = s.close[i] / s.close[j] - 1;
+            if (Math.abs(r) < 1e-9) zeroOk++; else bad.push(`${s.code} ${d} ${r}`);
+          }
+        }
+      }
+      console.log(`[점검 4b] 의심 종목-일 0% 처리(${suspectLog.length}건)가 K200P 구성원의 MAX 창(21거래일)에 들어간 (신호일, 종목, 날짜) ${inWin}건: 전 거래일 행이 있어 MAX 계산에 쓰이는 ${consec}건 중 수익률 0 확인 ${zeroOk}건, 전 거래일 행이 없어 일간 수익률에서 제외 ${gap}건${bad.length ? ` | 0 아님 ${bad.length}건: ${bad.slice(0, 5).join(", ")}` : ""}`);
+      if (bad.length) fails.push(`0% 처리일 수익률이 0이 아닌 경우 ${bad.length}건`);
+    }
+    // [점검 5] 독립 재계산: 달력 인덱스·캐시를 쓰지 않고 창의 거래일 날짜 문자열·행·수익률·MAX·순위·선정을 다시 계산해 모듈과 대조
+    {
+      const rngM = mulberry32(MX_RECALC_SEED);
+      const indep = (c: number, P: MxP, held: ReadonlySet<string>, rev = false): { list: { code: string; x: number }[]; tg: Map<string, number> } => {
+        const rk = rank200(c), dc = CAL[c], e: { code: string; x: number; mc: number }[] = [];
+        const wdates = CAL.slice(c - P.win + 1, c + 1), prevOf = new Map(wdates.map((d, t) => [d, CAL[c - P.win + t]]));
+        for (const s of rk.list) {
+          const rowOf = new Map<string, number>();
+          for (let i = 0; i < s.dates.length; i++) rowOf.set(s.dates[i], i);
+          let rows = 0;
+          const rets: number[] = [];
+          for (const d of wdates) {
+            const i = rowOf.get(d);
+            if (i === undefined) continue;
+            rows++;
+            const j = rowOf.get(prevOf.get(d) as string);
+            if (j !== undefined && s.close[i] > 0 && s.close[j] > 0) rets.push(s.close[i] / s.close[j] - 1);
+          }
+          if (rows < P.minRows || rets.length < P.top) continue;
+          rets.sort((a, b) => b - a);
+          e.push({ code: s.code, x: rets.slice(0, P.top).reduce((a, b) => a + b, 0) / P.top, mc: s.mcapRow[rowOf.get(dc) as number] });
+        }
+        e.sort((a, b) => (rev ? b.x - a.x : a.x - b.x) || b.mc - a.mc || (a.code < b.code ? -1 : 1));
+        const rankOf = new Map(e.map((x, k) => [x.code, k + 1])), chosen: string[] = [];
+        for (const code of [...held].filter((code) => (rankOf.get(code) ?? Infinity) <= P.keepRank).sort((a, b) => (rankOf.get(a) as number) - (rankOf.get(b) as number))) if (chosen.length < P.n) chosen.push(code);
+        for (const x of e) { if (chosen.length >= P.n) break; if (!chosen.includes(x.code)) chosen.push(x.code); }
+        return { list: e.map(({ code, x }) => ({ code, x })), tg: new Map(chosen.map((code) => [code, 1 / P.n] as [string, number])) };
+      };
+      let nCk = 0, nOk = 0;
+      const sets: [string, MxP][] = [["기본", MX1_P0], ...MX1_NB.map(([lb, ch]) => [lb, { ...MX1_P0, ...ch }] as [string, MxP])];
+      for (const [lb, P] of sets) {
+        const pt = pathTgG(mkMX(`MX1-${lb}`, P, []), cN), picks = new Set<number>();
+        while (picks.size < Math.min(MX_RECALC_MONTHS, pt.length)) picks.add(Math.floor(rngM() * pt.length));
+        for (const j of [...picks].sort((a, b) => a - b)) {
+          const { c, t } = pt[j], held: ReadonlySet<string> = j > 0 ? new Set(pt[j - 1].t.keys()) : new Set(), exp = indep(c, P, held), got = mxList(c, P);
+          nCk++;
+          const lsOk = exp.list.length === got.length && exp.list.every((x, k) => x.code === got[k].code && Math.abs(x.x - got[k].x) <= 1e-12);
+          const tgOk = exp.tg.size === t.size && [...exp.tg.keys()].every((code) => t.has(code));
+          if (!lsOk) fails.push(`MAX·순위 불일치 ${CAL[c]} [${lb}]: 모듈 ${got.length}개 독립 ${exp.list.length}개`);
+          if (!tgOk) fails.push(`목표표 불일치 ${CAL[c]} [${lb}]: 모듈 ${t.size}종목 독립 ${exp.tg.size}종목`);
+          if (lsOk && tgOk) nOk++;
+        }
+      }
+      console.log(`[점검 5] MAX·순위·선정 독립 재계산: ${nCk}건(기본 + 이웃 3개 × 무작위 월말 ${MX_RECALC_MONTHS}개, 시드 ${MX_RECALC_SEED}, 목표표는 pathTgG 경로 기준; 창의 거래일·행·일간 수익률은 날짜 문자열로 따로 계산) 중 일치 ${nOk}건`);
+    }
+    // [점검 6] 불변식: 전 신호일 경로(기본·이웃 3개)
+    {
+      const sets: [string, MxP][] = [["기본", MX1_P0], ...MX1_NB.map(([lb, ch]) => [lb, { ...MX1_P0, ...ch }] as [string, MxP])];
+      for (const [lb, P] of sets) {
+        const pt = pathTgG(mkMX(`MX1-${lb}`, P, []), cN);
+        let bad = 0, wBad = 0, nMin = 999, nMax = 0, nSum = 0;
+        let prev = new Set<string>();
+        for (const { c, t } of pt) {
+          const lst = mxList(c, P), rankOf = new Map(lst.map((x, k) => [x.code, k + 1])), sumW = [...t.values()].reduce((a, x) => a + x, 0);
+          if (Math.abs(sumW - 1) > MX_INVARIANT_TOL) wBad++;
+          for (const code of t.keys()) {
+            const r = rankOf.get(code);
+            if (r === undefined) bad++;
+            else if (r > P.n && !(prev.has(code) && r <= P.keepRank)) bad++;
+          }
+          if (t.size > P.n) bad++;
+          nMin = Math.min(nMin, t.size); nMax = Math.max(nMax, t.size); nSum += t.size; prev = new Set(t.keys());
+        }
+        console.log(`[점검 6] 불변식 [${lb}]: 신호일 ${pt.length}개 | 목표 종목 수 최소 ${nMin} 평균 ${f2(nSum / pt.length)} 최대 ${nMax}(상한 ${P.n}) | 비중 합 ≠ 1 ${wBad}개월 · 규칙 위반(계산 불가 종목 선택·순위 밖 유지) ${bad}건`);
+        if (wBad || bad) fails.push(`불변식 위반 [${lb}]: 비중합 ${wBad} · 규칙 ${bad}`);
+      }
+    }
+    // [점검 7] 체결·소멸·진입 정합, [점검 8] MX1C
+    {
+      const run = runS(ns1, MX1_P0, cN, null, { lag: 1, detail: true });
+      const hmax = Math.max(...run.nPos.map((x, k) => x - (run.nDefer[k] ?? 0)));
+      const sigAt = (c: number): number => monthEndIdx.filter((x) => x <= c).pop() as number;
+      const bad = run.trades.concat(run.open).filter((t) => !mxList(sigAt(t.entryC - 1), MX1_P0).some((x) => x.code === t.code)).length;
+      console.log(`[점검 7] MX1: 보유 종목 수 최대(순연 제외) ${hmax}(목표 ${MX1_P0.n}) | 첫 체결일 ${CAL[run.entryCs[0]]}(신호일 다음 거래일 ${CAL[cN + 1]}) | 진입 ${run.entryCs.length}건 | 평균 투자 비중 ${f2(avg(run.inv) * 100)}% | 진입 종목 중 직전 월말 계산 가능 목록 밖 ${bad}건`);
+      if (hmax > MX1_P0.n) fails.push(`보유 종목 수 ${hmax} > ${MX1_P0.n}`);
+      if (run.entryCs[0] !== cN + 1) fails.push(`첫 체결일 ${CAL[run.entryCs[0]]} ≠ ${CAL[cN + 1]}`);
+      if (bad) fails.push(`진입 종목 중 계산 가능 목록 밖 ${bad}건`);
+      const vl = run.trades.filter((t) => t.reason === "폐지(전액 손실)").length, vs = run.trades.filter((t) => t.reason === "폐지").length;
+      console.log(`[점검 7] MX1 소멸 종목 청산: 마지막 종가 청산 ${vs}건 · 전액 손실 ${vl}건(닫힌 거래 ${run.trades.length}건 중)`);
+      const coreFull = sliceSl(coreOf(2, undefined, 1, {}).sl, Wd.FULL.from), sat = slFromRun(run);
+      if (coreFull.dates.length !== sat.dates.length || coreFull.dates.some((x, k) => x !== sat.dates[k])) fails.push("MX1C 날짜 축");
+      else console.log(`[점검 8] MX1C 날짜 축: 코어 ${coreFull.dates[0]}~${coreFull.dates[coreFull.dates.length - 1]}(${coreFull.dates.length}일) = 위성 일치`);
+      const a = combineN([coreFull, sat], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, null).run.ret, b = combine2(coreFull, sat, B5_CORE_W, CS_MOVE_COST).run.ret;
+      let mxd = 0;
+      for (let k = 0; k < a.length; k++) mxd = Math.max(mxd, Math.abs(a[k] - b[k]));
+      const sig = [...new Set(monthEndIdx.filter((c) => c > cN).map((c) => CAL[c]))], sg1 = ns1.signalDays.filter((c) => c > cN).map((c) => CAL[c]);
+      const okSig = sig.length === sg1.length && sig.every((d, k) => d === sg1[k]);
+      console.log(`[점검 8] 월 리밸런스 경로: combineN(매일) ↔ combine2 일수익률 최대 차이 ${mxd.toExponential(2)}%p | 월 재조정 신호일 ${sig.length}개(${sig[0]}~${sig[sig.length - 1]}), MX1 월말 신호일(첫 신호일 제외)과 ${okSig ? "일치" : "불일치"}`);
+      if (!(mxd < 1e-9)) fails.push(`combineN(매일) ≠ combine2 (최대 차이 ${mxd})`);
+      if (!okSig) fails.push("월 재조정 신호일 ≠ MX1 월말 신호일");
+      const mm = combineN([coreFull, sat], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, new Set(sig)), yrs = (Date.parse(h.dataEnd) - Date.parse(Wd.FULL.from)) / 86_400_000 / 365.25;
+      console.log(`[점검 8] MX1C 월 리밸런스 이동 금액 연 ${f2((mm.moved.reduce((s2, x) => s2 + x, 0) * 100) / yrs)}% (이동 비용 ${CS_MOVE_COST * 100}%)`);
+    }
+    console.log(`\n정보용 항목 구현 목록(시험 출력에서 이 머리표로 대조): [R3] 연도별 069500·DS6·DS13L·RM1SC 대비 승패 · [R4] 승률·손익비·기대값 · [R5] 나란히 비교 · [R6] 연 회전율·비용 · [R7] 상위 10개 거래 손익 비중 · [N1] MAX 음수 종목 비중 평균 · [H1] 삼성전자·SK하이닉스 평균 비중 · [H2] 일간 상관(VB1 포함) · [H3] VB1 MDD 구간 · [H4] 하루 지연 요약 · [W4] 월 신호일 앞당김(mxinfo2) · [W8] 두 종목 수익 0 처리 CAGR(mxinfo, neutralize=005930,000660) · [W9] 의심 종목-일 처리 없음 비교(mxinfo, zero 비움) · [W10] 반대 포트폴리오 MXR1·MXR1C(mxinfo)`);
+    if (fails.length) { console.log(`\n사전 점검 실패 ${fails.length}건:\n${fails.map((x) => `  - ${x}`).join("\n")}`); throw new Error("사전 점검 실패 — 시험하지 않고 중단해 보고한다"); }
+    console.log(`\nMAX 사전 점검 통과(성과는 계산·출력하지 않았다; DS6 재현 줄은 환경 확인용) | ${storageLine()} | 외부 요청 0 | DART·KRX 호출 0 | 연구 DB 쓰기 0`);
+    return;
+  }
+  if (MODE === "mxinfo") {
+    // 정보용(시험 아님, 시험 번호·게이트 없음): MX1·MX1C·반대 포트폴리오 MXR1·MXR1C·DS13L·RM1SC·069500·DS6 구간별 CAGR/MDD — 의심 종목-일 처리 유무(zero)·두 종목 수익 0 처리(neutralize) 비교용.
+    const ns1 = mkMX("MX1", MX1_P0, MX1_NB), nsr = mkMX("MXR1", MX1_P0, [], { rev: true }), cN = startOf(ns1, false), Wx = windowsFor(cN), from = Wx.FULL.from, sigSet = new Set(monthEndIdx.filter((c) => c > cN).map((c) => CAL[c]));
+    const coreFull = sliceSl(coreOf(2, undefined, 1, {}).sl, from), comb = (r: RebalRun): { dates: string[]; ret: number[] } => combineN([coreFull, slFromRun(r)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
+    const sat = runS(ns1, MX1_P0, cN, null, { lag: 1, detail: true }), satR = runS(nsr, MX1_P0, cN, null, { lag: 1, detail: true });
+    const rows: { nm: string; run: { dates: string[]; ret: number[] } }[] = [
+      { nm: "MX1", run: sat }, { nm: "MX1C", run: comb(sat) }, { nm: "MXR1", run: satR }, { nm: "MXR1C", run: comb(satR) }, { nm: "DS13L", run: d13Of("LV1", cN, Wx).base.res.run }, { nm: "RM1SC", run: rm1scOf(cN, Wx).res.run },
+      { nm: "069500", run: { dates: h.bhP.dates, ret: h.bhP.ret } }, { nm: "DS6", run: b6.res.run },
+    ];
+    console.log(`\n=== 정보용: ${ZERO_SUSPECT_ON ? `의심 종목-일 0% 처리 적용(${suspectLog.length}건)` : "의심 종목-일 처리 없음"}${NEUTRALIZE_ON ? ` · 수익 0 처리 종목 ${process.env.NEUTRALIZE_CODES ?? ""}` : ""} (CAGR % / MDD %; 시작 ${CAL[cN]} 신호; MXR1·MXR1C = MAX 높은 순(가장 많이 발행한 종목) 반대 포트폴리오) ===`);
+    console.log(`| 구간 | ${rows.map((r) => r.nm).join(" | ")} |\n|---|${rows.map(() => "---").join("|")}|`);
+    for (const [nm, w] of Wx.ALL) console.log(`| ${nm} | ${rows.map((r) => `${f2(h.st(r.run, w).cagr)} / ${f2(h.st(r.run, w).mdd)}`).join(" | ")} |`);
+    console.log(`\n정보용 실행 종료(시험 아님) | ${storageLine()} | 외부 요청 0 | DART·KRX 호출 0 | 연구 DB 쓰기 0`);
+    return;
+  }
+  if (MODE === "mxinfo2") {
+    // 정보용 [W4]: 월 신호일 앞당김 민감도(MX1·MX1C는 위성 신호일만 앞당김·코어는 그대로, DS13L·RM1SC는 d13Of·rm1scOf의 shift).
+    const ns1 = mkMX("MX1", MX1_P0, MX1_NB), cN = startOf(ns1, false), Wx = windowsFor(cN), from = Wx.FULL.from;
+    const cell = (r: { dates: string[]; ret: number[] }): string => { const s = h.st(r, Wx.FULL); return `${f2(s.cagr)} / ${f2(s.mdd)}`; };
+    console.log(`\n=== [W4] 월 신호일 앞당김 민감도(연속 전체 CAGR % / MDD %, 기준 = 앞당김 0) ===\n| 앞당김 | MX1 | MX1C | DS13L | RM1SC |\n|---|---|---|---|---|`);
+    for (const sh of [0, ...MX_SHIFTS]) {
+      const nsS = mkMX("MX1", MX1_P0, MX1_NB, { shift: sh }), run = runS(nsS, MX1_P0, cN, null, { lag: 1, detail: true });
+      const sigSet = new Set(monthEndIdx.filter((c) => c > cN).map((c) => CAL[c - sh]));
+      const nsc = combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(run)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
+      console.log(`| ${sh}일 | ${cell(run)} | ${cell(nsc)} | ${cell(d13Of("LV1", cN, Wx, sh).base.res.run)} | ${cell(rm1scOf(cN, Wx, { shift: sh }).res.run)} |`);
+    }
+    console.log(`\n정보용 실행 종료(시험 아님) | ${storageLine()} | 외부 요청 0 | DART·KRX 호출 0 | 연구 DB 쓰기 0`);
+    return;
+  }
   if (MODE === "nspre") {
     // 순발행 사전 점검(NS1·NS1C 성과 미계산): 데이터 표준·시작·재현(DS13L·RM1SC), 계산 가능 비율·불연속 제외, 순발행·순위·선정 독립 재계산(월말 20개 × 기본·이웃 4개), 구조·불변식, 체결·소멸, NS1C 날짜 축·월 재조정 경로.
     const fails: string[] = [];
@@ -4322,7 +4567,7 @@ async function main(): Promise<void> {
     console.log(`\n코어 확장 사전 점검 통과(CW1·CW2 성과는 계산·출력하지 않았다; DS6·DS13L·RM1SC 재현 줄은 환경 확인용) | ${storageLine()} | 외부 요청 0 | DART 호출 0 | 연구 DB 쓰기 0`);
     return;
   }
-  if (MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo") {
+  if (MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo") {
     const Wx = windowsFor(cW), sp = cwSpec(CW_P0);
     const rows: { nm: string; run: { dates: string[]; ret: number[] } }[] = [
       { nm: "CW1", run: d13Of("LV1", cW, Wx, 0, undefined, sp).base.res.run }, { nm: "CW2", run: rm1scOf(cW, Wx, { coreSpec: sp }).res.run }, { nm: "DS13L", run: d13Of("LV1", cW, Wx).base.res.run }, { nm: "RM1SC", run: rm1scOf(cW, Wx).res.run },
@@ -7352,6 +7597,89 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
       const corr = (x: Map<string, number>, y: Map<string, number>): number => { const xs = dd.map((d) => x.get(d) as number), ys = dd.map((d) => y.get(d) as number), n = xs.length, mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i2 = 0; i2 < n; i2++) { sxy += (xs[i2] - mx) * (ys[i2] - my); sxx += (xs[i2] - mx) ** 2; syy += (ys[i2] - my) ** 2; } return sxy / Math.sqrt(sxx * syy); };
       console.log(`공통 ${dd.length}일\n| | ${ser.map((x) => x.name).join(" | ")} |\n|---|${ser.map(() => "---").join("|")}|`);
       for (const x of ser) console.log(`| ${x.name} | ${ser.map((y) => f2(corr(x.m, y.m))).join(" | ")} |`);
+    }
+  } else if (MODE === "mxtest") {
+    if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) throw new Error("보정 또는 의심 종목-일 0% 처리 미적용(correct=k200p17 zero=1 필요) — 시험하지 않고 중단해 보고한다");
+    console.log(`MAX 시험 설정: 데이터: K200P 17건 보정 적용 + 의심 종목-일 0% 처리 ${suspectLog.length}건, 소멸 관례 vbVanishLoss | 대리 주식 수 = 시총 ÷ (원 종가 × 분할·병합 누적 계수)(가격 보정·중립화 제외)`);
+    const mx1 = mkMX("MX1", MX1_P0, MX1_NB), cN = startOf(mx1, false), Wx = windowsFor(cN), from = Wx.FULL.from;
+    if (cN !== startOf(RM1, false) || CAL[cN] !== MX_START_SIGNAL || from !== MX_START_FIRST_FILL) throw new Error(`MX1 첫 신호일 ${CAL[cN]}·수익률 집계 시작 ${from} ≠ 사전등록(${MX_START_SIGNAL}·${MX_START_FIRST_FILL}) — 중단`);
+    const sigSet = new Set(monthEndIdx.filter((c) => c > cN).map((c) => CAL[c]));
+    console.log(`연속 평가 공통: 첫 신호일 ${CAL[cN]}, 수익률 집계 ${from}~${h.dataEnd} | 구간 ${Wx.NW.map(([n, w]) => `${n} ${w.from}~${w.to === "9999-12-31" ? h.dataEnd : w.to}`).join(" / ")}`);
+    {
+      const trial = tn++;
+      trialNums.push(trial);
+      console.log(`\n연속 평가(MX1, 시험 ${trial})`);
+      verdicts.push(evaluate(h, Wx, mkS(mx1, "MX1", trial, false, cN, Wx, `MX1: ${mxGateTitle}`)));
+    }
+    {
+      const trial = tn++;
+      trialNums.push(trial);
+      console.log(`\n연속 평가(MX1C, 시험 ${trial})`);
+      verdicts.push(evaluate(h, Wx, mkC(mx1, "MX1C", trial, cN, Wx, "MX1C: DS6 코어 40% + 위성 60% = MX1, 월 리밸런스", sigSet)));
+    }
+    // ---- 기준 실행(보고용) ----
+    const win = V3_MDD_WINDOW;
+    const rm1Run = runS(RM1, RM1.P0, cN, null, { lag: 1, detail: true });
+    const d13 = d13Of("LV1", cN, Wx), rm1sc = rm1scOf(cN, Wx);
+    const mxRun = verdicts.find((v) => v.id === "MX1")?.run as SimRun, mcRun = verdicts.find((v) => v.id === "MX1C")?.run as SimRun;
+    // LV1·MV1 일간 상관용: DS6 위성 LV1(lv1Of)과 DS13M의 MV1(최소분산) 일별 계열(같은 코드·캐시)
+    const lv1Run = lv1Of(1).run, mv1Run = d13Of("MV1", cN, Wx).base.low;
+    // ---- [R5] 나란히 비교 ----
+    const cmpRows: { nm: string; run: { dates: string[]; ret: number[] } }[] = [{ nm: "069500", run: { dates: h.bhP.dates, ret: h.bhP.ret } }, { nm: "DS6", run: b6.res.run }, { nm: "DS13L", run: d13.base.res.run }, { nm: "RM1SC", run: rm1sc.res.run }, { nm: "MX1", run: mxRun }, { nm: "MX1C", run: mcRun }];
+    console.log(`\n=== [R5] 같은 데이터(보정 적용 + 의심 종목-일 0% 처리) 기준 나란히 비교 (CAGR % / MDD %; 같은 시작일 ${from}~, 세 구간, DS13L·RM1SC는 같은 시작일로 새로 계산; DS6은 일별 40:60 재조정, 나머지는 월 1회 재조정) ===`);
+    console.log(`| 구간 | ${cmpRows.map((r) => r.nm).join(" | ")} |\n|---|${cmpRows.map(() => "---").join("|")}|`);
+    for (const [nm, w] of Wx.ALL) console.log(`| ${nm} | ${cmpRows.map((r) => `${f2(h.st(r.run, w).cagr)} / ${f2(h.st(r.run, w).mdd)}`).join(" | ")} |`);
+    const fl = cmpRows.map((r) => ({ nm: r.nm, s: h.st(r.run, Wx.FULL) }));
+    console.log(`\n=== [R6] 연 회전율 % / 비용 합계 %(연속) ===\n${fl.map((x) => `${x.nm} ${f2(x.s.turnover)} / ${f2(x.s.cost)}`).join(" | ")}`);
+    // ---- [R3] 연도별 ----
+    const bh = BH_FROM(from), c6run = { dates: b6.res.run.dates.filter((d) => d >= from), ret: b6.res.run.ret.filter((_, k) => b6.res.run.dates[k] >= from) };
+    for (const [nm, run] of [["MX1", mxRun], ["MX1C", mcRun]] as [string, SimRun][]) {
+      console.log(`\n=== [R3] ${nm} 연도별 수익률 % ===\n| 연도 | 069500 | DS6 | DS13L | RM1SC | ${nm} | ${nm} − 069500 %p | ${nm} − DS6 %p | ${nm} − DS13L %p | ${nm} − RM1SC %p |\n|---|---|---|---|---|---|---|---|---|---|`);
+      const ex: number[][] = [[], [], [], []];
+      for (let y = Number(from.slice(0, 4)); y <= Number(h.dataEnd.slice(0, 4)); y++) {
+        const a = h.yearRet(bh, y), c6 = h.yearRet(c6run, y), cl = h.yearRet(d13.base.res.run, y), cr = h.yearRet(rm1sc.res.run, y), cc = h.yearRet(run, y);
+        ex[0].push(cc - a); ex[1].push(cc - c6); ex[2].push(cc - cl); ex[3].push(cc - cr);
+        console.log(`| ${y} | ${f2(a)} | ${f2(c6)} | ${f2(cl)} | ${f2(cr)} | ${f2(cc)} | ${sg(cc - a)} | ${sg(cc - c6)} | ${sg(cc - cl)} | ${sg(cc - cr)} |`);
+      }
+      console.log(`${nm} 승·패 연수: 069500 대비 승 ${ex[0].filter((x) => x > 0).length} / 패 ${ex[0].filter((x) => x < 0).length} (평균 ${sg(avg(ex[0]))}%p, 중앙값 ${sg(median(ex[0]))}%p) | DS6 대비 승 ${ex[1].filter((x) => x > 0).length} / 패 ${ex[1].filter((x) => x < 0).length} (평균 ${sg(avg(ex[1]))}%p) | DS13L 대비 승 ${ex[2].filter((x) => x > 0).length} / 패 ${ex[2].filter((x) => x < 0).length} (평균 ${sg(avg(ex[2]))}%p, 중앙값 ${sg(median(ex[2]))}%p) | RM1SC 대비 승 ${ex[3].filter((x) => x > 0).length} / 패 ${ex[3].filter((x) => x < 0).length} (평균 ${sg(avg(ex[3]))}%p, 중앙값 ${sg(median(ex[3]))}%p)`);
+      console.log(`${nm} 2025·2026년 069500 대비: 2025 ${f2(h.yearRet(run, 2025))}% vs ${f2(h.yearRet(bh, 2025))}%(${sg(h.yearRet(run, 2025) - h.yearRet(bh, 2025))}%p) | 2026 ${f2(h.yearRet(run, 2026))}% vs ${f2(h.yearRet(bh, 2026))}%(${sg(h.yearRet(run, 2026) - h.yearRet(bh, 2026))}%p)`);
+    }
+    const pt = pathTgG(mx1, cN);
+    // ---- [H1] 삼성전자·SK하이닉스 ----
+    console.log(`\n=== [H1] MX1·MX1C의 삼성전자·SK하이닉스 보유 여부와 평균 목표 비중 ===`);
+    {
+      const coreRun = coreOf(2, undefined, 1, {}).run, all = [...(mxRun as unknown as RebalRun).trades, ...((mxRun as unknown as RebalRun).open ?? [])];
+      for (const code of V3_WATCH) {
+        let nHold = 0, wS = 0, wCore = 0;
+        for (const { c, t } of pt) { const w = t.get(code) ?? 0; if (w > 0) nHold++; wS += w; const ev = [...coreRun.events].filter((e) => e.c <= c + 1).pop(); wCore += ev ? (ev.w[ev.set.indexOf(code)] ?? 0) : 0; }
+        const n = pt.length, ts = all.filter((t) => t.code === code);
+        console.log(`${label(code)} MX1: 월말 목표 보유 ${nHold}/${n}개 신호일(구간 ${ts.length}건) | 평균 목표 비중(계좌 기준 %): MX1 ${f2((wS / n) * 100)} | MX1C = 코어 40% × ${f2((wCore / n) * 100)} + 위성 60% × ${f2((wS / n) * 100)} = ${f2(0.4 * (wCore / n) * 100 + 0.6 * (wS / n) * 100)}%`);
+      }
+    }
+    // ---- [H2] 일간 수익률 상관계수 ----
+    console.log(`\n=== [H2] 일간 수익률 상관계수(공통 구간 ${from}~${h.dataEnd}, 정보용; LV1·MV1은 각자 시작일 이후) ===`);
+    {
+      const mkSer = (name: string, r: { dates: string[]; ret: number[] }): { name: string; m: Map<string, number> } => ({ name, m: new Map(r.dates.map((d, i2) => [d, r.ret[i2]])) });
+      const ser = [mkSer("MX1", mxRun), mkSer("MX1C", mcRun), mkSer("RM1", rm1Run), mkSer("LV1", lv1Run), mkSer("MV1", mv1Run), mkSer("DS13L", d13.base.res.run), mkSer("RM1SC", rm1sc.res.run), mkSer("DS6", b6.res.run), mkSer("069500", { dates: h.bhP.dates, ret: h.bhP.ret })];
+      const dd = mxRun.dates.filter((d) => d >= from && ser.every((x) => x.m.has(d)));
+      const corr = (x: Map<string, number>, y: Map<string, number>): number => { const xs = dd.map((d) => x.get(d) as number), ys = dd.map((d) => y.get(d) as number), n = xs.length, mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i2 = 0; i2 < n; i2++) { sxy += (xs[i2] - mx) * (ys[i2] - my); sxx += (xs[i2] - mx) ** 2; syy += (ys[i2] - my) ** 2; } return sxy / Math.sqrt(sxx * syy); };
+      console.log(`공통 ${dd.length}일(${dd[0]}~)`);
+      console.log(`| | ${ser.map((x) => x.name).join(" | ")} |\n|---|${ser.map(() => "---").join("|")}|`);
+      for (const x of ser) console.log(`| ${x.name} | ${ser.map((y) => f2(corr(x.m, y.m))).join(" | ")} |`);
+    }
+    // ---- [H3] VB1 MDD 구간 ----
+    console.log(`\n=== [H3] VB1 MDD 구간(${win.from}~${win.to}) 구간 수익·낙폭(정보용) ===`);
+    {
+      console.log("| 전략 | 구간 복리 수익 % | 구간 내 낙폭 MDD % | 연속 전체 MDD % |\n|---|---|---|---|");
+      for (const r of cmpRows) { const ws = winStat(r.run, win.from, win.to); console.log(`| ${r.nm} | ${f2(ws.tot)} | ${f2(ws.mdd)} | ${f2(h.st(r.run, Wx.FULL).mdd)} |`); }
+    }
+    // ---- [H4] 하루 지연(C) ----
+    console.log(`\n=== [H4] 하루 지연(C 관문, 진입·청산·재조정 +1거래일) 연속 CAGR·MDD 변화 — 각 시험의 "지연 버전" 줄과 같은 값을 다시 모은 요약 ===`);
+    {
+      const dl = runS(mx1, MX1_P0, cN, null, { lag: 2, detail: true }), b = h.st(mxRun, Wx.FULL), d2 = h.st(dl, Wx.FULL);
+      console.log(`MX1: 기준 ${f2(b.cagr)} / ${f2(b.mdd)} → 지연 ${f2(d2.cagr)} / ${f2(d2.mdd)} (CAGR ${sg(d2.cagr - b.cagr)}%p, MDD ${sg(d2.mdd - b.mdd)}%p)`);
+      const dlC = combineN([sliceSl(coreOf(2, undefined, 2, {}).sl, from), slFromRun(dl)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run, bc = h.st(mcRun, Wx.FULL), dc = h.st(dlC, Wx.FULL);
+      console.log(`MX1C: 기준 ${f2(bc.cagr)} / ${f2(bc.mdd)} → 지연 ${f2(dc.cagr)} / ${f2(dc.mdd)} (CAGR ${sg(dc.cagr - bc.cagr)}%p, MDD ${sg(dc.mdd - bc.mdd)}%p)`);
     }
   } else if (MODE === "nstest") {
     if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) throw new Error("보정 또는 의심 종목-일 0% 처리 미적용(correct=k200p17 zero=1 필요) — 시험하지 않고 중단해 보고한다");

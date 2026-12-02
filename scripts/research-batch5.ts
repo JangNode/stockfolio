@@ -1899,10 +1899,12 @@ async function main(): Promise<void> {
   const axMemo = new Map<string, { code: string; x: number }[]>();
   /** 신호일 c의 순위표: 신호값 계산 가능한 K200P(PIT) 종목을 가설 방향(rev면 반대)으로 정렬, 같으면 신호일 시총 큰 순(K200P 순위). */
   const axList = (hy: AxHyp, c: number, P: AxP, rev = false): { code: string; x: number }[] => {
-    const key = `${hy.id}|${c}|${P.a}|${P.minA}|${P.b}|${P.minB}|${rev ? 1 : 0}`, hit = axMemo.get(key);
+    // 창이 신호일 이력보다 길면(BAB1 창 315의 2011-01~03 신호일) 기본 창으로 대신 계산한다(NS1 창 504 이웃과 같은 규칙, queue-20261203.md §6).
+    const hist = hy.id === "AV1" ? P.b : hy.id === "SEA1" ? 0 : P.a, PP: AxP = c - hist < 0 ? { ...P, a: hy.P0.a, minA: hy.P0.minA, b: hy.P0.b, minB: hy.P0.minB } : P;
+    const key = `${hy.id}|${c}|${PP.a}|${PP.minA}|${PP.b}|${PP.minB}|${rev ? 1 : 0}`, hit = axMemo.get(key);
     if (hit) return hit;
     const rk = rank200(c), e: { code: string; x: number; r: number }[] = [], asc = hy.asc !== rev;
-    for (const s of rk.list) { const x = axScore(hy, s, c, P); if (Number.isFinite(x)) e.push({ code: s.code, x, r: rk.rank.get(s.code) as number }); }
+    for (const s of rk.list) { const x = axScore(hy, s, c, PP); if (Number.isFinite(x)) e.push({ code: s.code, x, r: rk.rank.get(s.code) as number }); }
     e.sort(asc ? (a, b) => a.x - b.x || a.r - b.r : (a, b) => b.x - a.x || a.r - b.r);
     const out = e.map(({ code, x }) => ({ code, x }));
     axMemo.set(key, out);

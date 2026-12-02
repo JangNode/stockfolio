@@ -3928,6 +3928,23 @@ async function main(): Promise<void> {
       console.log(`[점검 4b] 의심 종목-일 0% 처리(${suspectLog.length}건)가 K200P 구성원의 MAX 창(21거래일)에 들어간 (신호일, 종목, 날짜) ${inWin}건: 전 거래일 행이 있어 MAX 계산에 쓰이는 ${consec}건 중 수익률 0 확인 ${zeroOk}건, 전 거래일 행이 없어 일간 수익률에서 제외 ${gap}건${bad.length ? ` | 0 아님 ${bad.length}건: ${bad.slice(0, 5).join(", ")}` : ""}`);
       if (bad.length) fails.push(`0% 처리일 수익률이 0이 아닌 경우 ${bad.length}건`);
     }
+    // [점검 4c] 0% 처리 전체 확인: K200P 창에 들어가지 않은 사례까지 포함해 794건 전부에서 MAX가 쓰는 종가 계열(mxClose)의 그날 일간 수익률이 0인지(연속 거래일 행이 있는 경우)
+    {
+      let consec = 0, zeroOk = 0, gapN = 0, k200N = 0;
+      const bad: string[] = [];
+      const k200EverM = new Set<string>();
+      for (const c of days) for (const s of rank200(c).list) k200EverM.add(s.code);
+      for (const sl of suspectLog) {
+        const s = h.byCode.get(sl.code) as S, i = s.idx.get(sl.date), k = h.calIdx.get(sl.date) as number, j = s.idx.get(CAL[k - 1]);
+        if (k200EverM.has(sl.code)) k200N++;
+        if (i === undefined || j === undefined) { gapN++; continue; }
+        consec++;
+        const cl = mxClose(s), r = cl[i] / cl[j] - 1;
+        if (Math.abs(r) < 1e-9) zeroOk++; else bad.push(`${sl.code} ${sl.date} ${r}`);
+      }
+      console.log(`[점검 4c] 의심 종목-일 0% 처리 ${suspectLog.length}건 전체(K200P 이력 종목 ${k200N}건): 전 거래일 행이 있는 ${consec}건 중 MAX 종가 계열의 그날 수익률 0 확인 ${zeroOk}건, 전 거래일 행이 없어 MAX 일간 수익률에서 제외되는 ${gapN}건${bad.length ? ` | 0 아님 ${bad.length}건: ${bad.slice(0, 5).join(", ")}` : ""}`);
+      if (bad.length) fails.push(`0% 처리일 수익률이 0이 아닌 경우 ${bad.length}건(전체 점검)`);
+    }
     // [점검 5] 독립 재계산: 달력 인덱스·캐시를 쓰지 않고 창의 거래일 날짜 문자열·행·수익률·MAX·순위·선정을 다시 계산해 모듈과 대조
     {
       const rngM = mulberry32(MX_RECALC_SEED);

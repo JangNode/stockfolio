@@ -3539,20 +3539,29 @@ async function main(): Promise<void> {
       console.log(`[점검 5a] 월말 시총 상위 ${P0.n}종목 독립 재계산: 무작위 월말 ${picks.length}개 중 일치 ${nOk}개(순서 포함)`);
       for (const [tag, sp] of [["기본(5종목·상한 50%)", spec0] as [string, CoreSpec], ...CW_NB.map(([lb, ch]) => [lb, cwSpec({ ...P0, ...ch })] as [string, CoreSpec])]) {
         const run = coreOf(sp.N, sp.capW, 1, {}).run as CoreRun;
-        let nW = 0, nBuy = 0, nBuyBad = 0, mxHeld = 0;
+        let nW = 0, nBuy = 0, nBuyBad = 0, mxHeld = 0, nDelayed = 0, mxDelay = 0, nDelayBad = 0;
         for (const ev of run.events) {
           const tw = indepCap(ev.mcv, sp.capW as number);
           if (tw.length !== ev.tw.length || tw.some((x, k) => !(Math.abs(x - ev.tw[k]) < 1e-12))) fails.push(`[${tag}] 목표 비중 불일치 ${CAL[ev.c]}`); else nW++;
           for (const code of ev.buys) {
             nBuy++;
-            let ok = false;
-            for (let dd = 1; dd <= 8 && !ok; dd++) ok = bruteRank(ev.c - dd).slice(0, sp.N).some((s) => s.code === code);
-            if (!ok) { nBuyBad++; fails.push(`[${tag}] 신규 편입 ${code} ${CAL[ev.c]}: 판단일 상위 ${sp.N}위 밖`); }
+            // 판단일 = 체결일 직전 거래일(거래정지로 체결이 순연되면 더 앞): 체결 전 1~90거래일 중 가장 가까운 상위 n위 안 날을 찾고, 1일보다 앞이면 그 사이 매일 관련 종목(매도·보유·편입) 중 거래정지(행 없음·거래량 0)가 있어야 한다
+            let ok = false, dd = 1;
+            for (; dd <= 90 && !ok; dd++) ok = bruteRank(ev.c - dd).slice(0, sp.N).some((s) => s.code === code);
+            dd--;
+            if (!ok) { nBuyBad++; fails.push(`[${tag}] 신규 편입 ${code} ${CAL[ev.c]}: 체결 전 90거래일 안 상위 ${sp.N}위 밖`); continue; }
+            if (dd > 1) {
+              nDelayed++; mxDelay = Math.max(mxDelay, dd);
+              for (let e2 = ev.c - dd + 1; e2 < ev.c; e2++) {
+                const inv = [...new Set([...ev.sells, ...ev.set])], hit = inv.some((x) => { const s = h.byCode.get(x) as S, i = bsExact(s, e2); return i < 0 || s.vol[i] === 0; });
+                if (!hit) { nDelayBad++; fails.push(`[${tag}] 체결 순연 ${code} ${CAL[ev.c]}: ${CAL[e2]}에 거래정지 종목이 없는데 체결이 미뤄짐`); break; }
+              }
+            }
           }
           mxHeld = Math.max(mxHeld, ev.set.length);
         }
         const cap = sp.capW as number, over = run.events.filter((ev) => ev.tw.some((x) => x > cap + 1e-12)).length;
-        console.log(`[점검 5b] 코어 ${tag}: 편입·교체 이벤트 ${run.events.length}회 중 목표 비중(상한 반복 재배분) 독립 재계산 일치 ${nW}회 | 신규 편입 ${nBuy}건 중 판단일(체결 전 1~8거래일) 상위 ${sp.N}위 밖 ${nBuyBad}건 | 이벤트 후 최대 보유 ${mxHeld}종목 | 상한 초과 목표 ${over}회 | 첫 체결일 ${CAL[run.entryCs[0]]} | 코어 레그 진입 ${run.entryCs.length}건`);
+        console.log(`[점검 5b] 코어 ${tag}: 편입·교체 이벤트 ${run.events.length}회 중 목표 비중(상한 반복 재배분) 독립 재계산 일치 ${nW}회 | 신규 편입 ${nBuy}건 중 판단일(체결 전 1~90거래일) 상위 ${sp.N}위 밖 ${nBuyBad}건 · 거래정지로 체결이 순연된 편입 ${nDelayed}건(최대 ${mxDelay}거래일, 순연 설명 안 되는 건 ${nDelayBad}건) | 이벤트 후 최대 보유 ${mxHeld}종목 | 상한 초과 목표 ${over}회 | 첫 체결일 ${CAL[run.entryCs[0]]} | 코어 레그 진입 ${run.entryCs.length}건`);
         if (mxHeld > sp.N) fails.push(`[${tag}] 코어 보유 ${mxHeld} > ${sp.N}`);
         if (over) fails.push(`[${tag}] 상한 초과 목표 ${over}회`);
       }

@@ -4568,6 +4568,13 @@ async function main(): Promise<void> {
       if (!(mxd < 1e-9)) fails.push(`combineN(매일) ≠ combine2 (최대 차이 ${mxd})`);
       if (!okSig) fails.push(`월 재조정 신호일 ≠ ${HY.id} 월말 신호일`);
       const mm = combineN([coreFull, sat], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, new Set(sig)), yrs = (Date.parse(h.dataEnd) - Date.parse(Wd.FULL.from)) / 86_400_000 / 365.25;
+      if (HY.id === "FIP1") { // 포워드 도구용 엔진 구현(lib/ds13Engine.ts fip1cOf)이 시험 코드의 FIP1C와 같은 일수익을 내는지(fip1c-forward-freeze.md §4)
+        const ef = E.fip1cOf(cN, Wd).res.run, sameDates = ef.dates.length === mm.run.dates.length && ef.dates.every((d, k) => d === mm.run.dates[k]);
+        let mxe = 0;
+        if (sameDates) for (let k = 0; k < ef.ret.length; k++) mxe = Math.max(mxe, Math.abs(ef.ret[k] - mm.run.ret[k]));
+        console.log(`[점검 9] FIP1C 엔진 구현(lib/ds13Engine.ts) ↔ 시험 코드: 날짜 ${sameDates ? "일치" : "불일치"}(${ef.dates.length}일), 일수익률 최대 차이 ${mxe.toExponential(2)}%p`);
+        if (!sameDates || !(mxe === 0)) fails.push(`FIP1C 엔진 구현 ≠ 시험 코드 (날짜 ${sameDates}, 최대 차이 ${mxe})`);
+      }
       console.log(`[점검 8] ${HY.id}C 월 리밸런스 이동 금액 연 ${f2((mm.moved.reduce((s2, x) => s2 + x, 0) * 100) / yrs)}% (이동 비용 ${CS_MOVE_COST * 100}%)`);
     }
     console.log(`\n정보용 항목 구현 목록(시험 출력에서 이 머리표로 대조): [R3] 연도별 069500·DS6·DS13L·RM1SC 대비 승패 · [R4] 승률·손익비·기대값 · [R5] 나란히 비교 · [R6] 연 회전율·비용 · [R7] 상위 10개 거래 손익 비중 · [N1] MAX 음수 종목 비중 평균 · [H1] 삼성전자·SK하이닉스 평균 비중 · [H2] 일간 상관(VB1 포함) · [H3] VB1 MDD 구간 · [H4] 하루 지연 요약 · [W4] 월 신호일 앞당김(mxinfo2) · [W8] 두 종목 수익 0 처리 CAGR(mxinfo, neutralize=005930,000660) · [W9] 의심 종목-일 처리 없음 비교(mxinfo, zero 비움) · [W10] 반대 포트폴리오 ${HY.id}R·${HY.id}RC(mxinfo)`);

@@ -20,6 +20,9 @@ import { DS89_RUN_START, DS89_WINDOWS, DS89_CORE_W } from "@/lib/ds89Config";
 import { SLIPPAGE_PCT_PER_SIDE } from "@/lib/transactionCostConfig";
 import { CS_SWAP_CONFIRM_DAYS, CS_RANK_DEPTH, CS_MOVE_COST } from "@/lib/coreSatelliteConfig";
 import { RM1S_P0, RM1S_NB, S_NEXT_MONTH_DAYS, type RmsP } from "@/lib/stopConfig";
+import { FIP1_P0, type FipP } from "@/lib/fip1cForwardConfig";
+import { DQ_VANISH_WINDOW_DAYS, DQ_VANISH_HALT_DAYS, DQ_VANISH_MIN_CLOSE } from "@/lib/dataQualityConfig";
+import { B5_BS_SLIP_K200, B5_BS_SLIP_OTHER } from "@/lib/batch5Config";
 import type { Harness, S, Win, loadK200P } from "@/scripts/researchHarness";
 import type { Windows } from "@/scripts/researchGates";
 
@@ -755,5 +758,58 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
     return { res: combineN(sls, [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet), sat, core: cx.run, sls, rms, sigSet, from };
   };
 
-  return { runLV1, simCore, megaAt, cPE, NW, FULL, W, env, label, randLV1, mcapNear, slice, lv1Of, nDays, zeroSl, bhRet, coreOf, coreReplSet, combineCS, DS6D, build, rank200, al, nRows, rowAt, bL, filterMult, retFill, medianOf, sdOf, monthEndIdx, isQuarterEnd, pickKeep, equalW, rmSorted, rmScore, RM1, mvCov, mvStats, MV1, sigDays, startOf, runS, sliceSl, slFromRun, combine2, combineN, d13Of, mkRMS, rmsLog, stopNext, rm1scOf, meSet, cFirstME, makeStopper };
+  // ---- FIP1·FIP1C (자동 회차 2, 시도 365·366; 포워드 정의 동결 docs/research/fip1c-forward-freeze.md). 시험 코드(research-batch5.ts ax 블록)의 FIP1과 같은 정의를 별도로 구현했다(일치는 axpre 점검). 위 기존 함수는 바꾸지 않았다. ----
+  const fipScore = (s: S, c: number, P: FipP): number => {
+    if (c - P.a < 0) return Number.NaN;
+    let n = 0, pos = 0, neg = 0;
+    for (let k = c - P.a + 1; k <= c; k++) {
+      const i = s.idx.get(CAL[k]), j = s.idx.get(CAL[k - 1]);
+      if (i === undefined || j === undefined || !(s.close[i] > 0) || !(s.close[j] > 0)) continue;
+      const r = s.close[i] / s.close[j] - 1;
+      n++;
+      if (r > 0) pos++; else if (r < 0) neg++;
+    }
+    return n >= P.minA ? (pos - neg) / n : Number.NaN;
+  };
+  const fipMemo = new Map<string, { code: string; x: number }[]>();
+  /** 신호일 c의 순위표: 신호값 계산 가능한 K200P(PIT) 종목을 높은 순으로, 같으면 신호일 시총 큰 순(K200P 순위). */
+  const fipList = (c: number, P: FipP): { code: string; x: number }[] => {
+    const key = `${c}|${P.a}|${P.minA}`, hit = fipMemo.get(key);
+    if (hit) return hit;
+    const rk = rank200(c), e: { code: string; x: number; r: number }[] = [];
+    for (const s of rk.list) { const x = fipScore(s, c, P); if (Number.isFinite(x)) e.push({ code: s.code, x, r: rk.rank.get(s.code) as number }); }
+    e.sort((a, b) => b.x - a.x || a.r - b.r);
+    const out = e.map(({ code, x }) => ({ code, x }));
+    fipMemo.set(key, out);
+    return out;
+  };
+  const fipVanishMemo = new Map<string, boolean>();
+  /** 소멸 처리(vbVanishLoss와 같은 규칙): 마지막 종가 청산, 단 직전 DQ_VANISH_WINDOW_DAYS거래일 중 거래정지 DQ_VANISH_HALT_DAYS일 이상이거나 마지막 종가 DQ_VANISH_MIN_CLOSE원 미만이면 전액 손실. */
+  const fipVanishLoss = (code: string): boolean => {
+    let v = fipVanishMemo.get(code);
+    if (v === undefined) {
+      const s = h.byCode.get(code) as S, li = h.calIdx.get(s.last) as number;
+      let halt = 0;
+      for (let k = Math.max(li - DQ_VANISH_WINDOW_DAYS + 1, 0); k <= li; k++) if (!s.idx.has(CAL[k])) halt++;
+      v = halt >= DQ_VANISH_HALT_DAYS || s.raw[s.dates.length - 1] < DQ_VANISH_MIN_CLOSE;
+      fipVanishMemo.set(code, v);
+    }
+    return v;
+  };
+  const FIP1: Strat<FipP> = {
+    id: "FIP1", P0: FIP1_P0, nbs: [], signalDays: monthEndIdx, isSwap: () => true,
+    targets: (c, held, P, m) => equalW(pickKeep(fipList(c, P).map((x) => x.code), held, P.n, P.keepRank), 1 / P.n, m),
+    pool: (c, P) => fipList(c, P).map((x) => x.code),
+    slip: (code, c, lag) => (rank200(Math.max(c - lag, 0)).rank.has(code) ? B5_BS_SLIP_K200 : B5_BS_SLIP_OTHER), vanish: "rule", vanishLoss: fipVanishLoss, wOf: (P) => 1 / P.n,
+  };
+  /** FIP1C = 코어 40%(DS6 코어) + FIP1 60%, 월 리밸런스. rm1scOf와 같은 합성 방식. */
+  const fip1cOf = (cS: number, Wx: Windows, o: { lag?: number; shift?: number } = {}) => {
+    const lag = o.lag ?? 1, from = Wx.FULL.from;
+    const sigSet = new Set(monthEndIdx.filter((c) => c > cS).map((c) => CAL[c]));
+    const sat = runS(FIP1, FIP1_P0, cS, null, { lag, detail: true });
+    const cx = coreOf(2, undefined, lag, {}), core = sliceSl(cx.sl, from), sls = [core, slFromRun(sat)];
+    return { res: combineN(sls, [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet), sat, core: cx.run, sls, sigSet, from };
+  };
+
+  return { runLV1, simCore, megaAt, cPE, NW, FULL, W, env, label, randLV1, mcapNear, slice, lv1Of, nDays, zeroSl, bhRet, coreOf, coreReplSet, combineCS, DS6D, build, rank200, al, nRows, rowAt, bL, filterMult, retFill, medianOf, sdOf, monthEndIdx, isQuarterEnd, pickKeep, equalW, rmSorted, rmScore, RM1, mvCov, mvStats, MV1, sigDays, startOf, runS, sliceSl, slFromRun, combine2, combineN, d13Of, mkRMS, rmsLog, stopNext, FIP1, fipList, fip1cOf, rm1scOf, meSet, cFirstME, makeStopper };
 }

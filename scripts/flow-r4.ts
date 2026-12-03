@@ -258,6 +258,8 @@ async function main(): Promise<void> {
       let first = "없음", mn = 0;
       for (let i = 0; i < months.length; i++) if (months.slice(i).every((m) => m.ok[k] / m.n >= 0.6)) { first = months[i].d; mn = Math.min(...months.slice(i).map((m) => m.ok[k])); break; }
       console.log(`${nm} ${first}(최소 ${mn}종목)`);
+      const low = months.filter((m) => m.d >= "2013-01-01" && m.ok[k] / m.n < 0.6);
+      console.log(`  ${nm} 2013-01 이후 60% 미만인 월 ${low.length}개: ${low.slice(0, 24).map((m) => `${m.d.slice(0, 7)}(${pct(m.ok[k], m.n)})`).join(", ")}`);
     });
     // (3) 연결 점검: 같은 회사 2015 사업보고서(R fin vs 백필·보강) 100건
     const arBy = new Map<string, Record<string, unknown>>();

@@ -25,3 +25,8 @@ export const FR4_GAP_MERGE = 20;
 export const FR4_PAGE_ROWS = 30;
 /** 저장 용량 추정용 행당 바이트(기존 정리본 18.27 MiB / 1.44M행 ≈ 13.3B에 여유 포함, 새 행은 6열). */
 export const FR4_BYTES_PER_ROW = 24;
+/** 수집 결과 파일(research/n_book/ 아래, 기존 파일은 건드리지 않는 새 파일)과 월말 계산 가능 판정 기준(신호 창 중 수급 보유 비율). */
+export const FR4_FILL_FILE = "kis_flow_r4.parquet";
+export const FR4_COMPUTABLE_MIN = 0.95;
+/** 공개 값 대조 후보(종목, 월): 대형주 월간 외국인 순매수. 실제 대조 5건은 이 중 공개 기사로 확인되는 것을 쓴다. */
+export const FR4_SPOT_CANDIDATES: readonly (readonly [string, string])[] = [["005930", "2020-03"], ["005930", "2021-01"], ["005930", "2016-06"], ["005930", "2011-08"], ["000660", "2020-03"], ["000660", "2018-10"], ["005380", "2020-03"], ["005380", "2012-06"], ["035420", "2021-07"], ["005490", "2021-02"]];

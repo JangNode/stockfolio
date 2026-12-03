@@ -2131,10 +2131,14 @@ async function main(): Promise<void> {
     throw new Error(`알 수 없는 가설 ${hy.id}`);
   };
   const axMemo = new Map<string, { code: string; x: number }[]>();
+  /** 창이 신호일 이력보다 길면(BAB1 창 315의 2011-01~03 신호일, LTM1 L 882 등) 기본 파라미터로 대신 계산한다(queue-20261203.md §6, queue-20261204.md §1). */
+  const axEff = (hy: AxHyp, c: number, P: AxP): AxP => {
+    const hist = hy.id === "AV1" || hy.id === "VCR1" ? P.b : hy.id === "SEA1" || hy.id === "NPX1" ? 0 : P.a;
+    return c - hist < 0 ? { ...P, a: hy.P0.a, minA: hy.P0.minA, b: hy.P0.b, minB: hy.P0.minB } : P;
+  };
   /** 신호일 c의 순위표: 신호값 계산 가능한 K200P(PIT) 종목을 가설 방향(rev면 반대)으로 정렬, 같으면 신호일 시총 큰 순(K200P 순위). */
   const axList = (hy: AxHyp, c: number, P: AxP, rev = false): { code: string; x: number }[] => {
-    // 창이 신호일 이력보다 길면(BAB1 창 315의 2011-01~03 신호일) 기본 창으로 대신 계산한다(NS1 창 504 이웃과 같은 규칙, queue-20261203.md §6).
-    const hist = hy.id === "AV1" || hy.id === "VCR1" ? P.b : hy.id === "SEA1" || hy.id === "NPX1" ? 0 : P.a, PP: AxP = c - hist < 0 ? { ...P, a: hy.P0.a, minA: hy.P0.minA, b: hy.P0.b, minB: hy.P0.minB } : P;
+    const PP = axEff(hy, c, P);
     const key = `${hy.id}|${c}|${PP.a}|${PP.minA}|${PP.b}|${PP.minB}|${rev ? 1 : 0}`, hit = axMemo.get(key);
     if (hit) return hit;
     const rk = rank200(c), e: { code: string; x: number; r: number }[] = [], asc = hy.asc !== rev;
@@ -4493,8 +4497,8 @@ async function main(): Promise<void> {
     {
       const rngA = mulberry32(AX_RECALC_SEED);
       const indep = (c: number, P: AxP, held: ReadonlySet<string>, rev = false): { list: { code: string; x: number }[]; tg: Map<string, number> } => {
-        const rk = rank200(c), dc = CAL[c], e: { code: string; x: number; mc: number }[] = [], asc = HY.asc !== rev;
-        for (const s of rk.list) { const x = axIndep(HY, s, c, P); if (Number.isFinite(x)) e.push({ code: s.code, x, mc: s.mcapRow[s.idx.get(dc) as number] }); }
+        const rk = rank200(c), dc = CAL[c], e: { code: string; x: number; mc: number }[] = [], asc = HY.asc !== rev, Pe = axEff(HY, c, P);
+        for (const s of rk.list) { const x = axIndep(HY, s, c, Pe); if (Number.isFinite(x)) e.push({ code: s.code, x, mc: s.mcapRow[s.idx.get(dc) as number] }); }
         e.sort((a, b) => (asc ? a.x - b.x : b.x - a.x) || b.mc - a.mc || (a.code < b.code ? -1 : 1));
         const rankOf = new Map(e.map((x, k) => [x.code, k + 1])), chosen: string[] = [];
         for (const code of [...held].filter((code) => (rankOf.get(code) ?? Infinity) <= P.keepRank).sort((a, b) => (rankOf.get(a) as number) - (rankOf.get(b) as number))) if (chosen.length < P.n) chosen.push(code);

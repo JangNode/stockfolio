@@ -12,6 +12,9 @@ import { KSS_R3_DRAWS, KSS_R3_SEED, F_E_TOP_TRADES, F_C_MAX_CAGR_DROP, F_C_MAX_M
 import { SAT_MDD_EPS, SAT_KSIC_DIVISION_NAMES } from "@/lib/satelliteV1Config";
 import { sgrAt, agrAt, levAt, opmAt, atoAt, spAt, type FinRp } from "@/lib/autoRound3Fin";
 import { AX3_HYPS, AX3_FIN_IDS, AX3_EOK } from "@/lib/autoRound3Config";
+import { AX4_HYPS, AX4_FLOW_IDS, AX4_FIN_IDS, AX4_MCAP_EOK_TO_UNIT, AX4_Q_COUNT, AX4_Q_MIN } from "@/lib/autoRound4Config";
+import { iq1At, deq1At, rsb1At, ocs1At, type Rp4 } from "@/lib/autoRound4Fin";
+import { FR4_FILL_FILE } from "@/lib/flowR4Config";
 import { AX2_HYPS, AX2_RECALC_REL_TOL, AX2_LTM_SKIP, AX2_LTM_START_MIN_IDX, AX2_CORR_WITH } from "@/lib/autoRound2Config";
 import { AX_HYPS, AX_STD_START_SIGNAL, AX_STD_FIRST_FILL, AX_REF, AX_RECALC_MONTHS, AX_RECALC_SEED, AX_INVARIANT_TOL, AX_SHIFTS, AX_F_DENOMINATOR, type AxP, type AxHyp } from "@/lib/autoRound1Config";
 import { MX_F_DENOMINATOR, MX1_P0, MX1_NB, MX_REF, MX_START_SIGNAL, MX_START_FIRST_FILL, MX_RECALC_MONTHS, MX_RECALC_SEED, MX_INVARIANT_TOL, MX_SHIFTS, type MxP } from "@/lib/maxConfig";
@@ -20,7 +23,7 @@ import { IM_F_DENOMINATOR, IM_KSIC_LEN, IM1_P0, IM1_NB, IM_ROW_LOOKBACK, IM_REF,
 import { rebalSim, type RebalRun } from "@/lib/rebalSim";
 import { getIndexPriceSeries } from "@/lib/betaPriceHistoryStorage";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { INVESTOR_FLOW_STOCK_STORE_BUCKET } from "@/lib/investorFlowConfig";
+import { INVESTOR_FLOW_STOCK_STORE_BUCKET, INVESTOR_FLOW_STOCK_CLEAN_PREFIX } from "@/lib/investorFlowConfig";
 import { PRICE_CORRECTION_PATH, loadPriceOverrides, type PriceOverride, type PriceOverrideFile } from "@/lib/priceCorrection";
 import { K200P_CORR_TARGETS, K200P_CORR_CONTROLS, K200P_CORR_CONTROL_MAX_DIFF_PP, K200P_CORR_CONTROL_MAX_SHIFT_DAYS, K200P_CORR_MAX_CALLS, K200P_CORR_SLEEP_MS, KRX_API_BASE } from "@/lib/k200pCorrectionConfig";
 import { blockedNow, kst, sleep } from "@/lib/forwardCollectKit";
@@ -45,7 +48,7 @@ import { ZERO_SUSPECT_ON, suspectLog, zeroSuspects } from "./researchHarness";
 import { VB1_P0, VB2_P0, VB1_NB, VB2_NB, VB_FIRST_TRIAL, VB_PRIOR_TESTS, VB_F_DENOMINATOR, VB_COVERAGE_MIN, VB_C2_START, VB_C2_WINDOW1_TO, VB_C2_WINDOW2_FROM, VB_EQ_AGE_NB, type VbP } from "@/lib/valueConfig";
 import { V2_W, V2_NB_W, V2_F_DENOMINATOR, V2_START, V2_WATCH, V2_LOSS_FROM } from "@/lib/value2Config";
 import { V3_F_DENOMINATOR, V3_TOP_N, V3_MDD_WINDOW, V3_TERCILES, V3_WATCH, VL1_P0, VL1_NB, type VlP, type VlUniv } from "@/lib/value3Config";
-import { VEQ_DATA_FILE, VEQ_DATA_CACHE_NAME } from "@/lib/valueEquityConfig";
+import { VEQ_DATA_FILE, VEQ_DATA_CACHE_NAME, VEQ_AR_DATA_FILE } from "@/lib/valueEquityConfig";
 import { VS_F_DENOMINATOR, VS_START, VS_REF, VB1S_P0, VB1S_NB, type VbsP } from "@/lib/vbStopConfig";
 import { CM_F_DENOMINATOR, CM_START, CM_REF, CM1_P0, CM1S_P0, CM1_NB, CM1S_NB, type CmP } from "@/lib/compositeConfig";
 import { EG_F_DENOMINATOR, EG_LAG_MONTHS, EG_COVERAGE_MIN, EG_START, EG_REF, EG1_P0, EGM1_P0, EG_NB, type EgP } from "@/lib/roeChgConfig";
@@ -1799,8 +1802,8 @@ async function main(): Promise<void> {
   // 자동 연구 회차 1(355~364): REV1·ILQ1·SEA1·BAB1·AV1. 사전등록 docs/research/queue-20261203.md, 기준값 lib/autoRound1Config.ts
   // =====================================================================================================================
   const axHyp = (): AxHyp => {
-    const id = IDS ? [...IDS][0] : "", hy = AX_HYPS[id] ?? AX2_HYPS[id] ?? AX3_HYPS[id];
-    if (!hy) throw new Error(`ids=${id || "(없음)"}: AX_HYPS·AX2_HYPS·AX3_HYPS에 없는 가설 — 중단`);
+    const id = IDS ? [...IDS][0] : "", hy = AX_HYPS[id] ?? AX2_HYPS[id] ?? AX3_HYPS[id] ?? AX4_HYPS[id];
+    if (!hy) throw new Error(`ids=${id || "(없음)"}: AX_HYPS·AX2_HYPS·AX3_HYPS·AX4_HYPS에 없는 가설 — 중단`);
     // LTM1: 첫 계산 가능 월말 = 달력 인덱스 ≥ AX2_LTM_START_MIN_IDX인 첫 월말(queue-20261204.md H2)
     if (hy.startSignal === "") { const c0 = monthEndIdx.find((x) => x >= AX2_LTM_START_MIN_IDX); if (c0 === undefined) throw new Error(`${id}: 첫 계산 가능 월말 없음`); return { ...hy, startSignal: CAL[c0] }; }
     return hy;
@@ -1814,9 +1817,108 @@ async function main(): Promise<void> {
   const axTv = (s: S, i: number): number => (s.tv[i] > 0 ? s.tv[i] : s.raw[i] * s.vol[i]);
   // ---- 회차 3(queue-20261205.md): 재무 로딩·평균 쌍상관·하락장 복원력 보조 ----
   let axFin: Map<string, FinRp[]> | null = null, axFinRaw: Map<string, Record<string, unknown>[]> | null = null;
+  // ---- 회차 4(queue-20261206.md): 수급·보강 재무 로딩과 신호 ----
+  let axFlow: Map<string, { f: Float64Array; o: Float64Array; p: Float64Array }> | null = null;
+  let axFlowRaw: Map<string, Map<string, [number, number, number]>> | null = null;
+  let axFin4: Map<string, Rp4[]> | null = null;
+  let axFin4Raw: { r: Record<string, unknown>[]; pre: Record<string, unknown>[]; ar: Record<string, unknown>[] } | null = null;
+  const axIso = (d: unknown): string => { const x = String(d ?? ""); return /^\d{8}$/.test(x) ? `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6)}` : x.slice(0, 10); };
+  const axNn = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const AX4_ORD_BY_MONTH: Record<number, number> = { 3: 1, 6: 2, 9: 3, 12: 4 };
+  /** 수급(정리본 → N 보완 → 회차 4 보강, 같은 종목-일은 먼저 읽은 값)과 2011~2015 보강 재무를 한 번만 읽는다. */
+  const axPrep4 = async (hy: AxHyp): Promise<void> => {
+    if ((AX4_FLOW_IDS as readonly string[]).includes(hy.id) && !axFlow) {
+      const rows: Record<string, unknown>[] = [];
+      for (let y = 2010; y <= 2026; y++) { const pth = `${INVESTOR_FLOW_STOCK_CLEAN_PREFIX}/${y}.parquet`, b = await cachedBytes(pth, () => downloadBuf(pth)); if (b) rows.push(...(await decodeTable(b))); }
+      for (const pth of [nPath("kis_flow_fill.parquet"), nPath(FR4_FILL_FILE)]) { const b = await cachedBytes(pth, () => downloadBuf(pth)); if (!b) throw new Error(`${pth} 없음 — 중단`); rows.push(...(await decodeTable(b))); }
+      axFlow = new Map(); axFlowRaw = new Map();
+      for (const r of rows) {
+        const code = String(r.stock_code), d = String(r.trade_date);
+        let rm = axFlowRaw.get(code); if (!rm) { rm = new Map(); axFlowRaw.set(code, rm); }
+        if (rm.has(d)) continue;
+        const f = axNn(r.frgn_ntby_amt), o = axNn(r.orgn_ntby_amt), q = axNn(r.prsn_ntby_amt);
+        rm.set(d, [f ?? Number.NaN, o ?? Number.NaN, q ?? Number.NaN]);
+        const k = h.calIdx.get(d);
+        if (k === undefined) continue;
+        let fl = axFlow.get(code);
+        if (!fl) { fl = { f: new Float64Array(nCal).fill(Number.NaN), o: new Float64Array(nCal).fill(Number.NaN), p: new Float64Array(nCal).fill(Number.NaN) }; axFlow.set(code, fl); }
+        fl.f[k] = f ?? Number.NaN; fl.o[k] = o ?? Number.NaN; fl.p[k] = q ?? Number.NaN;
+      }
+      console.log(`수급 자료 적재: ${rows.length}행 읽음, 종목 ${axFlow.size}개 (정리본 + N 보완 + 회차 4 보강)`);
+    }
+    if ((AX4_FIN_IDS as readonly string[]).includes(hy.id) && !axFin4) {
+      const finB = await cachedBytes(`${R_STORE_PREFIX}/fin.parquet`, () => downloadBuf(`${R_STORE_PREFIX}/fin.parquet`)), preB = await cachedBytes(VEQ_DATA_CACHE_NAME, () => downloadBuf(VEQ_DATA_FILE)), arB = await cachedBytes(VEQ_AR_DATA_FILE, () => downloadBuf(VEQ_AR_DATA_FILE));
+      if (!finB || !preB || !arB) throw new Error("재무 파일(fin.parquet·fin_pre2016·fin_pre2016_ar2)이 없다 — 중단");
+      axFin4Raw = { r: await decodeTable(finB) as unknown as Record<string, unknown>[], pre: await decodeTable(preB) as unknown as Record<string, unknown>[], ar: await decodeTable(arB) as unknown as Record<string, unknown>[] };
+      axFin4 = new Map();
+      const ordOf: Record<string, number> = { "11013": 1, "11012": 2, "11014": 3, "11011": 4 }, have = new Set<string>();
+      const push = (code: string, x: Rp4): void => { (axFin4 as Map<string, Rp4[]>).get(code)?.push(x) ?? (axFin4 as Map<string, Rp4[]>).set(code, [x]); };
+      for (const r of axFin4Raw.r) {
+        const rc = String(r.reprt_code), add = rc === "11012" || rc === "11014", code = String(r.stock_code);
+        have.add(`${code}|${Number(r.bsns_year)}|${ordOf[rc] ?? 0}`);
+        push(code, { fs: String(r.fs_div), y: Number(r.bsns_year), ord: ordOf[rc] ?? 0, rcept: axIso(r.rcept_dt), ni: axNn(add ? r.ni_a : r.ni_c), niPrev: axNn(add ? r.ni_pa : r.ni_p), oi: axNn(add ? r.oi_a : r.oi_c), oiPrev: axNn(add ? r.oi_pa : r.oi_p), eq: axNn(r.eq_c) });
+      }
+      const arBy = new Map<string, Record<string, unknown>>();
+      for (const r of axFin4Raw.ar) arBy.set(String(r.rcept_no), r);
+      const nonDec = new Set<string>();
+      for (const r of axFin4Raw.pre) if (String(r.kind) === "annual" && Number(String(r.period_end).slice(5, 7)) !== 12) nonDec.add(String(r.stock_code));
+      for (const r of axFin4Raw.pre) {
+        const code = String(r.stock_code), m = Number(String(r.period_end).slice(5, 7)), ord = AX4_ORD_BY_MONTH[m];
+        if (!ord || nonDec.has(code) || have.has(`${code}|${Number(r.bsns_year)}|${ord}`)) continue;
+        const a = arBy.get(String(r.rcept_no)), okN = axNn(r.ni_months) !== null && Math.abs((axNn(r.ni_months) as number) - m) <= 1, okO = a !== undefined && axNn(a.oi_months) !== null && Math.abs((axNn(a.oi_months) as number) - m) <= 1;
+        push(code, { fs: String(r.eq_total_basis) === "sep" ? "OFS" : "CFS", y: Number(r.bsns_year), ord, rcept: axIso(r.rcept_dt), ni: okN ? axNn(r.ni_ytd) : null, niPrev: okN ? axNn(r.ni_prev_ytd) : null, oi: okO ? axNn(a?.oi_ytd) : null, oiPrev: okO ? axNn(a?.oi_prev_ytd) : null, eq: axNn(r.eq_total) });
+      }
+      console.log(`보강 재무 적재: R fin ${axFin4Raw.r.length}행 + 2011~2015 백필 ${axFin4Raw.pre.length}행(재무 보강 ${axFin4Raw.ar.length}행, 12월 결산이 아닌 ${nonDec.size}개사 제외, R과 겹치는 보고서 제외), 종목 ${axFin4.size}개`);
+    }
+  };
+  /** 수급 창 합(신호일 c 포함 직전 P.a거래일): 가격 행이 있고 세 투자자 금액이 모두 있는 날만 유효. mc = 신호일(또는 직전 가격 행) 시가총액(백만원). */
+  const flowWin = (s: S, c: number, P: AxP): { n: number; sf: number; so: number; sp: number; pos: number; neg: number; mc: number } | null => {
+    if (!axFlow) throw new Error("수급 파일이 로딩되지 않았다(axPrep4) — 중단");
+    const fl = axFlow.get(s.code);
+    if (!fl) return null;
+    let n = 0, sf = 0, so = 0, sp = 0, pos = 0, neg = 0;
+    for (let k = c - P.a + 1; k <= c; k++) {
+      if (!s.idx.has(CAL[k]) || !Number.isFinite(fl.f[k]) || !Number.isFinite(fl.o[k]) || !Number.isFinite(fl.p[k])) continue;
+      n++; sf += fl.f[k]; so += fl.o[k]; sp += fl.p[k];
+      if (fl.f[k] > 0) pos++; else if (fl.f[k] < 0) neg++;
+    }
+    const i1 = nsRowAt(s, c);
+    return { n, sf, so, sp, pos, neg, mc: i1 === undefined ? 0 : s.mcapRow[i1] * AX4_MCAP_EOK_TO_UNIT };
+  };
+  const fpdMemo = new Map<string, Map<string, number>>();
+  /** FPD1: 신호일 K200P(PIT) 중 수급·가격 창이 모두 유효한 종목의 (외국인+기관 순매수 ÷ 시총)·(창 수익률) 백분위(동률은 평균 위치) 차이. */
+  const fpdMap = (c: number, P: AxP): Map<string, number> => {
+    const key = `${c}|${P.a}|${P.minA}`, hit = fpdMemo.get(key);
+    if (hit) return hit;
+    const e: { code: string; fl: number; rt: number }[] = [];
+    for (const s of rank200(c).list) {
+      const w = flowWin(s, c, P), cl = mxClose(s), i1 = nsRowAt(s, c), i0 = nsRowAt(s, c - P.a);
+      let rows = 0;
+      for (let k = c - P.a + 1; k <= c; k++) if (s.idx.has(CAL[k])) rows++;
+      if (!w || w.n < P.minA || !(w.mc > 0) || rows < P.minA || i1 === undefined || i0 === undefined || !(cl[i0] > 0)) continue;
+      e.push({ code: s.code, fl: (w.sf + w.so) / w.mc, rt: cl[i1] / cl[i0] - 1 });
+    }
+    const pct = (vals: number[], x: number): number => { let lt = 0, eq = 0; for (const v of vals) { if (v < x) lt++; else if (v === x) eq++; } return (lt + 0.5 * eq) / vals.length; };
+    const fls = e.map((x) => x.fl), rts = e.map((x) => x.rt), out = new Map<string, number>();
+    for (const x of e) out.set(x.code, pct(fls, x.fl) - pct(rts, x.rt));
+    fpdMemo.set(key, out);
+    return out;
+  };
+  const flowScore = (hy: AxHyp, s: S, c: number, P: AxP): number => {
+    if (hy.id === "FPD1") return fpdMap(c, P).get(s.code) ?? Number.NaN;
+    const w = flowWin(s, c, P);
+    if (!w || w.n < P.minA || !(w.mc > 0)) return Number.NaN;
+    if (hy.id === "FGN1") return w.sf / w.mc;
+    if (hy.id === "ORG1") return w.so / w.mc;
+    if (hy.id === "FOC1") return Math.min(w.sf / w.mc, w.so / w.mc);
+    if (hy.id === "PSL1") return -w.sp / w.mc;
+    if (hy.id === "FPS1") return (w.pos - w.neg) / w.n;
+    throw new Error(`알 수 없는 수급 가설 ${hy.id}`);
+  };
   /** 재무 가설이면 연구 R fin.parquet을 읽어 보고서 목록(모듈용)과 원 행(독립 재계산용)을 만든다. 다른 가설은 아무것도 하지 않는다. */
   const axPrep = async (hy: AxHyp): Promise<void> => {
-    if (!(AX3_FIN_IDS as readonly string[]).includes(hy.id) || axFin) return;
+    if (!(AX3_FIN_IDS as readonly string[]).includes(hy.id)) { await axPrep4(hy); return; }
+    if (axFin) return;
     await loadEqTables();
     const { fin } = await loadRoeReps();
     const isoD = (d: unknown): string => { const x = String(d ?? ""); return /^\d{8}$/.test(x) ? `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6)}` : x.slice(0, 10); };
@@ -2074,6 +2176,14 @@ async function main(): Promise<void> {
       if (n < P.minA || !(sw > 0) || i1 === undefined || !(cl[i1] > 0)) return Number.NaN;
       return (cl[i1] - swp / sw) / cl[i1];
     }
+    if ((AX4_FLOW_IDS as readonly string[]).includes(hy.id)) return flowScore(hy, s, c, P);
+    if ((AX4_FIN_IDS as readonly string[]).includes(hy.id)) {
+      if (!axFin4) throw new Error("재무 파일이 로딩되지 않았다(axPrep4) — 중단");
+      const list = axFin4.get(s.code);
+      if (!list) return Number.NaN;
+      const d = CAL[c], v = hy.id === "IQ1" ? iq1At(list, d, P.a) : hy.id === "RSB1" ? rsb1At(list, d, P.a) : hy.id === "OCS1" ? ocs1At(list, d, P.a) : deq1At(list, d, P.a);
+      return v === null ? Number.NaN : v;
+    }
     if ((AX3_FIN_IDS as readonly string[]).includes(hy.id)) {
       const list = axFin?.get(s.code);
       if (!axFin) throw new Error("재무 파일이 로딩되지 않았다(axPrep) — 중단");
@@ -2083,6 +2193,70 @@ async function main(): Promise<void> {
       return v === null ? Number.NaN : v;
     }
     throw new Error(`알 수 없는 가설 ${hy.id}`);
+  };
+  const fpdIndepMemo = new Map<string, Map<string, number>>();
+  const fin4RecMemo = new Map<string, Rp4[]>();
+  /** 회차 4 재무 지표 독립 재계산(사전 점검 전용): lib/autoRound4Fin.ts를 거치지 않고 R fin·백필·재무 보강 원 행에서 다시 만든 보고서로 계산한다. */
+  const fin4Indep = (id: string, code: string, d: string, maxAge: number): number | null => {
+    if (!axFin4Raw) throw new Error("재무 파일이 로딩되지 않았다(axPrep4) — 중단");
+    let recs = fin4RecMemo.get(code);
+    if (!recs) {
+      recs = [];
+      const ord: Record<string, number> = { "11013": 1, "11012": 2, "11014": 3, "11011": 4 }, seen = new Set<string>();
+      for (const r of axFin4Raw.r) {
+        if (String(r.stock_code) !== code) continue;
+        const rc = String(r.reprt_code), cum = rc === "11012" || rc === "11014";
+        seen.add(`${Number(r.bsns_year)}|${ord[rc]}`);
+        recs.push({ fs: String(r.fs_div), y: Number(r.bsns_year), ord: ord[rc], rcept: axIso(r.rcept_dt), ni: axNn(r[cum ? "ni_a" : "ni_c"]), niPrev: axNn(r[cum ? "ni_pa" : "ni_p"]), oi: axNn(r[cum ? "oi_a" : "oi_c"]), oiPrev: axNn(r[cum ? "oi_pa" : "oi_p"]), eq: axNn(r.eq_c) });
+      }
+      const nonDec = axFin4Raw.pre.some((r) => String(r.stock_code) === code && String(r.kind) === "annual" && String(r.period_end).slice(5, 7) !== "12");
+      if (!nonDec) for (const r of axFin4Raw.pre) {
+        if (String(r.stock_code) !== code) continue;
+        const m = Number(String(r.period_end).slice(5, 7)), o = m === 3 ? 1 : m === 6 ? 2 : m === 9 ? 3 : m === 12 ? 4 : 0;
+        if (o === 0 || seen.has(`${Number(r.bsns_year)}|${o}`)) continue;
+        const a = axFin4Raw.ar.find((x) => String(x.rcept_no) === String(r.rcept_no));
+        const nm = axNn(r.ni_months), om = a ? axNn(a.oi_months) : null, nOk = nm !== null && Math.abs(nm - m) <= 1, oOk = om !== null && Math.abs(om - m) <= 1;
+        recs.push({ fs: String(r.eq_total_basis) === "sep" ? "OFS" : "CFS", y: Number(r.bsns_year), ord: o, rcept: axIso(r.rcept_dt), ni: nOk ? axNn(r.ni_ytd) : null, niPrev: nOk ? axNn(r.ni_prev_ytd) : null, oi: oOk && a ? axNn(a.oi_ytd) : null, oiPrev: oOk && a ? axNn(a.oi_prev_ytd) : null, eq: axNn(r.eq_total) });
+      }
+      fin4RecMemo.set(code, recs);
+    }
+    for (const fs of ["CFS", "OFS"]) {
+      const best = new Map<string, Rp4>();
+      for (const x of recs) { if (x.fs !== fs || !(x.rcept < d)) continue; const k = `${x.y}|${x.ord}`, b = best.get(k); if (!b || x.rcept > b.rcept) best.set(k, x); }
+      const all = [...best.values()];
+      const cand = all.filter((x) => (id !== "DEQ1" || x.ord === 4) && (Date.parse(d) - Date.parse(x.rcept)) / 86_400_000 <= maxAge);
+      if (!cand.length) continue;
+      const L = cand.reduce((a, b) => (b.y > a.y || (b.y === a.y && b.ord > a.ord) ? b : a));
+      const prevAnn = all.filter((x) => x.ord === 4 && x.y === L.y - 1 && x.rcept < L.rcept).sort((a, b) => (a.rcept < b.rcept ? 1 : -1))[0];
+      const ttmOf = (it: "ni" | "oi"): number | null => {
+        const cur = it === "ni" ? L.ni : L.oi, pv = it === "ni" ? L.niPrev : L.oiPrev, an = prevAnn ? (it === "ni" ? prevAnn.ni : prevAnn.oi) : null;
+        if (cur === null) return null;
+        if (L.ord === 4) return cur;
+        return pv === null || an === null ? null : an + cur - pv;
+      };
+      const qv = (y: number, q: number, it: "ni" | "oi"): { v: number; eq: number | null } | null => {
+        const r = best.get(`${y}|${q}`);
+        if (!r) return null;
+        const cur = it === "ni" ? r.ni : r.oi;
+        if (cur === null) return null;
+        if (q === 1) return { v: cur, eq: r.eq };
+        const p = best.get(`${y}|${q - 1}`), pv = p ? (it === "ni" ? p.ni : p.oi) : null;
+        return pv === null ? null : { v: cur - pv, eq: r.eq };
+      };
+      const series = (it: "ni" | "oi"): ({ v: number; eq: number | null } | null)[] => Array.from({ length: AX4_Q_COUNT }, (_, j) => { const qi = L.y * 4 + (L.ord - 1) - j; return qv(Math.floor(qi / 4), (qi % 4) + 1, it); });
+      let v: number | null = null;
+      if (id === "IQ1") { const n = ttmOf("ni"), o = ttmOf("oi"); v = n !== null && o !== null && o > 0 ? n / o : null; }
+      else if (id === "DEQ1") v = L.eq !== null && prevAnn && prevAnn.eq !== null && prevAnn.eq > 0 ? L.eq / prevAnn.eq - 1 : null;
+      else if (id === "RSB1") {
+        const ro = series("ni").filter((x): x is { v: number; eq: number } => x !== null && x.eq !== null && x.eq > 0).map((x) => x.v / x.eq);
+        if (ro.length >= AX4_Q_MIN) { const mean = ro.reduce((a, b) => a + b, 0) / ro.length; v = Math.sqrt(ro.reduce((a, b) => a + (b - mean) * (b - mean), 0) / ro.length); }
+      } else if (id === "OCS1") {
+        const q = series("oi").filter((x): x is { v: number; eq: number | null } => x !== null);
+        if (q.length >= AX4_Q_MIN) v = q.filter((x) => x.v > 0).length / q.length;
+      }
+      if (v !== null && Number.isFinite(v)) return v;
+    }
+    return null;
   };
   const pcrIndepMemo = new Map<string, Map<string, number>>();
   /** 재무 지표 독립 재계산(사전 점검 전용): lib/autoRound3Fin.ts를 거치지 않고 fin.parquet 원 행에서 직접 계산한다. */
@@ -2340,6 +2514,53 @@ async function main(): Promise<void> {
       }
       return mp.get(s.code) ?? Number.NaN;
     }
+    // ---- 회차 4(독립 구현: 날짜 문자열·행 맵·원 행에서 다시 만든 수급·재무) ----
+    if ((AX4_FLOW_IDS as readonly string[]).includes(hy.id)) {
+      if (!axFlowRaw) throw new Error("수급 파일이 로딩되지 않았다(axPrep4) — 중단");
+      const raw = axFlowRaw, win = CAL.slice(c - P.a + 1, c + 1);
+      const stat = (s2: S): { n: number; sf: number; so: number; sp: number; pos: number; neg: number; mc: number } => {
+        const ro = new Map<string, number>();
+        s2.dates.forEach((d, i) => ro.set(d, i));
+        const vs: [number, number, number][] = [];
+        for (const d of win) { if (!ro.has(d)) continue; const v = raw.get(s2.code)?.get(d); if (v && v.every((x) => Number.isFinite(x))) vs.push(v); }
+        let mcI: number | undefined;
+        for (let t = c; t >= Math.max(c - NS_ROW_LOOKBACK, 0) && mcI === undefined; t--) mcI = ro.get(CAL[t]);
+        return { n: vs.length, sf: vs.reduce((a, v) => a + v[0], 0), so: vs.reduce((a, v) => a + v[1], 0), sp: vs.reduce((a, v) => a + v[2], 0), pos: vs.filter((v) => v[0] > 0).length, neg: vs.filter((v) => v[0] < 0).length, mc: mcI === undefined ? 0 : (s2.mcapRow[mcI] * 1e8) / 1e6 };
+      };
+      if (hy.id === "FPD1") {
+        const key = `${c}|${P.a}|${P.minA}`;
+        let mp = fpdIndepMemo.get(key);
+        if (!mp) {
+          mp = new Map<string, number>();
+          const ent: { code: string; fl: number; rt: number }[] = [];
+          for (const s2 of rank200(c).list) {
+            const st = stat(s2), ro = new Map<string, number>();
+            s2.dates.forEach((d, i) => ro.set(d, i));
+            const c2 = mxClose(s2), back = (k: number): number | undefined => { for (let t = k; t >= Math.max(k - NS_ROW_LOOKBACK, 0); t--) { const i = ro.get(CAL[t]); if (i !== undefined) return i; } return undefined; };
+            const rows = win.filter((d) => ro.has(d)).length, i1 = back(c), i0 = back(c - P.a);
+            if (st.n >= P.minA && st.mc > 0 && rows >= P.minA && i1 !== undefined && i0 !== undefined && c2[i0] > 0) ent.push({ code: s2.code, fl: (st.sf + st.so) / st.mc, rt: c2[i1] / c2[i0] - 1 });
+          }
+          const sortedF = ent.map((e) => e.fl).sort((a, b) => a - b), sortedR = ent.map((e) => e.rt).sort((a, b) => a - b);
+          const lo = (arr: number[], x: number): number => { let l = 0, r = arr.length; while (l < r) { const m = (l + r) >> 1; if (arr[m] < x) l = m + 1; else r = m; } return l; };
+          const hi = (arr: number[], x: number): number => { let l = 0, r = arr.length; while (l < r) { const m = (l + r) >> 1; if (arr[m] <= x) l = m + 1; else r = m; } return l; };
+          const pc = (arr: number[], x: number): number => (lo(arr, x) + hi(arr, x)) / (2 * arr.length);
+          for (const e of ent) mp.set(e.code, pc(sortedF, e.fl) - pc(sortedR, e.rt));
+          fpdIndepMemo.set(key, mp);
+        }
+        return mp.get(s.code) ?? Number.NaN;
+      }
+      const st = stat(s);
+      if (st.n < P.minA || !(st.mc > 0)) return Number.NaN;
+      if (hy.id === "FGN1") return st.sf / st.mc;
+      if (hy.id === "ORG1") return st.so / st.mc;
+      if (hy.id === "FOC1") return st.sf / st.mc < st.so / st.mc ? st.sf / st.mc : st.so / st.mc;
+      if (hy.id === "PSL1") return 0 - st.sp / st.mc;
+      if (hy.id === "FPS1") return (st.pos - st.neg) / st.n;
+    }
+    if ((AX4_FIN_IDS as readonly string[]).includes(hy.id)) {
+      const v = fin4Indep(hy.id, s.code, CAL[c], P.a);
+      return v === null ? Number.NaN : v;
+    }
     if ((AX3_FIN_IDS as readonly string[]).includes(hy.id)) {
       const i = rowOf.get(CAL[c]), v = finIndep(hy.id, s.code, CAL[c], P.a, i === undefined ? 0 : s.mcapRow[i] * AX3_EOK);
       return v === null ? Number.NaN : v;
@@ -2350,7 +2571,7 @@ async function main(): Promise<void> {
   /** 창이 신호일 이력보다 길면(BAB1 창 315의 2011-01~03 신호일, LTM1 L 882 등) 기본 파라미터로 대신 계산한다(queue-20261203.md §6, queue-20261204.md §1). */
   const axEff = (hy: AxHyp, c: number, P: AxP): AxP => {
     if (hy.id === "DRS1") return h.monthEnds.indexOf(CAL[c]) - P.a < 0 ? { ...P, a: hy.P0.a, minA: hy.P0.minA, b: hy.P0.b, minB: hy.P0.minB } : P; // 월 이력이 창(개월)보다 짧은 신호일(queue-20261205.md H3)
-    const hist = hy.id === "AV1" || hy.id === "VCR1" ? P.b : hy.id === "SEA1" || hy.id === "NPX1" || (AX3_FIN_IDS as readonly string[]).includes(hy.id) ? 0 : P.a;
+    const hist = hy.id === "AV1" || hy.id === "VCR1" ? P.b : hy.id === "SEA1" || hy.id === "NPX1" || (AX3_FIN_IDS as readonly string[]).includes(hy.id) || (AX4_FIN_IDS as readonly string[]).includes(hy.id) ? 0 : P.a;
     return c - hist < 0 ? { ...P, a: hy.P0.a, minA: hy.P0.minA, b: hy.P0.b, minB: hy.P0.minB } : P;
   };
   /** 신호일 c의 순위표: 신호값 계산 가능한 K200P(PIT) 종목을 가설 방향(rev면 반대)으로 정렬, 같으면 신호일 시총 큰 순(K200P 순위). */
@@ -4791,7 +5012,7 @@ async function main(): Promise<void> {
         for (const j of [...picks].sort((a, b) => a - b)) {
           const { c, t } = pt[j], held: ReadonlySet<string> = j > 0 ? new Set(pt[j - 1].t.keys()) : new Set(), exp = indep(c, P, held), got = axList(HY, c, P);
           nCk++;
-          const lsOk = exp.list.length === got.length && exp.list.every((x, k) => x.code === got[k].code && Math.abs(x.x - got[k].x) <= (AX2_HYPS[HY.id] || AX3_HYPS[HY.id] ? AX2_RECALC_REL_TOL : 1e-12) * Math.max(1, Math.abs(x.x)));
+          const lsOk = exp.list.length === got.length && exp.list.every((x, k) => x.code === got[k].code && Math.abs(x.x - got[k].x) <= (AX2_HYPS[HY.id] || AX3_HYPS[HY.id] || AX4_HYPS[HY.id] ? AX2_RECALC_REL_TOL : 1e-12) * Math.max(1, Math.abs(x.x)));
           const tgOk = exp.tg.size === t.size && [...exp.tg.keys()].every((code) => t.has(code));
           if (!lsOk) fails.push(`신호값·순위 불일치 ${CAL[c]} [${lb}]: 모듈 ${got.length}개 독립 ${exp.list.length}개`);
           if (!tgOk) fails.push(`목표표 불일치 ${CAL[c]} [${lb}]: 모듈 ${t.size}종목 독립 ${exp.tg.size}종목`);
@@ -8549,7 +8770,7 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     const lv1Run = lv1Of(1).run, mv1Run = d13Of("MV1", cN, Wx).base.low;
     // ---- [R5] 나란히 비교 ----
     // 회차 2 재개 후(멈춤 조건 ① 변경, queue-20261204.md §4): FIP1C를 같은 시작일로 새로 계산해 비교·상관표에 넣는다(FIP1 자신은 제외).
-    const fipcRun: { dates: string[]; ret: number[] } | null = (AX2_HYPS[HY.id] || AX3_HYPS[HY.id]) && HY.id !== "FIP1" ? (() => {
+    const fipcRun: { dates: string[]; ret: number[] } | null = (AX2_HYPS[HY.id] || AX3_HYPS[HY.id] || AX4_HYPS[HY.id]) && HY.id !== "FIP1" ? (() => {
       const f1 = AX2_HYPS.FIP1, fs1 = runS(mkAX(f1, "FIP1-cmp", f1.P0, []), f1.P0, cN, null, { lag: 1, detail: true });
       return combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(fs1)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
     })() : null;

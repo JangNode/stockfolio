@@ -23,7 +23,7 @@ export const AX4_Q_MIN = 6;
 /** 재무 보고서 유효 기간 기본값(일). */
 export const AX4_FIN_MAX_AGE = 400;
 /** 재무 가설의 시작 월말(2011~2015 보강 재무의 K200P(PIT) 월말 계산 가능 비율 60% 이상이 처음 되고 이후 유지되는 첫 월말; 값은 시험 전 axdata4 결과로 queue-20261206.md에 고정). */
-export const AX4_FIN_START: Record<string, string> = { IQ1: "2011-03-31", RSB1: "2011-03-31", OCS1: "2011-03-31", DEQ1: "2011-03-31" };
+export const AX4_FIN_START: Record<string, string> = { IQ1: "2018-07-31", RSB1: "2014-09-30", OCS1: "2014-09-30", DEQ1: "2018-06-29" };
 /** 10개 가설(대기열 순서). 정의·이웃값·시작일은 queue-20261206.md §2·§3과 같다. */
 export const AX4_HYPS: Record<string, AxHyp> = {
   // H1~H6 수급(시작 2011-01-31, 기존 3구간)

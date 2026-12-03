@@ -47,3 +47,6 @@ export const FR5_SAMPLE_SEED = 20261204;
 export const FR5_KRX_PATHS = ["sto/stk_bydd_trd", "sto/short_bydd_trd", "sto/shrt_bydd_trd", "sto/stk_short_bydd_trd", "sto/srt_bydd_trd", "sto/short_balance_bydd", "sto/stk_shrt_bal_bydd"] as const;
 /** KRX 데이터 포털 JSON 후보: 개별종목 공매도 순보유잔고(30502)·거래(30102)·종합(30101). */
 export const FR5_KRX_PORTAL_BLDS = ["dbms/MDC/STAT/srt/MDCSTAT30502", "dbms/MDC/STAT/srt/MDCSTAT30102", "dbms/MDC/STAT/srt/MDCSTAT30001"] as const;
+/** 공매도 신호 창(거래일)과 수집 시작 월(사용자 지정 2016-06 이후). */
+export const FR5_WINDOW = 60;
+export const FR5_FROM = "2016-06-01";

@@ -357,6 +357,28 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (MODE === "sprobe2") {
+    // 공매도 일별추이 1회 응답 행 수 확인 + 필요 호출 추정(월말 K200P(PIT) × 직전 FR5_WINDOW거래일, 2016-06 이후)
+    const SH = "/uapi/domestic-stock/v1/quotations/daily-short-sale";
+    const rowsN: number[] = [];
+    for (const [a, b] of [["20160601", "20261030"], ["20240101", "20260930"], ["20260101", "20260930"]]) {
+      try { const r = await kisGetForResearch(SH, "FHPST04830000", { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: "005930", FID_INPUT_DATE_1: a, FID_INPUT_DATE_2: b }); const o = (r.output2 as Record<string, unknown>[] | undefined) ?? []; rowsN.push(o.length); console.log(`범위 ${a}~${b}: 응답 ${o.length}행, 첫 ${String(o[0]?.stck_bsop_date)} 끝 ${String(o[o.length - 1]?.stck_bsop_date)}; output1 ${JSON.stringify(r.output1 ?? null).slice(0, 200)}`); } catch (e) { console.log(`범위 ${a}~${b}: 오류 ${e instanceof Error ? e.message.slice(0, 120) : String(e)}`); }
+      await sleep(300);
+    }
+    const page = Math.max(...rowsN, 1);
+    const need = new Map<string, Set<number>>();
+    for (const sg of h.monthEnds) {
+      if (sg < C.FR5_FROM) continue;
+      const c = calIdx.get(sg); if (c === undefined) continue;
+      for (const st of kAt(sg)) { let set = need.get(st.code); if (!set) { set = new Set(); need.set(st.code, set); } for (let k = Math.max(0, c - C.FR5_WINDOW + 1); k <= c; k++) if (st.idx.get(CAL[k]) !== undefined) set.add(k); }
+    }
+    let days = 0, callsEst = 0;
+    for (const set of need.values()) { const l = [...set].sort((x, y) => x - y); days += l.length; let st0 = l[0], pv = l[0]; const close = (x: number, y: number): void => { callsEst += Math.ceil((y - x + 1) / page); }; for (let i = 1; i < l.length; i++) { if (l[i] - pv > C.FR4_GAP_MERGE) { close(st0, pv); st0 = l[i]; } pv = l[i]; } close(st0, pv); }
+    console.log(`\n필요: 2016-06 이후 월말 K200P(PIT) 종목 ${need.size}개, 직전 ${C.FR5_WINDOW}거래일 종목-일 ${days}, 1회 최대 ${page}행 가정 호출 약 ${callsEst}건(중단 기준 ${C.FR4_STOP_CALLS}건), 새 파일 약 ${(days * C.FR4_BYTES_PER_ROW / 1048576).toFixed(2)} MiB(중단 기준 ${C.FR4_STOP_NEW_FILES_MIB} MiB), 추정 시간 ${(callsEst * 0.4 / 60).toFixed(0)}분`);
+    console.log(`외부 요청 KIS ${getKisCallStats().total} | ${storageLine()}`);
+    return;
+  }
+
   // ---- probe ----
   const key = process.env.KRX_API_KEY;
   if (!key) throw new Error("KRX_API_KEY 필요");

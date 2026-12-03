@@ -205,11 +205,11 @@ async function main(): Promise<void> {
     for (let c = 0; c < nCal; c++) { const d = CAL[c]; if (d < "2010-01-01") continue; for (const st of kAt(d)) { if (st.idx.get(d) === undefined) continue; kd++; if (held.get(st.code)?.has(d)) kh++; } }
     console.log(`\nK200P 소속 종목-일(2010~): ${kd}, 수급 있음 ${kh} (${f2((kh / kd) * 100)}%)`);
     // 대조용 월간 합계(공개 값과 비교할 후보): 종목·월별 외국인·기관·개인 순매수 금액(억원)
-    console.log(`\n=== 월간 순매수 합계(억원) — 공개 값 대조 후보 ===\n| 종목 | 월 | 외국인 | 기관 | 개인 | 거래일 수 |\n|---|---|---|---|---|---|`);
+    console.log(`\n=== 월간 순매수 합계 — 공개 값 대조 후보(KIS 금액 단위 = 백만원 가정, 억원 = 값 ÷ 100) ===\n| 종목 | 월 | 외국인(억원) | 기관(억원) | 개인(억원) | 거래일 수 |\n|---|---|---|---|---|---|`);
     for (const [code, ym] of C.FR4_SPOT_CANDIDATES) {
       const m = held.get(code); let f = 0, o = 0, p = 0, n = 0;
       if (m) for (const [d, v] of m) if (d.slice(0, 7) === ym) { f += v[0]; o += v[1]; p += v[2]; n++; }
-      console.log(`| ${code} | ${ym} | ${f2(f / 1e8)} | ${f2(o / 1e8)} | ${f2(p / 1e8)} | ${n} |`);
+      console.log(`| ${code} | ${ym} | ${f2(f / 100)} | ${f2(o / 100)} | ${f2(p / 100)} | ${n} |`);
     }
     console.log(`\n${storageLine()} | 외부 요청 0 | 쓰기 0`);
     return;

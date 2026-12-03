@@ -10,6 +10,7 @@ import { L_SLIPPAGE } from "@/lib/megacapTrendConfig";
 import { PEAD_H_CAGR_GAIN_PP, PEAD_H_MDD_GAIN_PP, PEAD_H_MDD_GAIN_STRONG_PP, PEAD_H_CAGR_FLOOR_PP } from "@/lib/peadConfig";
 import { KSS_R3_DRAWS, KSS_R3_SEED, F_E_TOP_TRADES, F_C_MAX_CAGR_DROP, F_C_MAX_MDD_WORSEN, F_F_MIN_PCTILE } from "@/lib/kodexSectorSatConfig";
 import { SAT_MDD_EPS, SAT_KSIC_DIVISION_NAMES } from "@/lib/satelliteV1Config";
+import { sgrAt, agrAt, levAt, opmAt, atoAt, spAt, type FinRp } from "@/lib/autoRound3Fin";
 import { AX2_HYPS, AX2_RECALC_REL_TOL, AX2_LTM_SKIP, AX2_LTM_START_MIN_IDX, AX2_CORR_WITH } from "@/lib/autoRound2Config";
 import { AX_HYPS, AX_STD_START_SIGNAL, AX_STD_FIRST_FILL, AX_REF, AX_RECALC_MONTHS, AX_RECALC_SEED, AX_INVARIANT_TOL, AX_SHIFTS, AX_F_DENOMINATOR, type AxP, type AxHyp } from "@/lib/autoRound1Config";
 import { MX_F_DENOMINATOR, MX1_P0, MX1_NB, MX_REF, MX_START_SIGNAL, MX_START_FIRST_FILL, MX_RECALC_MONTHS, MX_RECALC_SEED, MX_INVARIANT_TOL, MX_SHIFTS, type MxP } from "@/lib/maxConfig";
@@ -2992,63 +2993,34 @@ async function main(): Promise<void> {
       const pc = (k: string): string => f2((rows.filter((r) => nn(r[k]) !== null).length / rows.length) * 100);
       console.log(`| ${y} | ${rc} | ${rows.length} | ${pc("rev_c")} | ${pc("rev_a")} | ${pc("rev_p")} | ${pc("rev_pa")} | ${pc("assets_c")} |`);
     }
-    type Rp = { fs: string; y: number; ord: number; rcept: string; rev: number | null; revPrev: number | null; assets: number | null };
     const ordOf: Record<string, number> = { "11013": 1, "11012": 2, "11014": 3, "11011": 4 };
-    const byCode = new Map<string, Rp[]>();
+    const byCode = new Map<string, FinRp[]>();
     for (const r of fin) {
       const rc = String(r.reprt_code), add = rc === "11012" || rc === "11014";
-      const x: Rp = { fs: String(r.fs_div), y: Number(r.bsns_year), ord: ordOf[rc] ?? 0, rcept: isoD(r.rcept_dt), rev: nn(add ? r.rev_a : r.rev_c), revPrev: nn(add ? r.rev_pa : r.rev_p), assets: nn(r.assets_c) };
+      const x: FinRp = { fs: String(r.fs_div), y: Number(r.bsns_year), ord: ordOf[rc] ?? 0, rcept: isoD(r.rcept_dt), rev: nn(add ? r.rev_a : r.rev_c), revPrev: nn(add ? r.rev_pa : r.rev_p), oi: nn(add ? r.oi_a : r.oi_c), oiPrev: nn(add ? r.oi_pa : r.oi_p), assets: nn(r.assets_c), liab: nn(r.liab_c) };
       const k = String(r.stock_code);
-      (byCode.get(k) ?? byCode.set(k, []).get(k) as Rp[]).push(x);
+      (byCode.get(k) ?? byCode.set(k, []).get(k) as FinRp[]).push(x);
     }
-    const MS = 86_400_000, STALE = 400;
-    // 같은 (사업연도, 보고서 종류, fs)의 정정본이 있으면 신호일 전에 접수된 것 중 가장 늦은 것
-    const usable = (code: string, d: string): Rp[] => {
-      const best = new Map<string, Rp>();
-      for (const x of byCode.get(code) ?? []) {
-        if (!(x.rcept < d) || (Date.parse(d) - Date.parse(x.rcept)) / MS > STALE) continue;
-        const k = `${x.y}|${x.ord}|${x.fs}`, b = best.get(k);
-        if (!b || x.rcept > b.rcept) best.set(k, x);
-      }
-      return [...best.values()];
-    };
-    const sgrAt = (code: string, d: string): number | null => {
-      const u = usable(code, d);
-      for (const fs of ["CFS", "OFS"]) {
-        const l = u.filter((x) => x.fs === fs).sort((a, b) => b.y - a.y || b.ord - a.ord)[0];
-        if (l && l.rev !== null && l.revPrev !== null && l.revPrev > 0) return l.rev / l.revPrev - 1;
-        if (l) continue;
-      }
-      return null;
-    };
-    // AGR: 최신 사업보고서는 신호일 이전 접수·STALE일 이내, 전년 사업보고서는 접수일이 최신 보고서 접수일 이전이면 나이와 무관(전년 값은 한 해 전 보고서에 그대로 있다)
-    const agrAt = (code: string, d: string): number | null => {
-      const u = usable(code, d).filter((x) => x.ord === 4), all4 = (byCode.get(code) ?? []).filter((x) => x.ord === 4);
-      for (const fs of ["CFS", "OFS"]) {
-        const a = u.filter((x) => x.fs === fs).sort((x, y) => y.y - x.y);
-        const l = a[0], p = l ? all4.filter((x) => x.fs === fs && x.y === l.y - 1 && x.rcept < l.rcept).sort((x, y) => (x.rcept < y.rcept ? 1 : -1))[0] : undefined;
-        if (l && p && l.assets !== null && p.assets !== null && p.assets > 0) return l.assets / p.assets - 1;
-      }
-      return null;
-    };
+    const MAXAGE = 400;
+    const metrics: [string, (code: string, d: string, mc: number) => number | null][] = [
+      ["SGR", (code, d) => sgrAt(byCode.get(code) ?? [], d, MAXAGE)], ["AGR", (code, d) => agrAt(byCode.get(code) ?? [], d, MAXAGE)], ["LEV", (code, d) => levAt(byCode.get(code) ?? [], d, MAXAGE)],
+      ["OPM", (code, d) => opmAt(byCode.get(code) ?? [], d, MAXAGE)], ["ATO", (code, d) => atoAt(byCode.get(code) ?? [], d, MAXAGE)], ["SP", (code, d, mc) => spAt(byCode.get(code) ?? [], d, MAXAGE, mc)],
+    ];
     const mes = monthEndIdx.filter((c) => CAL[c] >= "2011-01-31");
-    const per = new Map<string, { m: number; n: number; sg: number; ag: number }>(), months: { d: string; n: number; sg: number; ag: number }[] = [];
+    const months: { d: string; n: number; ok: number[] }[] = [];
     for (const c of mes) {
-      const d = CAL[c], codes = rank200(c).list.map((s2) => s2.code);
-      let sg = 0, ag = 0;
-      for (const code of codes) { if (sgrAt(code, d) !== null) sg++; if (agrAt(code, d) !== null) ag++; }
-      months.push({ d, n: codes.length, sg, ag });
-      const y = d.slice(0, 4), e = per.get(y) ?? { m: 0, n: 0, sg: 0, ag: 0 };
-      e.m++; e.n += codes.length; e.sg += sg; e.ag += ag; per.set(y, e);
+      const d = CAL[c], rk = rank200(c).list, ok = metrics.map(() => 0);
+      for (const s2 of rk) { const i2 = s2.idx.get(d), mc = i2 === undefined ? 0 : s2.mcapRow[i2] * 1e8; metrics.forEach(([, f], k) => { if (f(s2.code, d, mc) !== null) ok[k]++; }); }
+      months.push({ d, n: rk.length, ok });
     }
-    console.log(`\n=== [A2] K200P(PIT) 월말 계산 가능 비율(연도별 월말 평균 %, 신호일 이전 접수·${STALE}일 이내 보고서만): SGR = 최신 보고서의 누적 매출 ÷ 전년 동기 누적 − 1(전기 > 0) · AGR = 최신 사업보고서 자산총계 ÷ 전년 사업보고서 자산총계 − 1(둘 다 있어야 함, 같은 fs) ===\n| 연도 | 월수 | 월평균 K200P | SGR 계산 가능 % | AGR 계산 가능 % |\n|---|---|---|---|---|`);
-    for (const [y, e] of [...per.entries()].sort()) console.log(`| ${y} | ${e.m} | ${f2(e.n / e.m)} | ${f2((e.sg / e.n) * 100)} | ${f2((e.ag / e.n) * 100)} |`);
-    const firstOk = (key: "sg" | "ag", th: number): string => { for (let i = 0; i < months.length; i++) if (months.slice(i).every((m) => m[key] / m.n >= th)) return months[i].d; return "없음"; };
-    const minAfter = (key: "sg" | "ag", from: string): number => Math.min(...months.filter((m) => m.d >= from).map((m) => m[key]));
-    const f60s = firstOk("sg", 0.6), f60a = firstOk("ag", 0.6);
-    console.log(`\n=== [A3] 시작 가능 월말(계산 가능 비율 60% 이상이 처음 되고 이후 계속 유지되는 첫 월말; 회차 1·2·ROE 기준과 같은 60%) ===\nSGR ${f60s}(그 뒤 월별 최소 계산 가능 종목 ${f60s === "없음" ? "-" : minAfter("sg", f60s)}개) | AGR ${f60a}(그 뒤 월별 최소 계산 가능 종목 ${f60a === "없음" ? "-" : minAfter("ag", f60a)}개)`);
-    const pick = months.filter((m) => /-(04|05|12)-/.test(m.d.slice(4)) || m.d.endsWith("-01-31") || m.d.endsWith("-03-31")).filter((m) => m.d >= "2015-01-01" && m.d < "2018-01-01");
-    console.log(`2015~2017 일부 월말: ${pick.map((m) => `${m.d} K200P ${m.n} SGR ${m.sg} AGR ${m.ag}`).join(" | ")}`);
+    console.log(`\n=== [A2] K200P(PIT) 월말 계산 가능 비율(연도별 월말 평균 %, 신호일 이전 접수·${MAXAGE}일 이내 보고서만; lib/autoRound3Fin.ts) ===\n| 연도 | 월수 | ${metrics.map(([n]) => n).join(" | ")} |\n|---|---|${metrics.map(() => "---").join("|")}|`);
+    for (const y of [...new Set(months.map((m) => m.d.slice(0, 4)))].sort()) { const ms = months.filter((m) => m.d.startsWith(y)); console.log(`| ${y} | ${ms.length} | ${metrics.map((_, k) => f2((ms.reduce((a, m) => a + m.ok[k], 0) / ms.reduce((a, m) => a + m.n, 0)) * 100)).join(" | ")} |`); }
+    console.log(`\n=== [A3] 시작 가능 월말(계산 가능 비율 60% 이상이 처음 되고 이후 계속 유지되는 첫 월말) · 그 뒤 월별 최소 계산 가능 종목 수 ===`);
+    metrics.forEach(([nm], k) => {
+      let first = "없음", mn = 0;
+      for (let i = 0; i < months.length; i++) if (months.slice(i).every((m) => m.ok[k] / m.n >= 0.6)) { first = months[i].d; mn = Math.min(...months.slice(i).map((m) => m.ok[k])); break; }
+      console.log(`${nm} ${first}(최소 ${mn}종목)`);
+    });
     console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | 외부 요청 0 | DART·KRX·KIS 호출 0`);
     return;
   }

@@ -13,7 +13,7 @@ import { SAT_MDD_EPS, SAT_KSIC_DIVISION_NAMES } from "@/lib/satelliteV1Config";
 import { sgrAt, agrAt, levAt, opmAt, atoAt, spAt, type FinRp } from "@/lib/autoRound3Fin";
 import { AX3_HYPS, AX3_FIN_IDS, AX3_EOK } from "@/lib/autoRound3Config";
 import { AX4_HYPS, AX4_FLOW_IDS, AX4_FIN_IDS, AX4_MCAP_EOK_TO_UNIT, AX4_Q_COUNT, AX4_Q_MIN } from "@/lib/autoRound4Config";
-import { iq1At, deq1At, rsb1At, ocs1At, type Rp4 } from "@/lib/autoRound4Fin";
+import { iq1At, deq1At, rsb1At, ocs1At, buildRp4, type Rp4 } from "@/lib/autoRound4Fin";
 import { FR4_FILL_FILE } from "@/lib/flowR4Config";
 import { AX2_HYPS, AX2_RECALC_REL_TOL, AX2_LTM_SKIP, AX2_LTM_START_MIN_IDX, AX2_CORR_WITH } from "@/lib/autoRound2Config";
 import { AX_HYPS, AX_STD_START_SIGNAL, AX_STD_FIRST_FILL, AX_REF, AX_RECALC_MONTHS, AX_RECALC_SEED, AX_INVARIANT_TOL, AX_SHIFTS, AX_F_DENOMINATOR, type AxP, type AxHyp } from "@/lib/autoRound1Config";
@@ -1824,7 +1824,6 @@ async function main(): Promise<void> {
   let axFin4Raw: { r: Record<string, unknown>[]; pre: Record<string, unknown>[]; ar: Record<string, unknown>[] } | null = null;
   const axIso = (d: unknown): string => { const x = String(d ?? ""); return /^\d{8}$/.test(x) ? `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6)}` : x.slice(0, 10); };
   const axNn = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-  const AX4_ORD_BY_MONTH: Record<number, number> = { 3: 1, 6: 2, 9: 3, 12: 4 };
   /** 수급(정리본 → N 보완 → 회차 4 보강, 같은 종목-일은 먼저 읽은 값)과 2011~2015 보강 재무를 한 번만 읽는다. */
   const axPrep4 = async (hy: AxHyp): Promise<void> => {
     if ((AX4_FLOW_IDS as readonly string[]).includes(hy.id) && !axFlow) {
@@ -1850,24 +1849,9 @@ async function main(): Promise<void> {
       const finB = await cachedBytes(`${R_STORE_PREFIX}/fin.parquet`, () => downloadBuf(`${R_STORE_PREFIX}/fin.parquet`)), preB = await cachedBytes(VEQ_DATA_CACHE_NAME, () => downloadBuf(VEQ_DATA_FILE)), arB = await cachedBytes(VEQ_AR_DATA_FILE, () => downloadBuf(VEQ_AR_DATA_FILE));
       if (!finB || !preB || !arB) throw new Error("재무 파일(fin.parquet·fin_pre2016·fin_pre2016_ar2)이 없다 — 중단");
       axFin4Raw = { r: await decodeTable(finB) as unknown as Record<string, unknown>[], pre: await decodeTable(preB) as unknown as Record<string, unknown>[], ar: await decodeTable(arB) as unknown as Record<string, unknown>[] };
-      axFin4 = new Map();
-      const ordOf: Record<string, number> = { "11013": 1, "11012": 2, "11014": 3, "11011": 4 }, have = new Set<string>();
-      const push = (code: string, x: Rp4): void => { (axFin4 as Map<string, Rp4[]>).get(code)?.push(x) ?? (axFin4 as Map<string, Rp4[]>).set(code, [x]); };
-      for (const r of axFin4Raw.r) {
-        const rc = String(r.reprt_code), add = rc === "11012" || rc === "11014", code = String(r.stock_code);
-        have.add(`${code}|${Number(r.bsns_year)}|${ordOf[rc] ?? 0}`);
-        push(code, { fs: String(r.fs_div), y: Number(r.bsns_year), ord: ordOf[rc] ?? 0, rcept: axIso(r.rcept_dt), ni: axNn(add ? r.ni_a : r.ni_c), niPrev: axNn(add ? r.ni_pa : r.ni_p), oi: axNn(add ? r.oi_a : r.oi_c), oiPrev: axNn(add ? r.oi_pa : r.oi_p), eq: axNn(r.eq_c) });
-      }
-      const arBy = new Map<string, Record<string, unknown>>();
-      for (const r of axFin4Raw.ar) arBy.set(String(r.rcept_no), r);
-      const nonDec = new Set<string>();
-      for (const r of axFin4Raw.pre) if (String(r.kind) === "annual" && Number(String(r.period_end).slice(5, 7)) !== 12) nonDec.add(String(r.stock_code));
-      for (const r of axFin4Raw.pre) {
-        const code = String(r.stock_code), m = Number(String(r.period_end).slice(5, 7)), ord = AX4_ORD_BY_MONTH[m];
-        if (!ord || nonDec.has(code) || have.has(`${code}|${Number(r.bsns_year)}|${ord}`)) continue;
-        const a = arBy.get(String(r.rcept_no)), okN = axNn(r.ni_months) !== null && Math.abs((axNn(r.ni_months) as number) - m) <= 1, okO = a !== undefined && axNn(a.oi_months) !== null && Math.abs((axNn(a.oi_months) as number) - m) <= 1;
-        push(code, { fs: String(r.eq_total_basis) === "sep" ? "OFS" : "CFS", y: Number(r.bsns_year), ord, rcept: axIso(r.rcept_dt), ni: okN ? axNn(r.ni_ytd) : null, niPrev: okN ? axNn(r.ni_prev_ytd) : null, oi: okO ? axNn(a?.oi_ytd) : null, oiPrev: okO ? axNn(a?.oi_prev_ytd) : null, eq: axNn(r.eq_total) });
-      }
+      const built = buildRp4(axFin4Raw.r, axFin4Raw.pre, axFin4Raw.ar);
+      axFin4 = built.byCode;
+      const nonDec = built.nonDec;
       console.log(`보강 재무 적재: R fin ${axFin4Raw.r.length}행 + 2011~2015 백필 ${axFin4Raw.pre.length}행(재무 보강 ${axFin4Raw.ar.length}행, 12월 결산이 아닌 ${nonDec.size}개사 제외, R과 겹치는 보고서 제외), 종목 ${axFin4.size}개`);
     }
   };

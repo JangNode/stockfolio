@@ -79,3 +79,31 @@ export const ocs1At = (list: readonly Rp4[], d: string, maxAge: number): number 
   const v = qSeries(same, l, "oi").filter((x): x is { v: number; eq: number | null } => x !== null);
   return v.length < AX4_Q_MIN ? null : v.filter((x) => x.v > 0).length / v.length;
 });
+
+const isoD = (d: unknown): string => { const x = String(d ?? ""); return /^\d{8}$/.test(x) ? `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6)}` : x.slice(0, 10); };
+const nn = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+/** R fin.parquet 행 + 2011~2015 백필(fin_pre2016) 행 + 재무 보강(fin_pre2016_ar2) 행 → 종목별 보고서 목록.
+ * 백필 행은 R에 같은 (종목, 사업연도, 보고서 순서)가 있으면 R을 우선하고, 12월 결산이 아닌 회사(사업보고서 기말이 12월이 아닌 행이 있는 종목)는 제외하며(분기 순서를 기말 월로 정하므로),
+ * 순이익·영업이익은 누적 개월 수가 기말 월 ±1일 때만 쓴다. 자본은 백필의 자본총계, fs는 백필 기준이 별도(sep)면 OFS 아니면 CFS. */
+export function buildRp4(r: readonly Record<string, unknown>[], pre: readonly Record<string, unknown>[], ar: readonly Record<string, unknown>[]): { byCode: Map<string, Rp4[]>; nonDec: Set<string> } {
+  const byCode = new Map<string, Rp4[]>(), ordOf: Record<string, number> = { "11013": 1, "11012": 2, "11014": 3, "11011": 4 }, have = new Set<string>();
+  const push = (code: string, x: Rp4): void => { const a = byCode.get(code); if (a) a.push(x); else byCode.set(code, [x]); };
+  for (const x of r) {
+    const rc = String(x.reprt_code), add = rc === "11012" || rc === "11014", code = String(x.stock_code);
+    have.add(`${code}|${Number(x.bsns_year)}|${ordOf[rc] ?? 0}`);
+    push(code, { fs: String(x.fs_div), y: Number(x.bsns_year), ord: ordOf[rc] ?? 0, rcept: isoD(x.rcept_dt), ni: nn(add ? x.ni_a : x.ni_c), niPrev: nn(add ? x.ni_pa : x.ni_p), oi: nn(add ? x.oi_a : x.oi_c), oiPrev: nn(add ? x.oi_pa : x.oi_p), eq: nn(x.eq_c) });
+  }
+  const arBy = new Map<string, Record<string, unknown>>();
+  for (const x of ar) arBy.set(String(x.rcept_no), x);
+  const nonDec = new Set<string>();
+  for (const x of pre) if (String(x.kind) === "annual" && Number(String(x.period_end).slice(5, 7)) !== 12) nonDec.add(String(x.stock_code));
+  const ordByMonth: Record<number, number> = { 3: 1, 6: 2, 9: 3, 12: 4 };
+  for (const x of pre) {
+    const code = String(x.stock_code), m = Number(String(x.period_end).slice(5, 7)), ord = ordByMonth[m];
+    if (!ord || nonDec.has(code) || have.has(`${code}|${Number(x.bsns_year)}|${ord}`)) continue;
+    const a = arBy.get(String(x.rcept_no)), nm = nn(x.ni_months), om = a ? nn(a.oi_months) : null;
+    const okN = nm !== null && Math.abs(nm - m) <= 1, okO = om !== null && Math.abs(om - m) <= 1;
+    push(code, { fs: String(x.eq_total_basis) === "sep" ? "OFS" : "CFS", y: Number(x.bsns_year), ord, rcept: isoD(x.rcept_dt), ni: okN ? nn(x.ni_ytd) : null, niPrev: okN ? nn(x.ni_prev_ytd) : null, oi: okO && a ? nn(a.oi_ytd) : null, oiPrev: okO && a ? nn(a.oi_prev_ytd) : null, eq: nn(x.eq_total) });
+  }
+  return { byCode, nonDec };
+}

@@ -3,7 +3,10 @@
  * need: 외부 요청 0. probe: KRX ≤ FR4_KRX_PROBE_CAP건 + KIS 표본(20종목 × 4개월 × 호출 1회). DB·Storage 쓰기 0. 가격 성과·게이트 계산 없음.
  */
 import { decodeTable, readTable, writeTable, storageUsage, MiB, kstTime, type ColDef, type Row } from "@/lib/nBookStore";
-import { N_KIS_RETRY_WAITS_SEC, N_KIS_BLOCK_UTC_FROM_MIN, N_KIS_BLOCK_UTC_TO_MIN } from "@/lib/kodexSectorSatConfig";
+import { N_KIS_RETRY_WAITS_SEC, N_KIS_BLOCK_UTC_FROM_MIN, N_KIS_BLOCK_UTC_TO_MIN, R_STORE_PREFIX } from "@/lib/kodexSectorSatConfig";
+import { VEQ_DATA_FILE, VEQ_AR_DATA_FILE } from "@/lib/valueEquityConfig";
+import { buildRp4, iq1At, deq1At, rsb1At, ocs1At, type Rp4 } from "@/lib/autoRound4Fin";
+import { AX4_FIN_MAX_AGE } from "@/lib/autoRound4Config";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { kisGetForResearch, getKisCallStats } from "@/lib/kis";
 import { INVESTOR_FLOW_STOCK_STORE_BUCKET, INVESTOR_FLOW_STOCK_CLEAN_PREFIX } from "@/lib/investorFlowConfig";
@@ -218,6 +221,77 @@ async function main(): Promise<void> {
       const mine = sum / 100;
       console.log(`| ${i + 1} | ${q.code} | ${q.from}~${q.to} | ${["외국인", "기관", "개인"][q.who]} | ${f2(mine)} | ${q.won100m} | ${f2(mine - q.won100m)} | ${f2((mine / q.won100m) * 100)}% | ${n} | ${q.src} |`);
     });
+    console.log(`\n${storageLine()} | 외부 요청 0 | 쓰기 0`);
+    return;
+  }
+
+  if (MODE === "fin") {
+    const rowsOf = async (path: string): Promise<Record<string, unknown>[]> => (await dl(path)) as unknown as Record<string, unknown>[];
+    const R = await rowsOf(`${R_STORE_PREFIX}/fin.parquet`), PRE = await rowsOf(VEQ_DATA_FILE), AR = await rowsOf(VEQ_AR_DATA_FILE);
+    console.log(`재무 적재: R fin ${R.length}행, 백필 ${PRE.length}행, 재무 보강 ${AR.length}행`);
+    const nn = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    // (1) 재무 보강 행 확보율(보고서 종류별·연도별)
+    const pct = (a: number, b: number): string => f2((a / Math.max(b, 1)) * 100);
+    console.log(`\n=== [F1] 재무 보강(fin_pre2016_ar2) 확보율 (보고서 기준 행 단위; 분모 = 처리된 행) ===\n| 종류 | 행 | 총자산 | 매출(당기) | 매출(전기) | 영업이익(당기) | 영업이익(전기) | 세 항목 모두 없음 |\n|---|---|---|---|---|---|---|---|`);
+    for (const k of ["annual", "half", "quarter"]) {
+      const x = AR.filter((r) => r.kind === k), c = (f: (r: Record<string, unknown>) => boolean): number => x.filter(f).length;
+      console.log(`| ${k} | ${x.length} | ${pct(c((r) => r.assets_total !== null), x.length)} | ${pct(c((r) => r.rev_ytd !== null), x.length)} | ${pct(c((r) => r.rev_prev_ytd !== null), x.length)} | ${pct(c((r) => r.oi_ytd !== null), x.length)} | ${pct(c((r) => r.oi_prev_ytd !== null), x.length)} | ${pct(c((r) => r.ar_status === "none"), x.length)} |`);
+    }
+    // (2) K200P(PIT) 월말 계산 가능 비율
+    const { byCode, nonDec } = buildRp4(R, PRE, AR);
+    console.log(`\n보고서 목록: 종목 ${byCode.size}개(12월 결산이 아닌 백필 제외 종목 ${nonDec.size}개)`);
+    const metrics: [string, (l: Rp4[], d: string) => number | null][] = [["IQ1", (l, d) => iq1At(l, d, AX4_FIN_MAX_AGE)], ["RSB1", (l, d) => rsb1At(l, d, AX4_FIN_MAX_AGE)], ["OCS1", (l, d) => ocs1At(l, d, AX4_FIN_MAX_AGE)], ["DEQ1", (l, d) => deq1At(l, d, AX4_FIN_MAX_AGE)]];
+    const months: { d: string; n: number; ok: number[] }[] = [];
+    for (const d of h.monthEnds) {
+      if (d < C.FR4_NEED_FROM) continue;
+      const c = calIdx.get(d); if (c === undefined) continue;
+      const mem = kAt(d), ok = metrics.map(() => 0);
+      for (const st of mem) { const l = byCode.get(st.code) ?? []; metrics.forEach(([, f], k) => { if (f(l, d) !== null) ok[k]++; }); }
+      months.push({ d, n: mem.length, ok });
+    }
+    console.log(`\n=== [F2] K200P(PIT) 월말 계산 가능 비율(연도별 월말 평균 %, 접수일 < 신호일·${AX4_FIN_MAX_AGE}일 이내 보고서만, R + 2011~2015 보강 재무) ===\n| 연도 | 월수 | ${metrics.map(([n]) => n).join(" | ")} |\n|---|---|${metrics.map(() => "---").join("|")}|`);
+    for (const y of [...new Set(months.map((m) => m.d.slice(0, 4)))].sort()) { const ms = months.filter((m) => m.d.startsWith(y)); console.log(`| ${y} | ${ms.length} | ${metrics.map((_, k) => pct(ms.reduce((a, m) => a + m.ok[k], 0), ms.reduce((a, m) => a + m.n, 0))).join(" | ")} |`); }
+    const m1115 = months.filter((m) => m.d >= "2011-01-01" && m.d <= "2015-12-31");
+    console.log(`\n2011~2015 월말 전체 평균: ${metrics.map(([n], k) => `${n} ${pct(m1115.reduce((a, m) => a + m.ok[k], 0), m1115.reduce((a, m) => a + m.n, 0))}%`).join(" · ")}`);
+    console.log(`\n=== [F3] 시작 가능 월말(계산 가능 비율 60% 이상이 처음 되고 이후 계속 유지되는 첫 월말) · 그 뒤 월별 최소 계산 가능 종목 수 ===`);
+    metrics.forEach(([nm], k) => {
+      let first = "없음", mn = 0;
+      for (let i = 0; i < months.length; i++) if (months.slice(i).every((m) => m.ok[k] / m.n >= 0.6)) { first = months[i].d; mn = Math.min(...months.slice(i).map((m) => m.ok[k])); break; }
+      console.log(`${nm} ${first}(최소 ${mn}종목)`);
+    });
+    // (3) 연결 점검: 같은 회사 2015 사업보고서(R fin vs 백필·보강) 100건
+    const arBy = new Map<string, Record<string, unknown>>();
+    for (const r of AR) arBy.set(String(r.rcept_no), r);
+    const rBy = new Map<string, Record<string, unknown>>();
+    for (const r of R) if (String(r.reprt_code) === "11011" && Number(r.bsns_year) === 2015) { const k = String(r.stock_code); const o = rBy.get(k); if (!o || (String(r.fs_div) === "CFS" && String(o.fs_div) !== "CFS")) rBy.set(k, r); }
+    const pairs: { code: string; r: Record<string, unknown>; pre: Record<string, unknown>; a: Record<string, unknown> }[] = [];
+    for (const p of PRE) {
+      if (String(p.kind) !== "annual" || Number(p.bsns_year) !== 2015 || !String(p.period_end).startsWith("2015-12")) continue;
+      const a = arBy.get(String(p.rcept_no)), r = rBy.get(String(p.stock_code));
+      if (a && r) pairs.push({ code: String(p.stock_code), r, pre: p, a });
+    }
+    const rng = mulberry32(C.FR4_SAMPLE_SEED);
+    for (let i = pairs.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pairs[i], pairs[j]] = [pairs[j], pairs[i]]; }
+    const pick = pairs.slice(0, 100);
+    console.log(`\n=== [F4] 연결 점검: 같은 회사 2015 사업보고서 값 대조(R fin.parquet 대 백필·보강; 두 자료에 모두 있는 ${pairs.length}개사 중 무작위 ${pick.length}건, 시드 ${C.FR4_SAMPLE_SEED}) ===`);
+    const cmp = (label: string, f: (x: typeof pick[number]) => [number | null, number | null]): void => {
+      let both = 0, exact = 0, near = 0, bad = 0;
+      const ex: string[] = [];
+      for (const x of pick) {
+        const [a, b] = f(x);
+        if (a === null || b === null) continue;
+        both++;
+        const rel = Math.abs(a - b) / Math.max(1, Math.abs(a));
+        if (rel === 0) exact++; else if (rel <= 0.005) near++; else { bad++; if (ex.length < 3) ex.push(`${x.code} R ${a} / 백필 ${b}`); }
+      }
+      console.log(`| ${label} | ${both} | ${exact} | ${near} | ${bad} | ${ex.join("; ") || "-"} |`);
+    };
+    console.log(`| 항목 | 둘 다 값 있음 | 완전 일치 | 0.5% 이내 | 어긋남 | 어긋남 예 |\n|---|---|---|---|---|---|`);
+    cmp("총자산", (x) => [nn(x.r.assets_c), nn(x.a.assets_total)]);
+    cmp("매출(당기)", (x) => [nn(x.r.rev_c), nn(x.a.rev_ytd)]);
+    cmp("영업이익(당기)", (x) => [nn(x.r.oi_c), nn(x.a.oi_ytd)]);
+    cmp("당기순이익(당기)", (x) => [nn(x.r.ni_c), nn(x.pre.ni_ytd)]);
+    cmp("자본총계", (x) => [nn(x.r.eq_c), nn(x.pre.eq_total)]);
     console.log(`\n${storageLine()} | 외부 요청 0 | 쓰기 0`);
     return;
   }

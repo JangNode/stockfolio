@@ -10,6 +10,8 @@ export interface Rp4 {
   rcept: string;
   /** 당기 순이익·영업이익의 당기 누적(1분기·사업은 당기 값)과 전년 같은 기간 누적. 자본총계는 그 보고서 기말. */
   ni: number | null; niPrev: number | null; oi: number | null; oiPrev: number | null; eq: number | null;
+  /** 회차 5 추가: 매출 당기 누적·전년 같은 기간 누적, 총자산(기말). */
+  rev: number | null; revPrev: number | null; assets: number | null;
 }
 const MS_DAY = 86_400_000;
 const FS_ORDER = ["CFS", "OFS"] as const;
@@ -37,12 +39,15 @@ function overFs(list: readonly Rp4[], d: string, maxAge: number, f: (latest: Rp4
   return null;
 }
 const priorAnnual = (same: readonly Rp4[], l: Rp4): Rp4 | undefined => same.filter((x) => x.ord === 4 && x.y === l.y - 1 && x.rcept < l.rcept).sort((a, b) => (a.rcept < b.rcept ? 1 : -1))[0];
-function ttm(same: readonly Rp4[], l: Rp4, item: "ni" | "oi"): number | null {
-  const cur = item === "ni" ? l.ni : l.oi, prev = item === "ni" ? l.niPrev : l.oiPrev;
+type Item = "ni" | "oi" | "rev";
+const cumOf = (r: Rp4, it: Item): number | null => (it === "ni" ? r.ni : it === "oi" ? r.oi : r.rev);
+const prevOf = (r: Rp4, it: Item): number | null => (it === "ni" ? r.niPrev : it === "oi" ? r.oiPrev : r.revPrev);
+function ttm(same: readonly Rp4[], l: Rp4, item: Item): number | null {
+  const cur = cumOf(l, item), prev = prevOf(l, item);
   if (cur === null) return null;
   if (l.ord === 4) return cur;
   if (prev === null) return null;
-  const fy = priorAnnual(same, l), fv = fy ? (item === "ni" ? fy.ni : fy.oi) : null;
+  const fy = priorAnnual(same, l), fv = fy ? cumOf(fy, item) : null;
   return fv === null ? null : fv + cur - prev;
 }
 /** IQ1: TTM 당기순이익 ÷ TTM 영업이익(TTM 영업이익 > 0). */
@@ -50,17 +55,17 @@ export const iq1At = (list: readonly Rp4[], d: string, maxAge: number): number |
 /** DEQ1: 최신 사업보고서 자본총계 ÷ 전년 사업보고서 자본총계 − 1(전년 > 0). */
 export const deq1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => { const p = priorAnnual(same, l); return l.eq !== null && p && p.eq !== null && p.eq > 0 ? l.eq / p.eq - 1 : null; }, true);
 /** 분기 값 = 그 분기 누적 − 같은 사업연도 직전 분기 누적(1분기는 누적 그대로). 두 보고서가 모두 알려져 있고 값이 있어야 한다. */
-function quarterly(same: readonly Rp4[], y: number, q: number, item: "ni" | "oi"): { v: number; eq: number | null } | null {
+function quarterly(same: readonly Rp4[], y: number, q: number, item: Item): { v: number; eq: number | null } | null {
   const r = same.find((x) => x.y === y && x.ord === q);
   if (!r) return null;
-  const cur = item === "ni" ? r.ni : r.oi;
+  const cur = cumOf(r, item);
   if (cur === null) return null;
   if (q === 1) return { v: cur, eq: r.eq };
-  const p = same.find((x) => x.y === y && x.ord === q - 1), pv = p ? (item === "ni" ? p.ni : p.oi) : null;
+  const p = same.find((x) => x.y === y && x.ord === q - 1), pv = p ? cumOf(p, item) : null;
   return pv === null ? null : { v: cur - pv, eq: r.eq };
 }
 /** 최신 보고서 분기부터 거슬러 올라가는 AX4_Q_COUNT개 분기의 (분기 값, 기말 자본) 목록(계산 불가 분기는 null). */
-function qSeries(same: readonly Rp4[], l: Rp4, item: "ni" | "oi"): ({ v: number; eq: number | null } | null)[] {
+function qSeries(same: readonly Rp4[], l: Rp4, item: Item): ({ v: number; eq: number | null } | null)[] {
   const out: ({ v: number; eq: number | null } | null)[] = [];
   let y = l.y, q = l.ord;
   for (let j = 0; j < AX4_Q_COUNT; j++) { out.push(quarterly(same, y, q, item)); q--; if (q === 0) { q = 4; y--; } }
@@ -91,7 +96,7 @@ export function buildRp4(r: readonly Record<string, unknown>[], pre: readonly Re
   for (const x of r) {
     const rc = String(x.reprt_code), add = rc === "11012" || rc === "11014", code = String(x.stock_code);
     have.add(`${code}|${Number(x.bsns_year)}|${ordOf[rc] ?? 0}`);
-    push(code, { fs: String(x.fs_div), y: Number(x.bsns_year), ord: ordOf[rc] ?? 0, rcept: isoD(x.rcept_dt), ni: nn(add ? x.ni_a : x.ni_c), niPrev: nn(add ? x.ni_pa : x.ni_p), oi: nn(add ? x.oi_a : x.oi_c), oiPrev: nn(add ? x.oi_pa : x.oi_p), eq: nn(x.eq_c) });
+    push(code, { fs: String(x.fs_div), y: Number(x.bsns_year), ord: ordOf[rc] ?? 0, rcept: isoD(x.rcept_dt), ni: nn(add ? x.ni_a : x.ni_c), niPrev: nn(add ? x.ni_pa : x.ni_p), oi: nn(add ? x.oi_a : x.oi_c), oiPrev: nn(add ? x.oi_pa : x.oi_p), eq: nn(x.eq_c), rev: nn(add ? x.rev_a : x.rev_c), revPrev: nn(add ? x.rev_pa : x.rev_p), assets: nn(x.assets_c) });
   }
   const arBy = new Map<string, Record<string, unknown>>();
   for (const x of ar) arBy.set(String(x.rcept_no), x);
@@ -102,8 +107,25 @@ export function buildRp4(r: readonly Record<string, unknown>[], pre: readonly Re
     const code = String(x.stock_code), m = Number(String(x.period_end).slice(5, 7)), ord = ordByMonth[m];
     if (!ord || nonDec.has(code) || have.has(`${code}|${Number(x.bsns_year)}|${ord}`)) continue;
     const a = arBy.get(String(x.rcept_no)), nm = nn(x.ni_months), om = a ? nn(a.oi_months) : null;
-    const okN = nm !== null && Math.abs(nm - m) <= 1, okO = om !== null && Math.abs(om - m) <= 1;
-    push(code, { fs: String(x.eq_total_basis) === "sep" ? "OFS" : "CFS", y: Number(x.bsns_year), ord, rcept: isoD(x.rcept_dt), ni: okN ? nn(x.ni_ytd) : null, niPrev: okN ? nn(x.ni_prev_ytd) : null, oi: okO && a ? nn(a.oi_ytd) : null, oiPrev: okO && a ? nn(a.oi_prev_ytd) : null, eq: nn(x.eq_total) });
+    const okN = nm !== null && Math.abs(nm - m) <= 1, okO = om !== null && Math.abs(om - m) <= 1, rm = a ? nn(a.rev_months) : null, okR = rm !== null && Math.abs(rm - m) <= 1;
+    push(code, { fs: String(x.eq_total_basis) === "sep" ? "OFS" : "CFS", y: Number(x.bsns_year), ord, rcept: isoD(x.rcept_dt), ni: okN ? nn(x.ni_ytd) : null, niPrev: okN ? nn(x.ni_prev_ytd) : null, oi: okO && a ? nn(a.oi_ytd) : null, oiPrev: okO && a ? nn(a.oi_prev_ytd) : null, eq: nn(x.eq_total), rev: okR && a ? nn(a.rev_ytd) : null, revPrev: okR && a ? nn(a.rev_prev_ytd) : null, assets: a ? nn(a.assets_total) : null });
   }
   return { byCode, nonDec };
 }
+
+/** OPS1: 최근 8개 분기 분기 영업이익률(분기 영업이익 ÷ 분기 매출, 분기 매출 > 0)이 계산되는 분기가 AX4_Q_MIN개 이상일 때 그 모표준편차(낮을수록 안정). */
+export const ops1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => {
+  const o = qSeries(same, l, "oi"), r = qSeries(same, l, "rev"), v: number[] = [];
+  for (let j = 0; j < AX4_Q_COUNT; j++) { const a = o[j], b = r[j]; if (a && b && b.v > 0) v.push(a.v / b.v); }
+  if (v.length < AX4_Q_MIN) return null;
+  const m = v.reduce((x, y) => x + y, 0) / v.length;
+  return Math.sqrt(v.reduce((x, y) => x + (y - m) ** 2, 0) / v.length);
+});
+/** DOI1: 최신 보고서 누적 영업이익 ÷ 전년 같은 기간 누적 영업이익 − 1(전년 > 0). */
+export const doi1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l) => (l.oi !== null && l.oiPrev !== null && l.oiPrev > 0 ? l.oi / l.oiPrev - 1 : null));
+/** NIG1: 최신 보고서 누적 당기순이익 ÷ 전년 같은 기간 누적 당기순이익 − 1(전년 > 0). */
+export const nig1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l) => (l.ni !== null && l.niPrev !== null && l.niPrev > 0 ? l.ni / l.niPrev - 1 : null));
+/** OAR1: TTM 영업이익 ÷ 최신 보고서 총자산(총자산 > 0). */
+export const oar1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => { const o = ttm(same, l, "oi"); return o !== null && l.assets !== null && l.assets > 0 ? o / l.assets : null; });
+/** OQM1: (최신 분기 영업이익 − 직전 분기 영업이익) ÷ 최신 보고서 총자산(총자산 > 0). 분기 값은 누적 차분. */
+export const oqm1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => { const o = qSeries(same, l, "oi"); return o[0] && o[1] && l.assets !== null && l.assets > 0 ? (o[0].v - o[1].v) / l.assets : null; });

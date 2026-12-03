@@ -38,3 +38,12 @@ export const FR4_SPOT_PUBLIC: readonly { code: string; from: string; to: string;
   { code: "005380", from: "2020-01-02", to: "2020-12-30", who: 0, won100m: -22857, src: "뉴데일리 2024-03-26(외국인 현대차 2020년 순매도 2조2857억)" },
   { code: "005930", from: "2021-01-04", to: "2021-01-29", who: 2, won100m: 97167, src: "브런치 블로그(개인 1월 삼성전자 보통주 순매수 9조7167억, 2차 출처라 약한 대조)" },
 ];
+
+// ---- 회차 5 공매도 수집 가능성 점검(MODE=sprobe) ----
+/** 표본: 2020-04는 전 종목 공매도 금지 기간(2020-03-16~2021-05-02) 안, 2023-06은 2023-11 금지 직전, 2026-06은 현재. */
+export const FR5_SAMPLE_MONTHS = ["2016-06", "2020-04", "2023-06", "2026-06"] as const;
+export const FR5_SAMPLE_SEED = 20261204;
+/** KRX Open API 후보 경로(추측; 404 = 경로 없음). */
+export const FR5_KRX_PATHS = ["sto/stk_bydd_trd", "sto/short_bydd_trd", "sto/shrt_bydd_trd", "sto/stk_short_bydd_trd", "sto/srt_bydd_trd", "sto/short_balance_bydd", "sto/stk_shrt_bal_bydd"] as const;
+/** KRX 데이터 포털 JSON 후보: 개별종목 공매도 순보유잔고(30502)·거래(30102)·종합(30101). */
+export const FR5_KRX_PORTAL_BLDS = ["dbms/MDC/STAT/srt/MDCSTAT30502", "dbms/MDC/STAT/srt/MDCSTAT30102", "dbms/MDC/STAT/srt/MDCSTAT30001"] as const;

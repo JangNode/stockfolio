@@ -298,6 +298,65 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (MODE === "sprobe") {
+    // 공매도 잔고·거래 수집 가능성 점검(회차 5): KRX Open API 후보 → KRX 데이터 포털(JSON) → KIS 순서. 표본 20종목(소멸 포함) × 월 4개.
+    const key = process.env.KRX_API_KEY ?? "";
+    let krx = 0;
+    const isin = (code: string): string => { const body = `KR7${code}00`; const digits = body.split("").map((c) => (/[A-Z]/.test(c) ? String(c.charCodeAt(0) - 55) : c)).join(""); let sum = 0, dbl = true; for (let i = digits.length - 1; i >= 0; i--) { let d = Number(digits[i]); if (dbl) { d *= 2; if (d > 9) d -= 9; } sum += d; dbl = !dbl; } return `${body}${(10 - (sum % 10)) % 10}`; };
+    console.log(`=== S1. KRX Open API 후보 경로(기준일 20260930) ===\n| 경로 | HTTP | respCode | 행 수 | 첫 행 필드 |\n|---|---|---|---|---|`);
+    for (const p of C.FR5_KRX_PATHS) {
+      krx++; await sleep(C.FR4_KRX_GAP_MS);
+      try {
+        const r = await fetch(`${C.FR4_KRX_BASE}/${p}?basDd=20260930`, { headers: { AUTH_KEY: key } });
+        const t = await r.text(); let j: Record<string, unknown> | null = null; try { j = JSON.parse(t); } catch { j = null; }
+        const ob = (j?.OutBlock_1 as Record<string, unknown>[] | undefined) ?? [];
+        console.log(`| ${p} | ${r.status} | ${String(j?.respCode ?? "-")} | ${ob.length} | ${ob[0] ? Object.keys(ob[0]).join(",").slice(0, 100) : t.slice(0, 60).replace(/\n/g, " ")} |`);
+      } catch (e) { console.log(`| ${p} | fetch 실패 | - | 0 | ${e instanceof Error ? e.message.slice(0, 60) : "-"} |`); }
+    }
+    console.log(`\n=== S2. KRX 데이터 포털(data.krx.co.kr, 로그인 없는 JSON) ===\n| bld | HTTP | 응답 앞부분 |\n|---|---|---|`);
+    for (const bld of C.FR5_KRX_PORTAL_BLDS) {
+      krx++; await sleep(C.FR4_KRX_GAP_MS);
+      try {
+        const body = new URLSearchParams({ bld, locale: "ko_KR", isuCd: isin("005930"), strtDd: "20260901", endDd: "20260930", trdDd: "20260930", mktTpCd: "STK", share: "1", money: "1", csvxls_isNo: "false" });
+        const r = await fetch("https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: "https://data.krx.co.kr/contents/MDC/MDI/mdiLoader/index.cmd", "User-Agent": "Mozilla/5.0" }, body });
+        const t = await r.text();
+        console.log(`| ${bld} | ${r.status} | ${t.slice(0, 160).replace(/\n/g, " ")} |`);
+      } catch (e) { console.log(`| ${bld} | fetch 실패 | ${e instanceof Error ? e.message.slice(0, 80) : "-"} |`); }
+    }
+    console.log(`\n=== S3. KIS 후보 TR 단건 점검(삼성전자 005930, 2026-09) ===`);
+    const k1 = async (label: string, path: string, tr: string, params: Record<string, string>): Promise<void> => {
+      try { const b = await kisGetForResearch(path, tr, params); const arr = Object.entries(b).filter(([, v]) => Array.isArray(v)) as [string, Record<string, unknown>[]][]; console.log(`[KIS ${label}] rt_cd=${String(b.rt_cd)} msg=${String(b.msg1).slice(0, 60)} | ${arr.map(([k, v]) => `${k} ${v.length}행 필드 ${v[0] ? Object.keys(v[0]).join(",").slice(0, 300) : "-"} 첫행 ${v[0] ? JSON.stringify(v[0]).slice(0, 300) : "-"}`).join(" | ")}`); }
+      catch (e) { console.log(`[KIS ${label}] 오류: ${e instanceof Error ? e.message.slice(0, 160) : String(e)}`); }
+    };
+    await k1("공매도 일별추이", "/uapi/domestic-stock/v1/quotations/daily-short-sale", "FHPST04830000", { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: "005930", FID_INPUT_DATE_1: "20260901", FID_INPUT_DATE_2: "20260930" });
+    await k1("대차거래 일별추이", "/uapi/domestic-stock/v1/quotations/daily-loan-trans", "HHPST074500C0", { MKSC_SHRN_ISCD: "005930", START_DATE: "20260901", END_DATE: "20260930", MARY_DIV_CLS_CODE: "1", CTS: "" });
+    console.log(`\n=== S4. KIS 공매도 일별추이 표본: 20종목 × ${C.FR5_SAMPLE_MONTHS.join("·")} 각 1개월(월 전체 범위 1건씩) ===`);
+    const rnd5 = mulberry32(C.FR5_SAMPLE_SEED);
+    const SH = "/uapi/domestic-stock/v1/quotations/daily-short-sale";
+    console.log(`| 월 | 종목 | 소멸 | 오류 | 응답 0행 | 가격 거래일 | 응답일 | 가격일인데 없음 | 가격 없는 날 응답 | 공매도 수량 0인 응답일 | 첫 행 |\n|---|---|---|---|---|---|---|---|---|---|---|`);
+    for (const ym of C.FR5_SAMPLE_MONTHS) {
+      const sig = [...h.monthEnds].filter((d) => d.slice(0, 7) === ym).pop(); if (!sig) { console.log(`${ym}: 월말 없음`); continue; }
+      const mem = kAt(sig).map((s) => s.code), endedC = mem.filter((c) => (h.byCode.get(c)?.last ?? "9999") < endedLimit).sort(() => rnd5() - 0.5), aliveC = mem.filter((c) => !endedC.includes(c)).sort(() => rnd5() - 0.5);
+      const e = endedC.slice(0, C.FR4_SAMPLE_ENDED_MIN), codes = [...e, ...aliveC.slice(0, C.FR4_SAMPLE_STOCKS - e.length)];
+      let err = 0, empty = 0, exp = 0, got = 0, miss = 0, extra = 0, zero = 0, first = "";
+      for (const code of codes) {
+        const s = h.byCode.get(code)!, first1 = `${ym}-01`, expDays = s.dates.filter((d) => d >= first1 && d <= sig);
+        let out: Record<string, unknown>[] = [];
+        try { const b = await kisGetForResearch(SH, "FHPST04830000", { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_DATE_1: first1.replace(/-/g, ""), FID_INPUT_DATE_2: sig.replace(/-/g, "") }); out = (b.output2 as Record<string, unknown>[] | undefined) ?? []; } catch { err++; await sleep(2000); continue; }
+        const rows = out.filter((x) => x.stck_bsop_date).map((x) => ({ d: isoK(String(x.stck_bsop_date)), x }));
+        if (!rows.length) empty++;
+        if (!first && rows.length) first = JSON.stringify(rows[0].x).slice(0, 200);
+        const gd = new Set(rows.map((r) => r.d)), es = new Set(expDays);
+        exp += expDays.length; got += rows.length; miss += expDays.filter((d) => !gd.has(d)).length; extra += rows.filter((r) => !es.has(r.d)).length;
+        zero += rows.filter((r) => numK(r.x.ssts_cntg_qty) === 0 || numK(r.x.acml_ssts_cntg_qty) === 0).length;
+        await sleep(250);
+      }
+      console.log(`| ${ym} | ${codes.length} | ${e.length} | ${err} | ${empty} | ${exp} | ${got} | ${miss} | ${extra} | ${zero} | ${first} |`);
+    }
+    console.log(`\n외부 요청: KRX ${krx} + KIS 시도 ${getKisCallStats().total} | ${storageLine()} | 쓰기 0`);
+    return;
+  }
+
   // ---- probe ----
   const key = process.env.KRX_API_KEY;
   if (!key) throw new Error("KRX_API_KEY 필요");

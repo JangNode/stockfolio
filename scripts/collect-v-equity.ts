@@ -12,6 +12,7 @@ import {
   VEQ_ANNUAL_DUE_MMDD, VEQ_QUARTER_DUE_DAYS, VEQ_KEY_ENVS, VEQ_KEY_DAILY_CAP, VEQ_TOTAL_CALL_CAP, VEQ_GAP_MS, VEQ_CONCURRENCY, VEQ_MAX_RETRIES,
   VEQ_RETRY_BASE_MS, VEQ_FETCH_TIMEOUT_MS, VEQ_SOFT_DEADLINE_MINUTES, VEQ_FLUSH_EVERY_CORPS, VEQ_USER_EQUITY_LOCAL, VEQ_PARENT_EQUITY_LOCAL,
   VEQ_NI_PROGRESS_FILE, VEQ_NI_LOCAL, VEQ_NI_MIN_DAYS, VEQ_NI_MAX_DAYS, VEQ_NI_PREV_DAY_TOL, VEQ_NI_FLUSH_EVERY_REPORTS,
+  VEQ_AR_DATA_FILE, VEQ_AR_PROGRESS_FILE, VEQ_AR_KEY_DAILY_CAP, VEQ_AR_STOP_ESTIMATE, VEQ_AR_PILOT_PER_KIND, VEQ_AR_PILOT_SEED, VEQ_AR_BROAD, VEQ_AR_ASSETS_LOCALS, VEQ_AR_REV_LOCALS, VEQ_AR_OI_LOCALS,
 } from "@/lib/valueEquityConfig";
 import { DartKeyPool, type PoolKey } from "./dartKeyPool";
 import { loadHarness, loadK200P, verifySnapshotManifest, selectAll, mulberry32, SNAP_END, storageLine } from "./researchHarness";
@@ -128,14 +129,15 @@ type St = Harn["stocks"][number];
 interface Cand { code: string; corp: string; mcap: number; last: string; first: string }
 async function main(): Promise<void> {
   const MODE = (process.env.V_MODE ?? "").trim();
-  if (MODE !== "pilot" && MODE !== "collect" && MODE !== "ni") throw new Error("V_MODE=pilot|collect|ni 필요");
+  if (!["pilot", "collect", "ni", "arest", "arpilot", "ar"].includes(MODE)) throw new Error("V_MODE=pilot|collect|ni|arest|arpilot|ar 필요");
   if (!SNAP_END || process.env.PARQUET_CACHE_FROZEN !== "1") throw new Error("고정 스냅샷 모드(RESEARCH_DATA_END, PARQUET_CACHE_FROZEN=1)가 아니면 실행하지 않는다");
   console.log(`저평가(PBR) 자본 수집(${MODE}) 시작: ${new Date().toISOString()} | DART는 정기 재무→PBR 용도(list.json·fnlttXbrl.xml만), 키 비출력, DB 쓰기 0`);
   console.log(await verifySnapshotManifest());
   const keys: PoolKey[] = [];
   for (const e of VEQ_KEY_ENVS) { const v = process.env[e]; if (v) keys.push({ name: e, value: v }); }
-  if (!keys.length) throw new Error("연구용 DART 키(DART_API_KEY_3 또는 _2)가 없다");
+  if (!keys.length && MODE !== "arest") throw new Error("연구용 DART 키(DART_API_KEY_3 또는 _2)가 없다");
   if (MODE === "ni") { await collectNi(keys); return; }
+  if (MODE === "arest" || MODE === "arpilot" || MODE === "ar") { await collectAr(keys, MODE); return; }
   const h = await loadHarness();
   const { CAL, nCal } = h;
   const { excluded, membAt } = await loadK200P(h);
@@ -388,6 +390,133 @@ async function collectNi(keys: PoolKey[]): Promise<void> {
   console.log(`이번 실행 결과: 당기·전기 누적 순이익 모두 ${st.ok} · 당기만(전기 누적 없음) ${st.no_prev} · 순이익 없음 ${st.no_ni} · XBRL 없음 ${st.xbrl_014} | 누적: 당기 순이익 있음 ${nOk}건, 당기·전기 모두 있음 ${nBoth}건 / 전체 ${rows.length}건`);
   console.log(`종류별(이번 실행, 당기·전기 모두 있음/처리): ${[...byKind].map(([k, x]) => `${k} ${x.ok}/${x.n}`).join(" | ")}`);
   console.log(`Storage 총량 ${(usage.total / MiB).toFixed(2)} MiB(가드 800 MiB) | 데이터 파일 한 사본 ${VEQ_DATA_FILE} | 연구 DB 쓰기 0 | ${storageLine()}`);
+}
+
+// ---- 회차 4 재무 보강: 같은 보고서(XBRL)에서 총자산(기말)·매출액·영업이익(당기 누적·전년 같은 기간 누적)을 파싱해 새 파일에 쓴다 ----
+const AR_COLS: ColDef[] = [["rcept_no", "STRING"], ["corp_code", "STRING"], ["stock_code", "STRING"], ["kind", "STRING"], ["bsns_year", "STRING"], ["period_end", "STRING"], ["rcept_dt", "STRING"], ["basis", "STRING"], ["assets_total", "DOUBLE"], ["rev_ytd", "DOUBLE"], ["rev_prev_ytd", "DOUBLE"], ["oi_ytd", "DOUBLE"], ["oi_prev_ytd", "DOUBLE"], ["rev_tag", "STRING"], ["oi_tag", "STRING"], ["ar_status", "STRING"]].map(([name, type]) => ({ name, type: type as "STRING" | "DOUBLE" }));
+const numOf = (v: string): number => Number(v.replace(/,/g, ""));
+/** 기말 시점 값(총자산): 지정한 기준(연결·차원 없음·별도)에서 태그 우선순위대로. */
+function pickInstant(facts: RFact[], periodEnd: string, kinds: readonly (typeof KIND_ORDER)[number][], locals: readonly string[]): number | null {
+  for (const kind of kinds) for (const loc of locals) {
+    const f = facts.find((x) => x.local === loc && x.start === undefined && x.end === periodEnd && ctxKind(x.dims) === kind);
+    if (f) { const v = numOf(f.value); if (Number.isFinite(v)) return v; }
+  }
+  return null;
+}
+/** 기간 값(매출·영업이익): pickNi와 같은 규칙(당기 누적 = 기말이 보고서 기말, 길이 VEQ_NI_MIN_DAYS~MAX_DAYS 중 가장 긴 것; 전년 = 전년 같은 월말 기말이고 길이 차 ≤ VEQ_NI_PREV_DAY_TOL). 태그는 우선순위대로. */
+function pickDuration(facts: RFact[], periodEnd: string, kinds: readonly (typeof KIND_ORDER)[number][], locals: readonly string[]): { ytd: number | null; prev: number | null; tag: string | null } {
+  const prevEnd = lastDayOfMonth(Number(periodEnd.slice(0, 4)) - 1, Number(periodEnd.slice(5, 7)));
+  for (const kind of kinds) for (const loc of locals) {
+    const dur = facts.filter((f) => f.local === loc && f.start !== undefined && ctxKind(f.dims) === kind);
+    const cur = dur.filter((f) => f.end === periodEnd && daysBetween(f.start as string, f.end) >= VEQ_NI_MIN_DAYS && daysBetween(f.start as string, f.end) <= VEQ_NI_MAX_DAYS).sort((a, b) => daysBetween(b.start as string, b.end) - daysBetween(a.start as string, a.end));
+    if (!cur.length) continue;
+    const c = cur[0], len = daysBetween(c.start as string, c.end), v = numOf(c.value);
+    if (!Number.isFinite(v)) continue;
+    const pv = dur.filter((f) => f.end === prevEnd && Math.abs(daysBetween(f.start as string, f.end) - len) <= VEQ_NI_PREV_DAY_TOL)[0];
+    const pvv = pv ? numOf(pv.value) : Number.NaN;
+    return { ytd: v, prev: Number.isFinite(pvv) ? pvv : null, tag: loc };
+  }
+  return { ytd: null, prev: null, tag: null };
+}
+async function collectAr(keys: PoolKey[], MODE: string): Promise<void> {
+  const today = kstDate();
+  const dataBuf = await downloadBuf(VEQ_DATA_FILE);
+  if (!dataBuf) throw new Error("fin_pre2016.parquet이 없다 — 중단");
+  const base = await decodeTable(dataBuf);
+  const arBuf = await downloadBuf(VEQ_AR_DATA_FILE);
+  const out: Row[] = arBuf ? await decodeTable(arBuf) : [];
+  const have = new Set(out.map((r) => String(r.rcept_no)));
+  const eligible = base.filter((r) => r.status !== "xbrl_014" && (r.status === "ok" || r.status === "no_equity"));
+  const todo = eligible.filter((r) => !have.has(String(r.rcept_no)));
+  const kindCount = (rows: Row[]): string => ["annual", "half", "quarter"].map((k) => `${k} ${rows.filter((r) => r.kind === k).length}`).join(" · ");
+  console.log(`\n=== 호출 수 추정 (사용자 중단 기준 ${VEQ_AR_STOP_ESTIMATE}건 초과) ===\n기존 fin_pre2016.parquet 보고서 ${base.length}건(XBRL 없음 ${base.filter((r) => r.status === "xbrl_014").length}, 호출 실패 등 ${base.filter((r) => r.status === "fail").length}) → 대상(자본 파싱 또는 자본 항목 없음) ${eligible.length}건(${kindCount(eligible)}), 이미 처리 ${have.size}건, 남은 대상 ${todo.length}건 = 예상 XBRL 호출 ${todo.length}건(list.json 호출 없음)`);
+  console.log(`하루 한도: 키 ${keys.map((k) => k.name).join("·") || "-"} 각 ${VEQ_AR_KEY_DAILY_CAP}건(18,000의 80%) → 하루 최대 ${VEQ_AR_KEY_DAILY_CAP * Math.max(keys.length, 2)}건, 예상 ${Math.ceil(todo.length / (VEQ_AR_KEY_DAILY_CAP * 2))}일`);
+  if (todo.length > VEQ_AR_STOP_ESTIMATE) { console.log(`추정 ${todo.length}건 > ${VEQ_AR_STOP_ESTIMATE}건 → 수집하지 않고 멈춥니다(사용자 중단 조건).`); return; }
+  if (MODE === "arest") { console.log("추정만 하는 실행 → DART 호출 없이 종료"); return; }
+
+  type Rp = { r: Row; pe: string; k: Kind; m: number };
+  const mk = (r: Row): Rp => ({ r, pe: String(r.period_end), k: String(r.kind) as Kind, m: Number(String(r.period_end).slice(5, 7)) });
+  const kinds = (r: Row): readonly (typeof KIND_ORDER)[number][] => (r.eq_total_basis && BASIS_KIND[String(r.eq_total_basis)] ? [BASIS_KIND[String(r.eq_total_basis)]] : [...KIND_ORDER]);
+  const fetchOne = async (x: Rp): Promise<{ row: Row | null; locals: Map<string, number> }> => {
+    const resp = await dartGet((key) => `${DART}/fnlttXbrl.xml?crtfc_key=${key}&rcept_no=${x.r.rcept_no}&reprt_code=${reprtOf(x.k, x.m)}`);
+    const locals = new Map<string, number>();
+    if (!resp) return { row: null, locals };
+    const mkRow = (st: string, v: Partial<Record<string, number | string | null>>): Row => ({ rcept_no: String(x.r.rcept_no), corp_code: String(x.r.corp_code), stock_code: String(x.r.stock_code), kind: x.k, bsns_year: String(x.r.bsns_year), period_end: x.pe, rcept_dt: String(x.r.rcept_dt), basis: null, assets_total: null, rev_ytd: null, rev_prev_ytd: null, oi_ytd: null, oi_prev_ytd: null, rev_tag: null, oi_tag: null, ar_status: st, ...v } as Row);
+    if (!resp.zip) return resp.status === "014" || resp.status === "013" ? { row: mkRow("xbrl_014", {}), locals } : { row: null, locals };
+    const p = parseInst(resp.buf, VEQ_AR_BROAD);
+    if ("error" in p) return { row: null, locals };
+    const ks = kinds(x.r);
+    for (const f of p.facts) if (/Revenue|Sales/i.test(f.local) && ((f.start === undefined) === false) && f.end === x.pe && ks.includes(ctxKind(f.dims) as (typeof KIND_ORDER)[number])) locals.set(f.local, (locals.get(f.local) ?? 0) + 1);
+    const a = pickInstant(p.facts, x.pe, ks, VEQ_AR_ASSETS_LOCALS), rv = pickDuration(p.facts, x.pe, ks, VEQ_AR_REV_LOCALS), oi = pickDuration(p.facts, x.pe, ks, VEQ_AR_OI_LOCALS);
+    const basis = String(x.r.eq_total_basis ?? "");
+    return { row: mkRow(a === null && rv.ytd === null && oi.ytd === null ? "none" : "ok", { basis: basis || null, assets_total: a, rev_ytd: rv.ytd, rev_prev_ytd: rv.prev, oi_ytd: oi.ytd, oi_prev_ytd: oi.prev, rev_tag: rv.tag, oi_tag: oi.tag }), locals };
+  };
+
+  const today0 = today;
+  const progBuf = await downloadBuf(VEQ_AR_PROGRESS_FILE), niBuf = await downloadBuf(VEQ_NI_PROGRESS_FILE), oldBuf = await downloadBuf(VEQ_PROGRESS_FILE);
+  interface ArProg { version: 1; daily: Record<string, Record<string, number>>; runs: { at: string; reports: number; calls: number; stop: string }[] }
+  const prog: ArProg = progBuf ? JSON.parse(Buffer.from(progBuf).toString("utf8")) : { version: 1, daily: {}, runs: [] };
+  const dailyOf = (b: ArrayBuffer | null): Record<string, number> => (b ? ((JSON.parse(Buffer.from(b).toString("utf8")) as { daily?: Record<string, Record<string, number>> }).daily?.[today0] ?? {}) : {});
+  const usedAr = prog.daily[today0] ?? {}, usedNi = dailyOf(niBuf), usedOld = dailyOf(oldBuf);
+  const capped: PoolKey[] = keys.map((k) => ({ ...k, cap: Math.max(VEQ_AR_KEY_DAILY_CAP - (usedAr[k.name] ?? 0) - (usedNi[k.name] ?? 0) - (usedOld[k.name] ?? 0), 0) }));
+  pool = new DailyKeyPool(capped.filter((k) => (k.cap ?? 0) > 0), VEQ_AR_STOP_ESTIMATE + 200);
+  console.log(`오늘(${today0}) 키별 남은 한도 ${capped.map((k) => `${k.name} ${k.cap}`).join(", ")}`);
+
+  if (MODE === "arpilot") {
+    const rng = mulberry32(VEQ_AR_PILOT_SEED);
+    const pick: Row[] = [];
+    for (const k of ["annual", "half", "quarter"]) {
+      const c = eligible.filter((r) => r.kind === k && r.status === "ok");
+      for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; }
+      pick.push(...c.slice(0, VEQ_AR_PILOT_PER_KIND));
+    }
+    const agg = new Map<string, number>(); let n = 0, withAssets = 0, withRev = 0, withOi = 0, withRevPrev = 0, withOiPrev = 0, fail = 0;
+    const byKind = new Map<string, { n: number; a: number; r: number; o: number }>();
+    const concurrent = async (): Promise<void> => { for (;;) { const x = pick.pop(); if (!x) return; const r = await fetchOne(mk(x)); if (!r.row) { fail++; continue; } n++; for (const [l, c] of r.locals) agg.set(l, (agg.get(l) ?? 0) + 1 * (c > 0 ? 1 : 0)); const row = r.row; const bk = byKind.get(String(row.kind)) ?? { n: 0, a: 0, r: 0, o: 0 }; bk.n++; if (row.assets_total !== null) { withAssets++; bk.a++; } if (row.rev_ytd !== null) { withRev++; bk.r++; } if (row.oi_ytd !== null) { withOi++; bk.o++; } if (row.rev_prev_ytd !== null) withRevPrev++; if (row.oi_prev_ytd !== null) withOiPrev++; } };
+    await Promise.all(Array.from({ length: 8 }, () => concurrent()));
+    console.log(`\n=== 파일럿 (${n}건 처리, 호출 실패 ${fail}) ===\n현재 태그 우선순위(총자산 ${VEQ_AR_ASSETS_LOCALS.join(">")} · 매출 ${VEQ_AR_REV_LOCALS.join(">")} · 영업이익 ${VEQ_AR_OI_LOCALS.join(">")}) 확보: 총자산 ${withAssets}/${n} · 매출(당기) ${withRev}/${n} (전기 ${withRevPrev}) · 영업이익(당기) ${withOi}/${n} (전기 ${withOiPrev})`);
+    console.log(`종류별(총자산/매출/영업이익 확보 ÷ 처리): ${[...byKind].map(([k, x]) => `${k} ${x.a}/${x.r}/${x.o} of ${x.n}`).join(" | ")}`);
+    console.log(`매출·판매 계열 태그가 기말에 있는 보고서 수(기간 항목, 보고서 기준 기준 안): ${[...agg].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([l, c]) => `${l} ${c}`).join(", ")}`);
+    console.log(`\nDART 호출 ${pool.total}건(키별 ${[...pool.used].map(([k, v]) => `${k} ${v}`).join(", ")}) | 저장 0 | ${storageLine()}`);
+    prog.daily[today0] = Object.fromEntries([...pool.used].map(([k, v]) => [k, (usedAr[k] ?? 0) + v]));
+    await uploadBuf(VEQ_AR_PROGRESS_FILE, new TextEncoder().encode(JSON.stringify(prog)));
+    return;
+  }
+
+  // ---- 본 수집 ----
+  let cursor = 0, doneNow = 0, fetchFail = 0, stop = "전체 처리 완료", sinceFlush = 0;
+  const deadline = T0 + VEQ_SOFT_DEADLINE_MINUTES * 60_000;
+  const st: Record<string, number> = { ok: 0, none: 0, xbrl_014: 0 };
+  const flush = async (): Promise<void> => {
+    const t = await storageUsage();
+    if (t.total + 5 * MiB > 800 * MiB) throw new Error(`Storage 총량 ${(t.total / MiB).toFixed(2)} MiB — 800 MiB 가드(여유 5 MiB 미만)라 쓰지 않는다`);
+    await uploadBuf(VEQ_AR_DATA_FILE, encodeTable(AR_COLS, out));
+    prog.daily[today0] = Object.fromEntries([...pool.used].map(([k, v]) => [k, (usedAr[k] ?? 0) + v]));
+    await uploadBuf(VEQ_AR_PROGRESS_FILE, new TextEncoder().encode(JSON.stringify(prog)));
+  };
+  todo.sort((a, b) => (String(a.rcept_no) < String(b.rcept_no) ? -1 : 1));
+  async function worker(): Promise<void> {
+    while (!pool.stopReason) {
+      if (Date.now() > deadline) { stop = `소프트 데드라인 ${VEQ_SOFT_DEADLINE_MINUTES}분 도달`; return; }
+      const i = cursor++;
+      if (i >= todo.length) return;
+      const r = await fetchOne(mk(todo[i]));
+      if (!r.row) { fetchFail++; if (pool.stopReason) return; continue; }
+      out.push(r.row); st[String(r.row.ar_status)]++; doneNow++; sinceFlush++;
+      if (doneNow % 2000 === 0) console.log(`진행 ${doneNow}/${todo.length}건 | DART ${pool.total}건 | 실패 ${fetchFail}`);
+      if (sinceFlush >= VEQ_NI_FLUSH_EVERY_REPORTS) { sinceFlush = 0; await flush(); }
+    }
+  }
+  await Promise.all(Array.from({ length: VEQ_CONCURRENCY }, () => worker()));
+  if (pool.stopReason) stop = pool.stopReason;
+  await flush();
+  prog.runs.push({ at: new Date().toISOString(), reports: doneNow, calls: pool.total, stop });
+  await uploadBuf(VEQ_AR_PROGRESS_FILE, new TextEncoder().encode(JSON.stringify(prog)));
+  const usage = await storageUsage(), left = eligible.length - out.length;
+  const c = (f: (r: Row) => boolean): number => out.filter(f).length;
+  console.log(`\n=== 재무 보강 수집 종료: ${stop} ===\n이번 실행 ${doneNow}건 / 남은 ${left}건 | DART ${pool.total}건(키별 ${[...pool.used].map(([k, v]) => `${k} ${v}`).join(", ")}, status 020 ${[...pool.got020].reduce((a, [, v]) => a + v, 0)}회) | 호출 실패 ${fetchFail}`);
+  console.log(`이번 실행: 값 있음 ${st.ok} · 세 항목 모두 없음 ${st.none} · XBRL 없음 ${st.xbrl_014} | 누적 ${out.length}행: 총자산 ${c((r) => r.assets_total !== null)} · 매출(당기) ${c((r) => r.rev_ytd !== null)} (전기 ${c((r) => r.rev_prev_ytd !== null)}) · 영업이익(당기) ${c((r) => r.oi_ytd !== null)} (전기 ${c((r) => r.oi_prev_ytd !== null)})`);
+  console.log(`Storage 총량 ${(usage.total / MiB).toFixed(2)} MiB(가드 800 MiB) | 새 파일 ${VEQ_AR_DATA_FILE} | 연구 DB 쓰기 0 | ${storageLine()}`);
 }
 
 main().catch((e) => { console.error(e instanceof Error ? e.stack : e); process.exit(1); });

@@ -22,7 +22,8 @@ export interface Inst { facts: RFact[]; instance: string | null }
 
 export const dayDiff = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / MS_DAY;
 
-export function parseInst(buf: Buffer): Inst | { error: string } {
+/** broad: 읽어 올 항목 이름 필터(기본 BROAD = 기존 연구와 동일). 총자산·매출 수집(회차 4)만 다른 필터를 넘긴다. */
+export function parseInst(buf: Buffer, broad: RegExp = BROAD): Inst | { error: string } {
   let zip: AdmZip;
   try { zip = new AdmZip(buf); } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
   const inst = zip.getEntries().find((e) => /\.xbrl$/i.test(e.entryName));
@@ -38,7 +39,7 @@ export function parseInst(buf: Buffer): Inst | { error: string } {
   }
   const facts: RFact[] = [];
   for (const m of xml.matchAll(/<([\w.-]+):([\w.-]+)\b([^>]*\bcontextRef="([^"]+)"[^>]*)>([^<]*)</g)) {
-    if (!BROAD.test(m[2])) continue;
+    if (!broad.test(m[2])) continue;
     const c = ctxs.get(m[4]);
     if (!c) continue;
     facts.push({ local: m[2], tag: `${m[1]}:${m[2]}`, end: c.end, start: c.start, dims: c.dims, unit: /unitRef="([^"]+)"/.exec(m[3])?.[1] ?? "-", decimals: /decimals="([^"]+)"/.exec(m[3])?.[1] ?? "-", value: m[5].trim() });

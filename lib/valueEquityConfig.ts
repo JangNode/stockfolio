@@ -47,3 +47,19 @@ export const VEQ_NI_PREV_DAY_TOL = 7;
 export const VEQ_NI_FLUSH_EVERY_REPORTS = 1500;
 /** 순이익 열이 추가된 뒤의 fin_pre2016.parquet을 Actions 캐시에 둘 때 쓰는 이름(수집 전 옛 사본이 캐시에 남아 있어도 쓰지 않게 이름을 바꾼다). */
 export const VEQ_DATA_CACHE_NAME = `${VEQ_DATA_FILE}#ni`;
+
+// ---- 회차 4: 2011~2015 재무 보강(총자산·매출액·영업이익) — 사용자 승인 2026-12-03. 같은 보고서(저장해 둔 접수번호)의 XBRL을 다시 파싱한다. 값은 수집 전에 고정, 결과로 바꾸지 않는다. ----
+/** 결과는 기존 fin_pre2016.parquet을 건드리지 않고 새 파일에 쓴다(이전 시험 재현성 보존). */
+export const VEQ_AR_DATA_FILE = `${VEQ_STORE_PREFIX}/fin_pre2016_ar.parquet`;
+export const VEQ_AR_PROGRESS_FILE = `${VEQ_STORE_PREFIX}/_progress_ar.json`;
+/** 키별 하루 한도(18,000)의 80%(사용자 지정: 한도의 80% 이내, 넘으면 다음 날 이어서)와 호출 수 추정 중단 기준(사용자 지정: 4만 건 초과 시 멈추고 보고). 파일럿 호출은 별도(아래). */
+export const VEQ_AR_KEY_DAILY_CAP = 14_400;
+export const VEQ_AR_STOP_ESTIMATE = 40_000;
+/** 파일럿(항목 이름 확인): 종류별 보고서 수와 시드. 파일럿 호출은 본 수집 호출 수에 포함해 보고한다. */
+export const VEQ_AR_PILOT_PER_KIND = 20;
+export const VEQ_AR_PILOT_SEED = 20261203;
+/** XBRL에서 읽어 올 항목 이름 필터와 항목별 태그 우선순위(앞이 우선). 파일럿 결과로 수집 전에 확정한다. */
+export const VEQ_AR_BROAD = /(Assets|Revenue|Sales|OperatingIncome)/i;
+export const VEQ_AR_ASSETS_LOCALS = ["Assets"] as const;
+export const VEQ_AR_REV_LOCALS = ["Revenue"] as const;
+export const VEQ_AR_OI_LOCALS = ["OperatingIncomeLoss"] as const;

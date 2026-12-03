@@ -4476,6 +4476,7 @@ async function main(): Promise<void> {
       for (const [lb, ch] of HY.nbs.filter(([, c2]) => c2.n === undefined)) {
         const P = { ...HY.P0, ...ch }, cnt = days.map((c) => axList(HY, c, P).length);
         console.log(`[점검 4] 이웃 ${lb}: 계산 가능 종목 수 최소 ${Math.min(...cnt)} 평균 ${f2(avg(cnt))} 최대 ${Math.max(...cnt)}`);
+        { const lows = days.map((c, k2) => [CAL[c], cnt[k2]] as [string, number]).filter(([, n]) => n < P.n); if (lows.length) console.log(`[점검 4] 이웃 ${lb}: 계산 가능 종목이 ${P.n}개 미만인 월 ${lows.length}개: ${lows.slice(0, 12).map(([d, n]) => `${d}(${n})`).join(", ")}`); }
         if (Math.min(...cnt) < P.n) fails.push(`이웃 ${lb} 계산 가능 종목 최소 ${Math.min(...cnt)} < ${P.n}`);
       }
     }

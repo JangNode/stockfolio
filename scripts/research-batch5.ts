@@ -10,6 +10,7 @@ import { L_SLIPPAGE } from "@/lib/megacapTrendConfig";
 import { PEAD_H_CAGR_GAIN_PP, PEAD_H_MDD_GAIN_PP, PEAD_H_MDD_GAIN_STRONG_PP, PEAD_H_CAGR_FLOOR_PP } from "@/lib/peadConfig";
 import { KSS_R3_DRAWS, KSS_R3_SEED, F_E_TOP_TRADES, F_C_MAX_CAGR_DROP, F_C_MAX_MDD_WORSEN, F_F_MIN_PCTILE } from "@/lib/kodexSectorSatConfig";
 import { SAT_MDD_EPS, SAT_KSIC_DIVISION_NAMES } from "@/lib/satelliteV1Config";
+import { AX2_HYPS, AX2_RECALC_REL_TOL, AX2_LTM_SKIP, AX2_LTM_START_MIN_IDX, AX2_CORR_WITH } from "@/lib/autoRound2Config";
 import { AX_HYPS, AX_STD_START_SIGNAL, AX_STD_FIRST_FILL, AX_REF, AX_RECALC_MONTHS, AX_RECALC_SEED, AX_INVARIANT_TOL, AX_SHIFTS, AX_F_DENOMINATOR, type AxP, type AxHyp } from "@/lib/autoRound1Config";
 import { MX_F_DENOMINATOR, MX1_P0, MX1_NB, MX_REF, MX_START_SIGNAL, MX_START_FIRST_FILL, MX_RECALC_MONTHS, MX_RECALC_SEED, MX_INVARIANT_TOL, MX_SHIFTS, type MxP } from "@/lib/maxConfig";
 import { NS_F_DENOMINATOR, NS1_P0, NS1_NB, NS_TIE_EPS, NS_ROW_LOOKBACK, NS_REF, NS_START_SIGNAL, NS_START_FIRST_FILL, NS_CHK_SPLIT_CASES, NS_CHK_EVENT_CASES, NS_CHK_SPLIT_TOL, NS_CHK_DIR_MIN, NS_CHK_WINDOW_DAYS, NS_CHK_STOP_WRONG_FRAC, NS_CHK_SPLIT_AFTER_ROWS, NS_RECALC_MONTHS, NS_RECALC_SEED, NS_INVARIANT_TOL, NS_SHIFTS, NS_GLITCH_TOL, type NsP } from "@/lib/netIssueConfig";
@@ -1795,7 +1796,13 @@ async function main(): Promise<void> {
   // =====================================================================================================================
   // 자동 연구 회차 1(355~364): REV1·ILQ1·SEA1·BAB1·AV1. 사전등록 docs/research/queue-20261203.md, 기준값 lib/autoRound1Config.ts
   // =====================================================================================================================
-  const axHyp = (): AxHyp => { const id = IDS ? [...IDS][0] : ""; const hy = AX_HYPS[id]; if (!hy) throw new Error(`ids=${id || "(없음)"}: AX_HYPS에 없는 가설 — 중단`); return hy; };
+  const axHyp = (): AxHyp => {
+    const id = IDS ? [...IDS][0] : "", hy = AX_HYPS[id] ?? AX2_HYPS[id];
+    if (!hy) throw new Error(`ids=${id || "(없음)"}: AX_HYPS·AX2_HYPS에 없는 가설 — 중단`);
+    // LTM1: 첫 계산 가능 월말 = 달력 인덱스 ≥ AX2_LTM_START_MIN_IDX인 첫 월말(queue-20261204.md H2)
+    if (hy.startSignal === "") { const c0 = monthEndIdx.find((x) => x >= AX2_LTM_START_MIN_IDX); if (c0 === undefined) throw new Error(`${id}: 첫 계산 가능 월말 없음`); return { ...hy, startSignal: CAL[c0] }; }
+    return hy;
+  };
   const axBr = new Float64Array(nCal).fill(Number.NaN);
   for (let k = 0; k < nCal; k++) { const r = h.bhRet.get(CAL[k]); if (r !== undefined) axBr[k] = r; }
   const axMeByYm = new Map<string, string>();
@@ -1803,6 +1810,35 @@ async function main(): Promise<void> {
   const axYm = (y: number, m: number): string => `${y}-${String(m).padStart(2, "0")}`;
   /** 그날 거래대금(원) = 저장소 표준 `tradingValueWon`(lib/pitUniverse.ts): trading_value > 0이면 그 값, 아니면(2015~2022 기존 행은 0) 원 종가 × 거래량. */
   const axTv = (s: S, i: number): number => (s.tv[i] > 0 ? s.tv[i] : s.raw[i] * s.vol[i]);
+  /** PDL1 지연 D = 1 − R²(첫 열만) ÷ R²(모든 열). 표본 평균을 뺀 정규방정식을 부분 피벗 가우스 소거로 푼다. 계산 불가면 NaN. */
+  const axDelay = (ys: number[], X: number[][]): number => {
+    const n = ys.length, m = X[0].length, my = ys.reduce((a, x) => a + x, 0) / n, mx: number[] = [];
+    for (let j = 0; j < m; j++) { let t = 0; for (let i = 0; i < n; i++) t += X[i][j]; mx.push(t / n); }
+    const A: number[][] = Array.from({ length: m }, () => new Array<number>(m).fill(0)), bv = new Array<number>(m).fill(0);
+    let syy = 0;
+    for (let i = 0; i < n; i++) {
+      const dy = ys[i] - my;
+      syy += dy * dy;
+      for (let a = 0; a < m; a++) { const da = X[i][a] - mx[a]; bv[a] += da * dy; for (let b = a; b < m; b++) A[a][b] += da * (X[i][b] - mx[b]); }
+    }
+    for (let a = 0; a < m; a++) for (let b = 0; b < a; b++) A[a][b] = A[b][a];
+    if (!(syy > 0) || !(A[0][0] > 0)) return Number.NaN;
+    const r2r = (bv[0] * bv[0]) / (A[0][0] * syy);
+    const M = A.map((row, i) => [...row, bv[i]]);
+    for (let col = 0; col < m; col++) {
+      let piv = col;
+      for (let r = col + 1; r < m; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+      if (!(Math.abs(M[piv][col]) > 1e-300)) return Number.NaN;
+      [M[col], M[piv]] = [M[piv], M[col]];
+      for (let r = col + 1; r < m; r++) { const f = M[r][col] / M[col][col]; for (let q = col; q <= m; q++) M[r][q] -= f * M[col][q]; }
+    }
+    const beta = new Array<number>(m).fill(0);
+    for (let r = m - 1; r >= 0; r--) { let t = M[r][m]; for (let q = r + 1; q < m; q++) t -= M[r][q] * beta[q]; beta[r] = t / M[r][r]; }
+    let ssr = 0;
+    for (let a = 0; a < m; a++) ssr += beta[a] * bv[a];
+    const r2u = ssr / syy;
+    return r2u > 0 ? 1 - r2r / r2u : Number.NaN;
+  };
   /** 신호값(가설별). 계산 불가면 NaN. 일간 수익률은 공통 정의(그날과 전 거래일 둘 다 가격 행이 있을 때만). */
   const axScore = (hy: AxHyp, s: S, c: number, P: AxP): number => {
     const cl = mxClose(s);
@@ -1845,6 +1881,104 @@ async function main(): Promise<void> {
       const mean = (len: number): { m: number; n: number } => { let sum = 0, n = 0; for (let k = c - len + 1; k <= c; k++) { const i = s.idx.get(CAL[k]); if (i !== undefined && axTv(s, i) > 0) { sum += axTv(s, i); n++; } } return { m: n ? sum / n : Number.NaN, n }; };
       const sh = mean(P.a), lg = mean(P.b);
       return sh.n >= P.minA && lg.n >= P.minB && lg.m > 0 ? sh.m / lg.m : Number.NaN;
+    }
+    // ---- 회차 2(queue-20261204.md) ----
+    if (hy.id === "FIP1") {
+      if (c - P.a < 0) return Number.NaN;
+      let n = 0, pos = 0, neg = 0;
+      for (let k = c - P.a + 1; k <= c; k++) { const r = dret(k); if (!Number.isFinite(r)) continue; n++; if (r > 0) pos++; else if (r < 0) neg++; }
+      return n >= P.minA ? (pos - neg) / n : Number.NaN;
+    }
+    if (hy.id === "LTM1") {
+      const k0 = c - P.a, k1 = c - AX2_LTM_SKIP;
+      if (k0 < 0) return Number.NaN;
+      let rows = 0;
+      for (let k = k0 + 1; k <= k1; k++) if (s.idx.has(CAL[k])) rows++;
+      const i1 = nsRowAt(s, k1), i0 = nsRowAt(s, k0);
+      return rows >= P.minA && i1 !== undefined && i0 !== undefined && cl[i0] > 0 ? cl[i1] / cl[i0] - 1 : Number.NaN;
+    }
+    if (hy.id === "VCR1") {
+      if (c - P.b < 0) return Number.NaN;
+      const sdw = (len: number, minN: number): number => {
+        const v: number[] = [];
+        for (let k = c - len + 1; k <= c; k++) { const r = dret(k); if (Number.isFinite(r)) v.push(r); }
+        if (v.length < minN || v.length < 2) return Number.NaN;
+        const m = v.reduce((a, x) => a + x, 0) / v.length;
+        let ss = 0;
+        for (const x of v) ss += (x - m) ** 2;
+        return Math.sqrt(ss / (v.length - 1));
+      };
+      const sh = sdw(P.a, P.minA), lg = sdw(P.b, P.minB);
+      return sh >= 0 && lg > 0 ? sh / lg : Number.NaN;
+    }
+    if (hy.id === "SKW1") {
+      if (c - P.a < 0) return Number.NaN;
+      const v: number[] = [];
+      for (let k = c - P.a + 1; k <= c; k++) { const r = dret(k); if (Number.isFinite(r)) v.push(r); }
+      if (v.length < P.minA) return Number.NaN;
+      const m = v.reduce((a, x) => a + x, 0) / v.length;
+      let m2 = 0, m3 = 0;
+      for (const x of v) { m2 += (x - m) ** 2; m3 += (x - m) ** 3; }
+      m2 /= v.length; m3 /= v.length;
+      return m2 > 0 ? m3 / m2 ** 1.5 : Number.NaN;
+    }
+    if (hy.id === "DBT1") {
+      if (c - P.a < 0) return Number.NaN;
+      let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (let k = c - P.a + 1; k <= c; k++) { const y = dret(k), x = axBr[k]; if (!Number.isFinite(y) || !Number.isFinite(x) || !(x < 0)) continue; n++; sx += x; sy += y; sxx += x * x; sxy += x * y; }
+      const den = n * sxx - sx * sx;
+      return n >= P.minA && den > 0 ? (n * sxy - sx * sy) / den : Number.NaN;
+    }
+    if (hy.id === "PDL1") {
+      if (c - P.a < 0) return Number.NaN;
+      const ys: number[] = [], X: number[][] = [];
+      for (let k = c - P.a + 1; k <= c; k++) {
+        const y = dret(k);
+        if (!Number.isFinite(y)) continue;
+        const row: number[] = [];
+        let ok = true;
+        for (let j = 0; j <= P.b; j++) { const x = k - j >= 0 ? axBr[k - j] : Number.NaN; if (!Number.isFinite(x)) { ok = false; break; } row.push(x); }
+        if (ok) { ys.push(y); X.push(row); }
+      }
+      return ys.length >= P.minA ? axDelay(ys, X) : Number.NaN;
+    }
+    if (hy.id === "CSK1") {
+      if (c - P.a < 0) return Number.NaN;
+      const ys: number[] = [], xs: number[] = [];
+      for (let k = c - P.a + 1; k <= c; k++) { const y = dret(k), x = axBr[k]; if (Number.isFinite(y) && Number.isFinite(x)) { ys.push(y); xs.push(x); } }
+      if (ys.length < P.minA) return Number.NaN;
+      const n = ys.length, my = ys.reduce((a, x) => a + x, 0) / n, mx = xs.reduce((a, x) => a + x, 0) / n;
+      let num = 0, vy = 0, vx = 0;
+      for (let i = 0; i < n; i++) { const ey = ys[i] - my, ex = xs[i] - mx; num += ey * ex * ex; vy += ey * ey; vx += ex * ex; }
+      num /= n; vy /= n; vx /= n;
+      const den = Math.sqrt(vy) * vx;
+      return den > 0 ? num / den : Number.NaN;
+    }
+    if (hy.id === "UVR1") {
+      if (c - P.a < 0) return Number.NaN;
+      let n = 0, up = 0, tot = 0;
+      for (let k = c - P.a + 1; k <= c; k++) {
+        const r = dret(k), i = s.idx.get(CAL[k]);
+        if (i === undefined || !Number.isFinite(r) || !(axTv(s, i) > 0)) continue;
+        n++; tot += axTv(s, i);
+        if (r > 0) up += axTv(s, i);
+      }
+      return n >= P.minA && tot > 0 ? up / tot : Number.NaN;
+    }
+    if (hy.id === "ACR1") {
+      if (c - P.a < 0) return Number.NaN;
+      const a: number[] = [], b: number[] = [];
+      for (let k = c - P.a + 2; k <= c; k++) { const r1 = dret(k - 1), r0 = dret(k); if (Number.isFinite(r1) && Number.isFinite(r0)) { a.push(r1); b.push(r0); } }
+      if (a.length < P.minA) return Number.NaN;
+      const n = a.length, ma = a.reduce((x, y) => x + y, 0) / n, mb = b.reduce((x, y) => x + y, 0) / n;
+      let sab = 0, saa = 0, sbb = 0;
+      for (let i = 0; i < n; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; }
+      return saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : Number.NaN;
+    }
+    if (hy.id === "NPX1") {
+      if (c - P.a < 0) return Number.NaN;
+      const i = nsRowAt(s, c - P.a);
+      return i !== undefined && s.raw[i] > 0 ? s.raw[i] : Number.NaN;
     }
     throw new Error(`알 수 없는 가설 ${hy.id}`);
   };
@@ -1894,13 +2028,113 @@ async function main(): Promise<void> {
       const sh = m(P.a), lg = m(P.b);
       return sh.n >= P.minA && lg.n >= P.minB && lg.m > 0 ? sh.m / lg.m : Number.NaN;
     }
+    // ---- 회차 2(독립 구현: 날짜 문자열·행 맵, 합산 방식을 달리한 별도 계산) ----
+    const vals = (len: number): number[] => { const ds = wd(len), v: number[] = []; for (let t = 1; t < ds.length; t++) { const r = retOn(ds[t], ds[t - 1]); if (Number.isFinite(r)) v.push(r); } return v; };
+    if (hy.id === "FIP1") {
+      if (c - P.a < 0) return Number.NaN;
+      const v = vals(P.a);
+      return v.length >= P.minA ? (v.filter((x) => x > 0).length - v.filter((x) => x < 0).length) / v.length : Number.NaN;
+    }
+    if (hy.id === "LTM1") {
+      if (c - P.a < 0) return Number.NaN;
+      const rows = CAL.slice(c - P.a + 1, c - AX2_LTM_SKIP + 1).filter((d) => rowOf.has(d)).length, i1 = rowBack(c - AX2_LTM_SKIP), i0 = rowBack(c - P.a);
+      return rows >= P.minA && i1 !== undefined && i0 !== undefined && cl[i0] > 0 ? cl[i1] / cl[i0] - 1 : Number.NaN;
+    }
+    if (hy.id === "VCR1") {
+      if (c - P.b < 0) return Number.NaN;
+      const sd = (len: number, minN: number): number => { const v = vals(len); if (v.length < minN || v.length < 2) return Number.NaN; const s1 = v.reduce((a, x) => a + x, 0), s2 = v.reduce((a, x) => a + x * x, 0); return Math.sqrt(Math.max(0, (s2 - (s1 * s1) / v.length) / (v.length - 1))); };
+      const sh = sd(P.a, P.minA), lg = sd(P.b, P.minB);
+      return sh >= 0 && lg > 0 ? sh / lg : Number.NaN;
+    }
+    if (hy.id === "SKW1") {
+      if (c - P.a < 0) return Number.NaN;
+      const v = vals(P.a);
+      if (v.length < P.minA) return Number.NaN;
+      const n = v.length, e1 = v.reduce((a, x) => a + x, 0) / n, e2 = v.reduce((a, x) => a + x * x, 0) / n, e3 = v.reduce((a, x) => a + x * x * x, 0) / n;
+      const m2 = e2 - e1 * e1, m3 = e3 - 3 * e1 * e2 + 2 * e1 ** 3;
+      return m2 > 0 ? m3 / Math.pow(m2, 1.5) : Number.NaN;
+    }
+    if (hy.id === "DBT1") {
+      if (c - P.a < 0) return Number.NaN;
+      const ds = wd(P.a), xs: number[] = [], ys: number[] = [];
+      for (let t = 1; t < ds.length; t++) { const y = retOn(ds[t], ds[t - 1]), x = h.bhRet.get(ds[t]); if (Number.isFinite(y) && x !== undefined && Number.isFinite(x) && x < 0) { xs.push(x); ys.push(y); } }
+      if (xs.length < P.minA) return Number.NaN;
+      const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length;
+      let cov = 0, vr = 0;
+      for (let t = 0; t < xs.length; t++) { cov += (xs[t] - mx) * (ys[t] - my); vr += (xs[t] - mx) ** 2; }
+      return vr > 0 ? cov / vr : Number.NaN;
+    }
+    if (hy.id === "PDL1") {
+      if (c - P.a < 0) return Number.NaN;
+      const ds = wd(P.a), ys: number[] = [], rows: number[][] = [];
+      for (let t = 1; t < ds.length; t++) {
+        const y = retOn(ds[t], ds[t - 1]);
+        if (!Number.isFinite(y)) continue;
+        const k = c - P.a + t, row: number[] = [1];
+        let ok = true;
+        for (let j = 0; j <= P.b; j++) { const x = k - j >= 0 ? h.bhRet.get(CAL[k - j]) : undefined; if (x === undefined || !Number.isFinite(x)) { ok = false; break; } row.push(x); }
+        if (ok) { ys.push(y); rows.push(row); }
+      }
+      if (ys.length < P.minA) return Number.NaN;
+      // 절편 열을 포함한 비중심 정규방정식(가우스-조던)으로 SSR를 직접 계산한다
+      const r2 = (cols: number): number => {
+        const q = cols + 1, M: number[][] = Array.from({ length: q }, () => new Array<number>(q + 1).fill(0));
+        for (let i = 0; i < ys.length; i++) for (let a = 0; a < q; a++) { M[a][q] += rows[i][a] * ys[i]; for (let b = 0; b < q; b++) M[a][b] += rows[i][a] * rows[i][b]; }
+        for (let col = 0; col < q; col++) {
+          let piv = col;
+          for (let r = col + 1; r < q; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+          const tmp = M[col]; M[col] = M[piv]; M[piv] = tmp;
+          const d = M[col][col];
+          for (let b = col; b <= q; b++) M[col][b] /= d;
+          for (let r = 0; r < q; r++) if (r !== col) { const f = M[r][col]; for (let b = col; b <= q; b++) M[r][b] -= f * M[col][b]; }
+        }
+        const beta = M.map((row) => row[q]);
+        const my = ys.reduce((a, b) => a + b, 0) / ys.length;
+        let ssr = 0, sst = 0;
+        for (let i = 0; i < ys.length; i++) { let fit = 0; for (let a = 0; a < q; a++) fit += beta[a] * rows[i][a]; ssr += (ys[i] - fit) ** 2; sst += (ys[i] - my) ** 2; }
+        return 1 - ssr / sst;
+      };
+      const ru = r2(P.b + 1), rr = r2(1);
+      return ru > 0 ? 1 - rr / ru : Number.NaN;
+    }
+    if (hy.id === "CSK1") {
+      if (c - P.a < 0) return Number.NaN;
+      const ds = wd(P.a), xs: number[] = [], ys: number[] = [];
+      for (let t = 1; t < ds.length; t++) { const y = retOn(ds[t], ds[t - 1]), x = h.bhRet.get(ds[t]); if (Number.isFinite(y) && x !== undefined && Number.isFinite(x)) { xs.push(x); ys.push(y); } }
+      if (ys.length < P.minA) return Number.NaN;
+      const n = ys.length, mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+      const ex = xs.map((x) => x - mx), ey = ys.map((y) => y - my);
+      const num = ey.reduce((a, y, i) => a + y * ex[i] * ex[i], 0) / n, vy = ey.reduce((a, y) => a + y * y, 0) / n, vx = ex.reduce((a, x) => a + x * x, 0) / n;
+      return vy > 0 && vx > 0 ? num / (Math.sqrt(vy) * vx) : Number.NaN;
+    }
+    if (hy.id === "UVR1") {
+      if (c - P.a < 0) return Number.NaN;
+      const ds = wd(P.a), tvs: number[] = [], rets: number[] = [];
+      for (let t = 1; t < ds.length; t++) { const r = retOn(ds[t], ds[t - 1]), i = rowOf.get(ds[t]); if (Number.isFinite(r) && i !== undefined && axTv(s, i) > 0) { rets.push(r); tvs.push(axTv(s, i)); } }
+      const tot = tvs.reduce((a, b) => a + b, 0);
+      return rets.length >= P.minA && tot > 0 ? tvs.reduce((a, v, i) => a + (rets[i] > 0 ? v : 0), 0) / tot : Number.NaN;
+    }
+    if (hy.id === "ACR1") {
+      if (c - P.a < 0) return Number.NaN;
+      const ds = wd(P.a), a: number[] = [], b: number[] = [];
+      for (let t = 2; t < ds.length; t++) { const r1 = retOn(ds[t - 1], ds[t - 2]), r0 = retOn(ds[t], ds[t - 1]); if (Number.isFinite(r1) && Number.isFinite(r0)) { a.push(r1); b.push(r0); } }
+      if (a.length < P.minA) return Number.NaN;
+      const n = a.length, ma = a.reduce((x, y) => x + y, 0) / n, mb = b.reduce((x, y) => x + y, 0) / n;
+      const cov = a.reduce((x, v, i) => x + (v - ma) * (b[i] - mb), 0), va = a.reduce((x, v) => x + (v - ma) ** 2, 0), vb = b.reduce((x, v) => x + (v - mb) ** 2, 0);
+      return va > 0 && vb > 0 ? cov / Math.sqrt(va * vb) : Number.NaN;
+    }
+    if (hy.id === "NPX1") {
+      if (c - P.a < 0) return Number.NaN;
+      const i = rowBack(c - P.a);
+      return i !== undefined && s.raw[i] > 0 ? s.raw[i] : Number.NaN;
+    }
     throw new Error(`알 수 없는 가설 ${hy.id}`);
   };
   const axMemo = new Map<string, { code: string; x: number }[]>();
   /** 신호일 c의 순위표: 신호값 계산 가능한 K200P(PIT) 종목을 가설 방향(rev면 반대)으로 정렬, 같으면 신호일 시총 큰 순(K200P 순위). */
   const axList = (hy: AxHyp, c: number, P: AxP, rev = false): { code: string; x: number }[] => {
     // 창이 신호일 이력보다 길면(BAB1 창 315의 2011-01~03 신호일) 기본 창으로 대신 계산한다(NS1 창 504 이웃과 같은 규칙, queue-20261203.md §6).
-    const hist = hy.id === "AV1" ? P.b : hy.id === "SEA1" ? 0 : P.a, PP: AxP = c - hist < 0 ? { ...P, a: hy.P0.a, minA: hy.P0.minA, b: hy.P0.b, minB: hy.P0.minB } : P;
+    const hist = hy.id === "AV1" || hy.id === "VCR1" ? P.b : hy.id === "SEA1" || hy.id === "NPX1" ? 0 : P.a, PP: AxP = c - hist < 0 ? { ...P, a: hy.P0.a, minA: hy.P0.minA, b: hy.P0.b, minB: hy.P0.minB } : P;
     const key = `${hy.id}|${c}|${PP.a}|${PP.minA}|${PP.b}|${PP.minB}|${rev ? 1 : 0}`, hit = axMemo.get(key);
     if (hit) return hit;
     const rk = rank200(c), e: { code: string; x: number; r: number }[] = [], asc = hy.asc !== rev;
@@ -4275,7 +4509,7 @@ async function main(): Promise<void> {
         for (const j of [...picks].sort((a, b) => a - b)) {
           const { c, t } = pt[j], held: ReadonlySet<string> = j > 0 ? new Set(pt[j - 1].t.keys()) : new Set(), exp = indep(c, P, held), got = axList(HY, c, P);
           nCk++;
-          const lsOk = exp.list.length === got.length && exp.list.every((x, k) => x.code === got[k].code && Math.abs(x.x - got[k].x) <= 1e-12 * Math.max(1, Math.abs(x.x)));
+          const lsOk = exp.list.length === got.length && exp.list.every((x, k) => x.code === got[k].code && Math.abs(x.x - got[k].x) <= (AX2_HYPS[HY.id] ? AX2_RECALC_REL_TOL : 1e-12) * Math.max(1, Math.abs(x.x)));
           const tgOk = exp.tg.size === t.size && [...exp.tg.keys()].every((code) => t.has(code));
           if (!lsOk) fails.push(`신호값·순위 불일치 ${CAL[c]} [${lb}]: 모듈 ${got.length}개 독립 ${exp.list.length}개`);
           if (!tgOk) fails.push(`목표표 불일치 ${CAL[c]} [${lb}]: 모듈 ${t.size}종목 독립 ${exp.tg.size}종목`);
@@ -8057,7 +8291,14 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     console.log(`\n=== [H2] 일간 수익률 상관계수(공통 구간 ${from}~${h.dataEnd}, 정보용; LV1·MV1은 각자 시작일 이후) ===`);
     {
       const mkSer = (name: string, r: { dates: string[]; ret: number[] }): { name: string; m: Map<string, number> } => ({ name, m: new Map(r.dates.map((d, i2) => [d, r.ret[i2]])) });
-      const ser = [mkSer(HY.id, mxRun), mkSer((HY.id + "C"), mcRun), mkSer("RM1", rm1Run), mkSer("LV1", lv1Run), mkSer("MV1", mv1Run), mkSer("DS13L", d13.base.res.run), mkSer("RM1SC", rm1sc.res.run), mkSer("DS6", b6.res.run), mkSer("069500", { dates: h.bhP.dates, ret: h.bhP.ret })];
+      // 회차 2 정보용: 관련 회차 1 가설(단독·코어)과의 상관(queue-20261204.md §2 H5·H9)
+      const rel: { name: string; m: Map<string, number> }[] = [];
+      for (const rid of AX2_CORR_WITH[HY.id] ?? []) {
+        const hy1 = AX_HYPS[rid], r1 = runS(mkAX(hy1, `${rid}-rel`, hy1.P0, []), hy1.P0, cN, null, { lag: 1, detail: true });
+        const coreRel = sliceSl(coreOf(2, undefined, 1, {}).sl, from), cr1 = combineN([coreRel, slFromRun(r1)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
+        rel.push(mkSer(rid, r1), mkSer(rid + "C", cr1));
+      }
+      const ser = [mkSer(HY.id, mxRun), mkSer((HY.id + "C"), mcRun), ...rel, mkSer("RM1", rm1Run), mkSer("LV1", lv1Run), mkSer("MV1", mv1Run), mkSer("DS13L", d13.base.res.run), mkSer("RM1SC", rm1sc.res.run), mkSer("DS6", b6.res.run), mkSer("069500", { dates: h.bhP.dates, ret: h.bhP.ret })];
       const dd = mxRun.dates.filter((d) => d >= from && ser.every((x) => x.m.has(d)));
       const corr = (x: Map<string, number>, y: Map<string, number>): number => { const xs = dd.map((d) => x.get(d) as number), ys = dd.map((d) => y.get(d) as number), n = xs.length, mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i2 = 0; i2 < n; i2++) { sxy += (xs[i2] - mx) * (ys[i2] - my); sxx += (xs[i2] - mx) ** 2; syy += (ys[i2] - my) ** 2; } return sxy / Math.sqrt(sxx * syy); };
       console.log(`공통 ${dd.length}일(${dd[0]}~)`);

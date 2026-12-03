@@ -379,6 +379,90 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (MODE === "scollect" || MODE === "scheck") {
+    const SH = "/uapi/domestic-stock/v1/quotations/daily-short-sale";
+    const COLS: ColDef[] = [{ name: "stock_code", type: "STRING" }, { name: "trade_date", type: "STRING" }, { name: "ssts_qty", type: "DOUBLE" }, { name: "ssts_vol_rlim", type: "DOUBLE" }, { name: "ssts_tr_pbmn", type: "DOUBLE" }, { name: "ssts_tr_pbmn_rlim", type: "DOUBLE" }, { name: "acml_vol", type: "DOUBLE" }, { name: "acml_tr_pbmn", type: "DOUBLE" }];
+    const fill = new Map<string, Row>();
+    for (const r of await readTable(C.FR5_FILL_FILE)) fill.set(`${r.stock_code}|${r.trade_date}`, r);
+    const needSet = (): Map<string, number[]> => {
+      const need = new Map<string, Set<number>>();
+      for (const sg of h.monthEnds) {
+        if (sg < C.FR5_FROM) continue;
+        const c = calIdx.get(sg); if (c === undefined) continue;
+        for (const st of kAt(sg)) { let set = need.get(st.code); if (!set) { set = new Set(); need.set(st.code, set); } for (let k = Math.max(0, c - C.FR5_WINDOW + 1); k <= c; k++) if (CAL[k] >= C.FR5_FROM && st.idx.get(CAL[k]) !== undefined) set.add(k); }
+      }
+      const miss = new Map<string, number[]>();
+      for (const [code, set] of need) for (const k of set) if (!fill.has(`${code}|${CAL[k]}`)) { const l = miss.get(code) ?? []; l.push(k); miss.set(code, l); }
+      return miss;
+    };
+    if (MODE === "scollect") {
+      const before = await storageUsage();
+      console.log(`Storage 시작 전: 합계 ${(before.total / MiB).toFixed(2)} MiB`);
+      const miss = needSet();
+      let calls0 = 0, days0 = 0;
+      const ranges: { code: string; s: number; e: number }[] = [];
+      for (const [code, cs] of [...miss].sort((a, b) => (a[0] < b[0] ? -1 : 1))) { cs.sort((a, b) => a - b); let st0 = cs[0], pv = cs[0]; for (let i = 1; i < cs.length; i++) { if (cs[i] - pv - 1 > C.FR4_GAP_MERGE) { ranges.push({ code, s: st0, e: pv }); calls0 += Math.ceil((pv - st0 + 1) / C.FR5_PAGE_ROWS); st0 = cs[i]; } pv = cs[i]; } ranges.push({ code, s: st0, e: pv }); calls0 += Math.ceil((pv - st0 + 1) / C.FR5_PAGE_ROWS); days0 += cs.length; }
+      console.log(`수집 대상: 종목 ${miss.size}개, 빠진 종목-일 ${days0}, 구간 ${ranges.length}개, 호출 추정 ${calls0}건(중단 기준 ${C.FR4_STOP_CALLS}), 새 파일 추정 ${(days0 * C.FR4_BYTES_PER_ROW / MiB).toFixed(2)} MiB(중단 기준 ${C.FR4_STOP_NEW_FILES_MIB})`);
+      if (calls0 > C.FR4_STOP_CALLS || days0 * C.FR4_BYTES_PER_ROW > C.FR4_STOP_NEW_FILES_MIB * MiB) { console.log("중단 기준 초과 → 수집하지 않고 멈춥니다."); return; }
+      let runCalls = 0, stopWhy: string | null = null, lastCk = Date.now(), dropped = 0;
+      const startRows = fill.size;
+      const checkpoint = async (why: string): Promise<void> => { const b = await writeTable(C.FR5_FILL_FILE, COLS, [...fill.values()]); lastCk = Date.now(); console.log(`  [저장] ${why}: ${fill.size}행 (${(b / MiB).toFixed(2)} MiB), 호출 ${runCalls}, KST ${kstTime()}`); };
+      const waitIfBlocked = async (): Promise<void> => { for (;;) { const n = new Date(), m = n.getUTCHours() * 60 + n.getUTCMinutes(); if (m >= N_KIS_BLOCK_UTC_FROM_MIN && m < N_KIS_BLOCK_UTC_TO_MIN) { console.log(`  [대기] KST ${kstTime()} 호출 금지 시간대`); await sleep(60_000); } else return; } };
+      const page = async (code: string, lo: string, anchor: string): Promise<Record<string, unknown>[] | null> => {
+        for (let a = 0; a <= N_KIS_RETRY_WAITS_SEC.length; a++) {
+          await waitIfBlocked();
+          if (runCalls >= C.FR4_STOP_CALLS) { stopWhy = `호출 ${C.FR4_STOP_CALLS}건 도달`; return null; }
+          runCalls++;
+          try { const b = await kisGetForResearch(SH, "FHPST04830000", { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_DATE_1: lo.replace(/-/g, ""), FID_INPUT_DATE_2: anchor }); return (b.output2 as Record<string, unknown>[] | undefined) ?? []; }
+          catch (e) { console.log(`  [오류 KST ${kstTime()}] ${code} ${anchor}: ${e instanceof Error ? e.message.slice(0, 120) : String(e)} (시도 ${a + 1})`); if (a >= N_KIS_RETRY_WAITS_SEC.length) { stopWhy = "재시도 3회 모두 실패"; return null; } await sleep(N_KIS_RETRY_WAITS_SEC[a] * 1000); }
+        }
+        return null;
+      };
+      for (const r of ranges) {
+        if (stopWhy) break;
+        const lo = CAL[r.s], hi = CAL[r.e], st = h.byCode.get(r.code)!;
+        let anchor = hi.replace(/-/g, "");
+        for (;;) {
+          const out = await page(r.code, lo, anchor);
+          if (out === null) break;
+          const mapped = out.filter((x) => x.stck_bsop_date).map((x) => ({ d: isoK(String(x.stck_bsop_date)), x }));
+          for (const m of mapped) {
+            if (m.d < lo || m.d > hi) continue;
+            if (!st.idx.has(m.d)) { dropped++; continue; }
+            const o = m.x;
+            fill.set(`${r.code}|${m.d}`, { stock_code: r.code, trade_date: m.d, ssts_qty: numK(o.ssts_cntg_qty), ssts_vol_rlim: numK(o.ssts_vol_rlim), ssts_tr_pbmn: numK(o.ssts_tr_pbmn), ssts_tr_pbmn_rlim: numK(o.ssts_tr_pbmn_rlim), acml_vol: numK(o.acml_vol), acml_tr_pbmn: numK(o.acml_tr_pbmn) });
+          }
+          const oldest = mapped.length ? mapped[mapped.length - 1].d : null;
+          if (!oldest || oldest <= lo || out.length < C.FR5_PAGE_ROWS) break;
+          const prev = new Date(Date.parse(oldest) - 86_400_000).toISOString().slice(0, 10).replace(/-/g, "");
+          if (prev === anchor) break;
+          anchor = prev;
+        }
+        if (Date.now() - lastCk >= 10 * 60e3 || runCalls % 500 === 0) await checkpoint("주기 저장");
+        await sleep(150);
+      }
+      await checkpoint("종료");
+      const after = await storageUsage();
+      console.log(`\n=== 수집 요약 ===\n| 항목 | 값 |\n|---|---|\n| KIS 호출 | ${runCalls} |\n| KRX 호출 | 0 |\n| 중단 사유 | ${stopWhy ?? "없음(남은 구간 없음)"} |\n| 새 행 | ${fill.size - startRows} (합계 ${fill.size}) |\n| 가격 없는 날이라 버린 행 | ${dropped} |\n| Storage 합계 전 → 후 | ${(before.total / MiB).toFixed(2)} → ${(after.total / MiB).toFixed(2)} MiB |\n| 소요 | ${((Date.now() - T0) / 60000).toFixed(1)}분 |`);
+      return;
+    }
+    // scheck: 커버리지, 월별 공매도 비중·0 비율(금지 기간 확인), 월말 계산 가능 비율, 공개 값 대조용 값
+    const miss = needSet();
+    let missDays = 0; for (const l of miss.values()) missDays += l.length;
+    console.log(`보유 공매도 행 ${fill.size}, 필요 구간(월말 K200P(PIT) × 직전 ${C.FR5_WINDOW}거래일, ${C.FR5_FROM} 이후) 중 빠진 종목-일 ${missDays}`);
+    const byMonth = new Map<string, { n: number; nz: number; sv: number; tv: number }>();
+    for (const r of fill.values()) { const m = String(r.trade_date).slice(0, 7), v = byMonth.get(m) ?? { n: 0, nz: 0, sv: 0, tv: 0 }; v.n++; if ((r.ssts_qty as number) > 0) v.nz++; v.sv += Number(r.ssts_tr_pbmn) || 0; v.tv += Number(r.acml_tr_pbmn) || 0; byMonth.set(m, v); }
+    console.log(`\n=== 월별 종목-일 수·공매도 거래 있는 비율·거래대금 대비 공매도 비중(필요 구간 종목) ===\n| 월 | 종목-일 | 공매도>0 % | 비중 % |\n|---|---|---|---|`);
+    for (const m of [...byMonth.keys()].sort()) { const v = byMonth.get(m)!; console.log(`| ${m} | ${v.n} | ${f2((v.nz / v.n) * 100)} | ${f2((v.sv / Math.max(v.tv, 1)) * 100)} |`); }
+    let nm = 0, ok = 0;
+    for (const sg of h.monthEnds) { if (sg < C.FR5_FROM) continue; const c = calIdx.get(sg); if (c === undefined) continue; for (const st of kAt(sg)) { let req = 0, got = 0; for (let k = Math.max(0, c - C.FR5_WINDOW + 1); k <= c; k++) { if (CAL[k] < C.FR5_FROM || st.idx.get(CAL[k]) === undefined) continue; req++; if (fill.has(`${st.code}|${CAL[k]}`)) got++; } nm++; if (req > 0 && got === req) ok++; } }
+    console.log(`\n월말(2016-06 이후) K200P(PIT) 종목 ${nm}건 중 신호 창(${C.FR5_WINDOW}거래일, 2016-06 이후 가격 행이 있는 날) 공매도 행 100% 보유 ${ok}건(${f2((ok / Math.max(nm, 1)) * 100)}%)`);
+    console.log(`\n=== 공개 값 대조 후보: 종목·날짜별 공매도 비중(거래량 대비 %, 거래대금 대비 %) ===\n| 종목 | 날짜 | 공매도 수량 | 거래량 | 거래량 비중% | 공매도 거래대금 | 거래대금 | 거래대금 비중% |\n|---|---|---|---|---|---|---|---|`);
+    for (const [code, d] of C.FR5_SPOT_CANDIDATES) { const r = fill.get(`${code}|${d}`); console.log(r ? `| ${code} | ${d} | ${r.ssts_qty} | ${r.acml_vol} | ${r.ssts_vol_rlim} | ${r.ssts_tr_pbmn} | ${r.acml_tr_pbmn} | ${r.ssts_tr_pbmn_rlim} |` : `| ${code} | ${d} | (없음) |`); }
+    console.log(`\n${storageLine()} | 외부 요청 0 | 쓰기 0`);
+    return;
+  }
+
   // ---- probe ----
   const key = process.env.KRX_API_KEY;
   if (!key) throw new Error("KRX_API_KEY 필요");

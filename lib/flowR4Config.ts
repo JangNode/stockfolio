@@ -48,5 +48,11 @@ export const FR5_KRX_PATHS = ["sto/stk_bydd_trd", "sto/short_bydd_trd", "sto/shr
 /** KRX 데이터 포털 JSON 후보: 개별종목 공매도 순보유잔고(30502)·거래(30102)·종합(30101). */
 export const FR5_KRX_PORTAL_BLDS = ["dbms/MDC/STAT/srt/MDCSTAT30502", "dbms/MDC/STAT/srt/MDCSTAT30102", "dbms/MDC/STAT/srt/MDCSTAT30001"] as const;
 /** 공매도 신호 창(거래일)과 수집 시작 월(사용자 지정 2016-06 이후). */
-export const FR5_WINDOW = 60;
+export const FR5_WINDOW = 80;
 export const FR5_FROM = "2016-06-01";
+export const FR5_FILL_FILE = "kis_short_r5.parquet";
+export const FR5_PAGE_ROWS = 100;
+/** 공매도 금지 기간(금융위원회 발표; 전 종목 금지). 2021-05-03~2023-11-05는 코스피200·코스닥150만 허용(부분 금지). */
+export const FR5_BAN_FULL: readonly (readonly [string, string])[] = [["2020-03-16", "2021-05-02"], ["2023-11-06", "2025-03-30"]];
+/** 공개 값 대조 후보(종목, 날짜): 공매도 비중이 보도된 날(2016~2019, 2026 중 대형주). */
+export const FR5_SPOT_CANDIDATES: readonly (readonly [string, string])[] = [["005930", "2016-06-30"], ["005930", "2018-05-04"], ["005930", "2019-08-05"], ["000660", "2018-10-30"], ["035420", "2017-11-10"], ["005380", "2019-08-05"], ["005930", "2026-09-30"]];

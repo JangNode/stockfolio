@@ -211,6 +211,13 @@ async function main(): Promise<void> {
       if (m) for (const [d, v] of m) if (d.slice(0, 7) === ym) { f += v[0]; o += v[1]; p += v[2]; n++; }
       console.log(`| ${code} | ${ym} | ${f2(f / 100)} | ${f2(o / 100)} | ${f2(p / 100)} | ${n} |`);
     }
+    console.log(`\n=== 공개 값 대조 5건 (KIS 금액 단위 백만원 → 억원 = ÷ 100) ===\n| # | 종목 | 기간 | 투자자 | 보유 값(억원) | 공개 값(억원) | 차이 | 비율 | 거래일 | 출처 |\n|---|---|---|---|---|---|---|---|---|---|`);
+    C.FR4_SPOT_PUBLIC.forEach((q, i) => {
+      const m = held.get(q.code); let sum = 0, n = 0;
+      if (m) for (const [d, v] of m) if (d >= q.from && d <= q.to) { sum += v[q.who]; n++; }
+      const mine = sum / 100;
+      console.log(`| ${i + 1} | ${q.code} | ${q.from}~${q.to} | ${["외국인", "기관", "개인"][q.who]} | ${f2(mine)} | ${q.won100m} | ${f2(mine - q.won100m)} | ${f2((mine / q.won100m) * 100)}% | ${n} | ${q.src} |`);
+    });
     console.log(`\n${storageLine()} | 외부 요청 0 | 쓰기 0`);
     return;
   }

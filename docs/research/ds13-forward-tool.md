@@ -55,3 +55,6 @@
 
 ## 8. RM1SC 서브계좌 추가 (2026-11-26)
 같은 `which=ds6fwd` 실행에서 RM1SC(코어 40% + RM1S 60%) 기록을 함께 남긴다. 정의 동결·판정 기준·시작일(2026-11-30 종가 이후 = 2026-12-01 종가부터)·출력 파일 4개(`rm1sc-forward-log.csv`·`-state.csv`·`-signals.csv`·`-stops.csv`)와 검증·정보용 점검 기록은 `rm1sc-forward-freeze.md`. DS13L·DS13M·DS6 기록과 정의·시작일은 바뀌지 않았다.
+
+## 9. FIP1C 서브계좌 추가 (2026-12-03)
+같은 `which=ds6fwd` 실행에서 FIP1C(코어 40% + FIP1 60%, 자동 회차 2 시험 366) 기록을 함께 남긴다. 정의 동결·판정 기준·시작일(2026-12-30 월말 신호 종가 이후 = 2027-01-04 예정 종가부터)·출력 파일 3개(`fip1c-forward-log.csv`·`-signals.csv`·`-holdings.csv`)와 구현·검증 기록은 `fip1c-forward-freeze.md`. DS6·DS13L·DS13M·RM1SC 기록과 정의·시작일은 바뀌지 않았다. 실행은 사용자가 "DS13 포워드 실행"이라고 할 때 토요일 08:00 KST 이후(기존과 같음), FIP1C 기록은 시작일 뒤 실행부터 쌓인다.

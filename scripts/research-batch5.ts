@@ -4974,6 +4974,39 @@ async function main(): Promise<void> {
       console.log(`[점검 4c] 의심 종목-일 0% 처리 ${suspectLog.length}건 전체: 전 거래일 행이 있는 ${consec}건 중 수익률 0 확인 ${zeroOk}건, 행이 없어 일간 수익률에서 제외되는 ${gapN}건${bad.length ? ` | 0 아님 ${bad.length}건: ${bad.slice(0, 5).join(", ")}` : ""}`);
       if (bad.length) fails.push(`0% 처리일 수익률이 0이 아닌 경우 ${bad.length}건`);
     }
+    // [점검 4d] 수급 미래 누수: 신호일 c 뒤(c+1 이후)의 수급을 모두 지워도(NaN) 기본·이웃 신호값이 같아야 한다(수급은 신호일 c 장 마감 후 확정, 체결은 c 다음 거래일 종가 — queue-20261206.md §1)
+    if ((AX4_FLOW_IDS as readonly string[]).includes(HY.id)) {
+      const fm = axFlow as unknown as Map<string, { f: Float64Array; o: Float64Array; p: Float64Array }> | null;
+      if (!fm) throw new Error("수급 파일이 로딩되지 않았다 — 중단");
+      const rngL = mulberry32(AX_RECALC_SEED + 4), pickD: number[] = [];
+      while (pickD.length < Math.min(AX_RECALC_MONTHS, days.length)) { const c = days[Math.floor(rngL() * days.length)]; if (!pickD.includes(c)) pickD.push(c); }
+      let nChk = 0, nBad = 0, nFutureDays = 0;
+      for (const [, ch] of [["기본", {}] as [string, Partial<AxP>], ...HY.nbs.filter(([, c2]) => c2.n === undefined)]) {
+        const P = { ...HY.P0, ...ch };
+        for (const c of pickD) {
+          const Pe = axEff(HY, c, P), members = rank200(c).list;
+          fpdMemo.clear();
+          const before = members.map((s) => axScore(HY, s, c, Pe));
+          const saved = new Map<string, { f: Float64Array; o: Float64Array; p: Float64Array }>();
+          for (const s of members) {
+            const fl = fm.get(s.code);
+            if (!fl) continue;
+            saved.set(s.code, fl);
+            for (let k = c + 1; k < nCal; k++) if (Number.isFinite(fl.f[k]) || Number.isFinite(fl.o[k]) || Number.isFinite(fl.p[k])) nFutureDays++;
+            const m = { f: fl.f.slice(), o: fl.o.slice(), p: fl.p.slice() };
+            m.f.fill(Number.NaN, c + 1); m.o.fill(Number.NaN, c + 1); m.p.fill(Number.NaN, c + 1);
+            fm.set(s.code, m);
+          }
+          fpdMemo.clear();
+          const after = members.map((s) => axScore(HY, s, c, Pe));
+          for (const [code, fl] of saved) fm.set(code, fl);
+          fpdMemo.clear();
+          members.forEach((_, k) => { nChk++; if (!(Object.is(before[k], after[k]) || before[k] === after[k])) nBad++; });
+        }
+      }
+      console.log(`[점검 4d] 수급 미래 누수(${HY.id}): 무작위 월말 ${pickD.length}개 × (기본 + 창 이웃) 종목 ${nChk}건 비교(신호일 뒤 수급 ${nFutureDays}종목-일을 지우고 다시 계산) → 값이 달라진 것 ${nBad}건`);
+      if (nBad) fails.push(`수급 미래 누수 의심 ${nBad}건`);
+    }
     // [점검 5] 독립 재계산: 신호값·순위·선정을 별도 구현(날짜 문자열·행 맵·월말 날짜를 CAL에서 다시 도출)으로 계산해 모듈과 대조
     {
       const rngA = mulberry32(AX_RECALC_SEED);

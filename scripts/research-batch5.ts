@@ -3021,11 +3021,12 @@ async function main(): Promise<void> {
       }
       return null;
     };
+    // AGR: 최신 사업보고서는 신호일 이전 접수·STALE일 이내, 전년 사업보고서는 접수일이 최신 보고서 접수일 이전이면 나이와 무관(전년 값은 한 해 전 보고서에 그대로 있다)
     const agrAt = (code: string, d: string): number | null => {
-      const u = usable(code, d).filter((x) => x.ord === 4);
+      const u = usable(code, d).filter((x) => x.ord === 4), all4 = (byCode.get(code) ?? []).filter((x) => x.ord === 4);
       for (const fs of ["CFS", "OFS"]) {
         const a = u.filter((x) => x.fs === fs).sort((x, y) => y.y - x.y);
-        const l = a[0], p = l ? a.find((x) => x.y === l.y - 1) : undefined;
+        const l = a[0], p = l ? all4.filter((x) => x.fs === fs && x.y === l.y - 1 && x.rcept < l.rcept).sort((x, y) => (x.rcept < y.rcept ? 1 : -1))[0] : undefined;
         if (l && p && l.assets !== null && p.assets !== null && p.assets > 0) return l.assets / p.assets - 1;
       }
       return null;

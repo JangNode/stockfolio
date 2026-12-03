@@ -70,7 +70,7 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
   if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx|ax)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo" || MODE === "axinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
@@ -2974,6 +2974,81 @@ async function main(): Promise<void> {
   if (MODE === "inttest") {
     await intradayTest(h, label, { dates: h.bhP.dates, ret: h.bhP.ret }, Number(process.env.B5_TRIAL ?? "318"));
     console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | 외부 요청 0 | DART·KIS 호출 0`);
+    return;
+  }
+  if (MODE === "axdata") {
+    // 회차 3 재무 데이터 확인(집계만, 수익·신호 성과 계산 없음): docs/research/r3-fin-data-check.md. R fin.parquet의 매출액(rev_*)·자산총계(assets_c) 확보율과 K200P(PIT) 월말 계산 가능 비율.
+    await loadEqTables();
+    const { fin } = await loadRoeReps();
+    const isoD = (d: unknown): string => { const x = String(d ?? ""); return /^\d{8}$/.test(x) ? `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6)}` : x.slice(0, 10); };
+    const nn = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    console.log(`\n=== [A0] R fin.parquet 구성 ===\n${fin.length}행, 열 ${Object.keys(fin[0]).join(",")}`);
+    const yrs = [...new Set(fin.map((r) => String(r.bsns_year)))].sort();
+    console.log(`사업연도 범위 ${yrs[0]}~${yrs[yrs.length - 1]} | 접수일 범위 ${fin.map((r) => isoD(r.rcept_dt)).filter((x) => x).sort()[0]}~${fin.map((r) => isoD(r.rcept_dt)).sort().pop()}`);
+    console.log(`\n=== [A1] 사업연도 × 보고서 종류별 값 확보율(%, 그 보고서 종류 안 행 기준; 매출 당기 rev_c · 매출 누적 rev_a · 매출 전기 rev_p · 매출 전기누적 rev_pa · 자산총계 assets_c) ===\n| 사업연도 | 보고서 | 행 | rev_c | rev_a | rev_p | rev_pa | assets_c |\n|---|---|---|---|---|---|---|---|`);
+    for (const y of yrs) for (const rc of ["11013", "11012", "11014", "11011"]) {
+      const rows = fin.filter((r) => String(r.bsns_year) === y && String(r.reprt_code) === rc);
+      if (!rows.length) continue;
+      const pc = (k: string): string => f2((rows.filter((r) => nn(r[k]) !== null).length / rows.length) * 100);
+      console.log(`| ${y} | ${rc} | ${rows.length} | ${pc("rev_c")} | ${pc("rev_a")} | ${pc("rev_p")} | ${pc("rev_pa")} | ${pc("assets_c")} |`);
+    }
+    type Rp = { fs: string; y: number; ord: number; rcept: string; rev: number | null; revPrev: number | null; assets: number | null };
+    const ordOf: Record<string, number> = { "11013": 1, "11012": 2, "11014": 3, "11011": 4 };
+    const byCode = new Map<string, Rp[]>();
+    for (const r of fin) {
+      const rc = String(r.reprt_code), add = rc === "11012" || rc === "11014";
+      const x: Rp = { fs: String(r.fs_div), y: Number(r.bsns_year), ord: ordOf[rc] ?? 0, rcept: isoD(r.rcept_dt), rev: nn(add ? r.rev_a : r.rev_c), revPrev: nn(add ? r.rev_pa : r.rev_p), assets: nn(r.assets_c) };
+      const k = String(r.stock_code);
+      (byCode.get(k) ?? byCode.set(k, []).get(k) as Rp[]).push(x);
+    }
+    const MS = 86_400_000, STALE = 400;
+    // 같은 (사업연도, 보고서 종류, fs)의 정정본이 있으면 신호일 전에 접수된 것 중 가장 늦은 것
+    const usable = (code: string, d: string): Rp[] => {
+      const best = new Map<string, Rp>();
+      for (const x of byCode.get(code) ?? []) {
+        if (!(x.rcept < d) || (Date.parse(d) - Date.parse(x.rcept)) / MS > STALE) continue;
+        const k = `${x.y}|${x.ord}|${x.fs}`, b = best.get(k);
+        if (!b || x.rcept > b.rcept) best.set(k, x);
+      }
+      return [...best.values()];
+    };
+    const sgrAt = (code: string, d: string): number | null => {
+      const u = usable(code, d);
+      for (const fs of ["CFS", "OFS"]) {
+        const l = u.filter((x) => x.fs === fs).sort((a, b) => b.y - a.y || b.ord - a.ord)[0];
+        if (l && l.rev !== null && l.revPrev !== null && l.revPrev > 0) return l.rev / l.revPrev - 1;
+        if (l) continue;
+      }
+      return null;
+    };
+    const agrAt = (code: string, d: string): number | null => {
+      const u = usable(code, d).filter((x) => x.ord === 4);
+      for (const fs of ["CFS", "OFS"]) {
+        const a = u.filter((x) => x.fs === fs).sort((x, y) => y.y - x.y);
+        const l = a[0], p = l ? a.find((x) => x.y === l.y - 1) : undefined;
+        if (l && p && l.assets !== null && p.assets !== null && p.assets > 0) return l.assets / p.assets - 1;
+      }
+      return null;
+    };
+    const mes = monthEndIdx.filter((c) => CAL[c] >= "2011-01-31");
+    const per = new Map<string, { m: number; n: number; sg: number; ag: number }>(), months: { d: string; n: number; sg: number; ag: number }[] = [];
+    for (const c of mes) {
+      const d = CAL[c], codes = rank200(c).list.map((s2) => s2.code);
+      let sg = 0, ag = 0;
+      for (const code of codes) { if (sgrAt(code, d) !== null) sg++; if (agrAt(code, d) !== null) ag++; }
+      months.push({ d, n: codes.length, sg, ag });
+      const y = d.slice(0, 4), e = per.get(y) ?? { m: 0, n: 0, sg: 0, ag: 0 };
+      e.m++; e.n += codes.length; e.sg += sg; e.ag += ag; per.set(y, e);
+    }
+    console.log(`\n=== [A2] K200P(PIT) 월말 계산 가능 비율(연도별 월말 평균 %, 신호일 이전 접수·${STALE}일 이내 보고서만): SGR = 최신 보고서의 누적 매출 ÷ 전년 동기 누적 − 1(전기 > 0) · AGR = 최신 사업보고서 자산총계 ÷ 전년 사업보고서 자산총계 − 1(둘 다 있어야 함, 같은 fs) ===\n| 연도 | 월수 | 월평균 K200P | SGR 계산 가능 % | AGR 계산 가능 % |\n|---|---|---|---|---|`);
+    for (const [y, e] of [...per.entries()].sort()) console.log(`| ${y} | ${e.m} | ${f2(e.n / e.m)} | ${f2((e.sg / e.n) * 100)} | ${f2((e.ag / e.n) * 100)} |`);
+    const firstOk = (key: "sg" | "ag", th: number): string => { for (let i = 0; i < months.length; i++) if (months.slice(i).every((m) => m[key] / m.n >= th)) return months[i].d; return "없음"; };
+    const minAfter = (key: "sg" | "ag", from: string): number => Math.min(...months.filter((m) => m.d >= from).map((m) => m[key]));
+    const f60s = firstOk("sg", 0.6), f60a = firstOk("ag", 0.6);
+    console.log(`\n=== [A3] 시작 가능 월말(계산 가능 비율 60% 이상이 처음 되고 이후 계속 유지되는 첫 월말; 회차 1·2·ROE 기준과 같은 60%) ===\nSGR ${f60s}(그 뒤 월별 최소 계산 가능 종목 ${f60s === "없음" ? "-" : minAfter("sg", f60s)}개) | AGR ${f60a}(그 뒤 월별 최소 계산 가능 종목 ${f60a === "없음" ? "-" : minAfter("ag", f60a)}개)`);
+    const pick = months.filter((m) => /-(04|05|12)-/.test(m.d.slice(4)) || m.d.endsWith("-01-31") || m.d.endsWith("-03-31")).filter((m) => m.d >= "2015-01-01" && m.d < "2018-01-01");
+    console.log(`2015~2017 일부 월말: ${pick.map((m) => `${m.d} K200P ${m.n} SGR ${m.sg} AGR ${m.ag}`).join(" | ")}`);
+    console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | 외부 요청 0 | DART·KRX·KIS 호출 0`);
     return;
   }
   if (MODE === "qdata") {

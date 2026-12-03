@@ -1,0 +1,27 @@
+// 연구 회차 4 수급 수집(scripts/flow-r4.ts) 기준값. 사용자 지정(2026-12-03) 또는 기존 수급 수집 규칙을 그대로 따른다.
+
+/** 가능성 점검 표본: 월말 K200P 소속 종목 N개 × 월 4개(각 1개월 구간, 호출 1회 = 최대 30거래일). */
+export const FR4_SAMPLE_STOCKS = 20;
+export const FR4_SAMPLE_MONTHS = ["2011-06", "2016-06", "2021-06", "2026-06"] as const;
+/** 표본에 가능하면 넣을 '이후 상장폐지·거래 소멸' 종목 수(그 달 소속 종목 중, 없으면 있는 만큼). 상장폐지 판정: 마지막 가격일이 데이터 끝보다 이 일수 이상 앞. */
+export const FR4_SAMPLE_ENDED_MIN = 6;
+export const FR4_ENDED_GRACE_DAYS = 14;
+export const FR4_SAMPLE_SEED = 20261203;
+/** KRX 가능성 점검 호출 상한(사용자 지정 상한 1만 건과 별개의 점검용 상한)과, 수집 중단 기준(사용자 지정). */
+export const FR4_KRX_PROBE_CAP = 10;
+export const FR4_STOP_CALLS = 10_000;
+export const FR4_STOP_NEW_FILES_MIB = 60;
+/** KRX 후보 경로: 2026-10-19 프로브에서 이미 404였던 4개(sto/invstr_bydd_trd, sto/stk_invstr_trd, sto/stk_bydd_invstr, idx/kospi_invstr_dd_trd)는 제외. 첫 항목은 인증 대조용(알려진 일별매매정보). */
+export const FR4_KRX_PATHS = ["sto/stk_bydd_trd", "sto/invstr_trd_bydd", "sto/stk_invstr_bydd_trd", "sto/stk_bydd_invstr_trd", "sto/inv_bydd_trd", "sto/stk_trd_invstr", "sto/kospi_invstr_bydd_trd", "sto/stk_invst_bydd_trd"] as const;
+export const FR4_KRX_BASE = "https://data-dbg.krx.co.kr/svc/apis";
+export const FR4_KRX_BASDD = "20261016";
+export const FR4_KRX_GAP_MS = 300;
+/** 수급 신호에 쓰는 가장 긴 거래일 창(월말 신호일 포함 직전 N거래일). 필요 종목-일 계산에 쓴다. */
+export const FR4_LOOKBACK_DAYS = 60;
+/** 필요 구간 계산 시작일(회차 4 첫 월말은 2011-01 이후). */
+export const FR4_NEED_FROM = "2011-01-01";
+/** 구간 병합 간격(거래일)과 호출 1회 행 수: 기존 N 연구 수급 보완과 같다. */
+export const FR4_GAP_MERGE = 20;
+export const FR4_PAGE_ROWS = 30;
+/** 저장 용량 추정용 행당 바이트(기존 정리본 18.27 MiB / 1.44M행 ≈ 13.3B에 여유 포함, 새 행은 6열). */
+export const FR4_BYTES_PER_ROW = 24;

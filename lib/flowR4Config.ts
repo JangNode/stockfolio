@@ -16,8 +16,8 @@ export const FR4_KRX_PATHS = ["sto/stk_bydd_trd", "sto/invstr_trd_bydd", "sto/st
 export const FR4_KRX_BASE = "https://data-dbg.krx.co.kr/svc/apis";
 export const FR4_KRX_BASDD = "20261016";
 export const FR4_KRX_GAP_MS = 300;
-/** 수급 신호에 쓰는 가장 긴 거래일 창(월말 신호일 포함 직전 N거래일). 필요 종목-일 계산에 쓴다. */
-export const FR4_LOOKBACK_DAYS = 60;
+/** 수급 신호에 쓰는 가장 긴 거래일 창(회차 4 이웃값 창 75거래일 + 여유, 월말 신호일 포함 직전 N거래일). 필요 종목-일 계산에 쓴다. */
+export const FR4_LOOKBACK_DAYS = 80;
 /** 필요 구간 계산 시작일(회차 4 첫 월말은 2011-01 이후). */
 export const FR4_NEED_FROM = "2011-01-01";
 /** 구간 병합 간격(거래일)과 호출 1회 행 수: 기존 N 연구 수급 보완과 같다. */

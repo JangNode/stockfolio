@@ -393,7 +393,7 @@ async function collectNi(keys: PoolKey[]): Promise<void> {
 }
 
 // ---- 회차 4 재무 보강: 같은 보고서(XBRL)에서 총자산(기말)·매출액·영업이익(당기 누적·전년 같은 기간 누적)을 파싱해 새 파일에 쓴다 ----
-const AR_COLS: ColDef[] = [["rcept_no", "STRING"], ["corp_code", "STRING"], ["stock_code", "STRING"], ["kind", "STRING"], ["bsns_year", "STRING"], ["period_end", "STRING"], ["rcept_dt", "STRING"], ["basis", "STRING"], ["assets_total", "DOUBLE"], ["rev_ytd", "DOUBLE"], ["rev_prev_ytd", "DOUBLE"], ["oi_ytd", "DOUBLE"], ["oi_prev_ytd", "DOUBLE"], ["rev_tag", "STRING"], ["oi_tag", "STRING"], ["ar_status", "STRING"]].map(([name, type]) => ({ name, type: type as "STRING" | "DOUBLE" }));
+const AR_COLS: ColDef[] = [["rcept_no", "STRING"], ["corp_code", "STRING"], ["stock_code", "STRING"], ["kind", "STRING"], ["bsns_year", "STRING"], ["period_end", "STRING"], ["rcept_dt", "STRING"], ["basis", "STRING"], ["assets_total", "DOUBLE"], ["rev_ytd", "DOUBLE"], ["rev_prev_ytd", "DOUBLE"], ["rev_months", "DOUBLE"], ["oi_ytd", "DOUBLE"], ["oi_prev_ytd", "DOUBLE"], ["oi_months", "DOUBLE"], ["rev_tag", "STRING"], ["oi_tag", "STRING"], ["ar_status", "STRING"]].map(([name, type]) => ({ name, type: type as "STRING" | "DOUBLE" }));
 const numOf = (v: string): number => Number(v.replace(/,/g, ""));
 /** 기말 시점 값(총자산): 지정한 기준(연결·차원 없음·별도)에서 태그 우선순위대로. */
 function pickInstant(facts: RFact[], periodEnd: string, kinds: readonly (typeof KIND_ORDER)[number][], locals: readonly string[]): number | null {
@@ -404,7 +404,7 @@ function pickInstant(facts: RFact[], periodEnd: string, kinds: readonly (typeof 
   return null;
 }
 /** 기간 값(매출·영업이익): pickNi와 같은 규칙(당기 누적 = 기말이 보고서 기말, 길이 VEQ_NI_MIN_DAYS~MAX_DAYS 중 가장 긴 것; 전년 = 전년 같은 월말 기말이고 길이 차 ≤ VEQ_NI_PREV_DAY_TOL). 태그는 우선순위대로. */
-function pickDuration(facts: RFact[], periodEnd: string, kinds: readonly (typeof KIND_ORDER)[number][], locals: readonly string[]): { ytd: number | null; prev: number | null; tag: string | null } {
+function pickDuration(facts: RFact[], periodEnd: string, kinds: readonly (typeof KIND_ORDER)[number][], locals: readonly string[]): { ytd: number | null; prev: number | null; tag: string | null; months: number | null } {
   const prevEnd = lastDayOfMonth(Number(periodEnd.slice(0, 4)) - 1, Number(periodEnd.slice(5, 7)));
   for (const kind of kinds) for (const loc of locals) {
     const dur = facts.filter((f) => f.local === loc && f.start !== undefined && ctxKind(f.dims) === kind);
@@ -414,9 +414,9 @@ function pickDuration(facts: RFact[], periodEnd: string, kinds: readonly (typeof
     if (!Number.isFinite(v)) continue;
     const pv = dur.filter((f) => f.end === prevEnd && Math.abs(daysBetween(f.start as string, f.end) - len) <= VEQ_NI_PREV_DAY_TOL)[0];
     const pvv = pv ? numOf(pv.value) : Number.NaN;
-    return { ytd: v, prev: Number.isFinite(pvv) ? pvv : null, tag: loc };
+    return { ytd: v, prev: Number.isFinite(pvv) ? pvv : null, tag: loc, months: Math.round(len / 30.4) };
   }
-  return { ytd: null, prev: null, tag: null };
+  return { ytd: null, prev: null, tag: null, months: null };
 }
 async function collectAr(keys: PoolKey[], MODE: string): Promise<void> {
   const today = kstDate();
@@ -441,7 +441,7 @@ async function collectAr(keys: PoolKey[], MODE: string): Promise<void> {
     const resp = await dartGet((key) => `${DART}/fnlttXbrl.xml?crtfc_key=${key}&rcept_no=${x.r.rcept_no}&reprt_code=${reprtOf(x.k, x.m)}`);
     const locals = new Map<string, number>();
     if (!resp) return { row: null, locals };
-    const mkRow = (st: string, v: Partial<Record<string, number | string | null>>): Row => ({ rcept_no: String(x.r.rcept_no), corp_code: String(x.r.corp_code), stock_code: String(x.r.stock_code), kind: x.k, bsns_year: String(x.r.bsns_year), period_end: x.pe, rcept_dt: String(x.r.rcept_dt), basis: null, assets_total: null, rev_ytd: null, rev_prev_ytd: null, oi_ytd: null, oi_prev_ytd: null, rev_tag: null, oi_tag: null, ar_status: st, ...v } as Row);
+    const mkRow = (st: string, v: Partial<Record<string, number | string | null>>): Row => ({ rcept_no: String(x.r.rcept_no), corp_code: String(x.r.corp_code), stock_code: String(x.r.stock_code), kind: x.k, bsns_year: String(x.r.bsns_year), period_end: x.pe, rcept_dt: String(x.r.rcept_dt), basis: null, assets_total: null, rev_ytd: null, rev_prev_ytd: null, rev_months: null, oi_ytd: null, oi_prev_ytd: null, oi_months: null, rev_tag: null, oi_tag: null, ar_status: st, ...v } as Row);
     if (!resp.zip) return resp.status === "014" || resp.status === "013" ? { row: mkRow("xbrl_014", {}), locals } : { row: null, locals };
     const p = parseInst(resp.buf, VEQ_AR_BROAD);
     if ("error" in p) return { row: null, locals };
@@ -449,7 +449,7 @@ async function collectAr(keys: PoolKey[], MODE: string): Promise<void> {
     for (const f of p.facts) if (/Revenue|Sales/i.test(f.local) && ((f.start === undefined) === false) && f.end === x.pe && ks.includes(ctxKind(f.dims) as (typeof KIND_ORDER)[number])) locals.set(f.local, (locals.get(f.local) ?? 0) + 1);
     const a = pickInstant(p.facts, x.pe, ks, VEQ_AR_ASSETS_LOCALS), rv = pickDuration(p.facts, x.pe, ks, VEQ_AR_REV_LOCALS), oi = pickDuration(p.facts, x.pe, ks, VEQ_AR_OI_LOCALS);
     const basis = String(x.r.eq_total_basis ?? "");
-    return { row: mkRow(a === null && rv.ytd === null && oi.ytd === null ? "none" : "ok", { basis: basis || null, assets_total: a, rev_ytd: rv.ytd, rev_prev_ytd: rv.prev, oi_ytd: oi.ytd, oi_prev_ytd: oi.prev, rev_tag: rv.tag, oi_tag: oi.tag }), locals };
+    return { row: mkRow(a === null && rv.ytd === null && oi.ytd === null ? "none" : "ok", { basis: basis || null, assets_total: a, rev_ytd: rv.ytd, rev_prev_ytd: rv.prev, rev_months: rv.months, oi_ytd: oi.ytd, oi_prev_ytd: oi.prev, oi_months: oi.months, rev_tag: rv.tag, oi_tag: oi.tag }), locals };
   };
 
   const today0 = today;

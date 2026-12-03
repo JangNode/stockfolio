@@ -8260,7 +8260,12 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     // LV1·MV1 일간 상관용: DS6 위성 LV1(lv1Of)과 DS13M의 MV1(최소분산) 일별 계열(같은 코드·캐시)
     const lv1Run = lv1Of(1).run, mv1Run = d13Of("MV1", cN, Wx).base.low;
     // ---- [R5] 나란히 비교 ----
-    const cmpRows: { nm: string; run: { dates: string[]; ret: number[] } }[] = [{ nm: "069500", run: { dates: h.bhP.dates, ret: h.bhP.ret } }, { nm: "DS6", run: b6.res.run }, { nm: "DS13L", run: d13.base.res.run }, { nm: "RM1SC", run: rm1sc.res.run }, { nm: HY.id, run: mxRun }, { nm: (HY.id + "C"), run: mcRun }];
+    // 회차 2 재개 후(멈춤 조건 ① 변경, queue-20261204.md §4): FIP1C를 같은 시작일로 새로 계산해 비교·상관표에 넣는다(FIP1 자신은 제외).
+    const fipcRun: { dates: string[]; ret: number[] } | null = AX2_HYPS[HY.id] && HY.id !== "FIP1" ? (() => {
+      const f1 = AX2_HYPS.FIP1, fs1 = runS(mkAX(f1, "FIP1-cmp", f1.P0, []), f1.P0, cN, null, { lag: 1, detail: true });
+      return combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(fs1)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
+    })() : null;
+    const cmpRows: { nm: string; run: { dates: string[]; ret: number[] } }[] = [{ nm: "069500", run: { dates: h.bhP.dates, ret: h.bhP.ret } }, { nm: "DS6", run: b6.res.run }, { nm: "DS13L", run: d13.base.res.run }, { nm: "RM1SC", run: rm1sc.res.run }, { nm: HY.id, run: mxRun }, { nm: (HY.id + "C"), run: mcRun }, ...(fipcRun ? [{ nm: "FIP1C", run: fipcRun }] : [])];
     console.log(`\n=== [R5] 같은 데이터(보정 적용 + 의심 종목-일 0% 처리) 기준 나란히 비교 (CAGR % / MDD %; 같은 시작일 ${from}~, 세 구간, DS13L·RM1SC는 같은 시작일로 새로 계산; DS6은 일별 40:60 재조정, 나머지는 월 1회 재조정) ===`);
     console.log(`| 구간 | ${cmpRows.map((r) => r.nm).join(" | ")} |\n|---|${cmpRows.map(() => "---").join("|")}|`);
     for (const [nm, w] of Wx.ALL) console.log(`| ${nm} | ${cmpRows.map((r) => `${f2(h.st(r.run, w).cagr)} / ${f2(h.st(r.run, w).mdd)}`).join(" | ")} |`);
@@ -8302,7 +8307,7 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
         const coreRel = sliceSl(coreOf(2, undefined, 1, {}).sl, from), cr1 = combineN([coreRel, slFromRun(r1)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
         rel.push(mkSer(rid, r1), mkSer(rid + "C", cr1));
       }
-      const ser = [mkSer(HY.id, mxRun), mkSer((HY.id + "C"), mcRun), ...rel, mkSer("RM1", rm1Run), mkSer("LV1", lv1Run), mkSer("MV1", mv1Run), mkSer("DS13L", d13.base.res.run), mkSer("RM1SC", rm1sc.res.run), mkSer("DS6", b6.res.run), mkSer("069500", { dates: h.bhP.dates, ret: h.bhP.ret })];
+      const ser = [mkSer(HY.id, mxRun), mkSer((HY.id + "C"), mcRun), ...rel, ...(fipcRun ? [mkSer("FIP1C", fipcRun)] : []), mkSer("RM1", rm1Run), mkSer("LV1", lv1Run), mkSer("MV1", mv1Run), mkSer("DS13L", d13.base.res.run), mkSer("RM1SC", rm1sc.res.run), mkSer("DS6", b6.res.run), mkSer("069500", { dates: h.bhP.dates, ret: h.bhP.ret })];
       const dd = mxRun.dates.filter((d) => d >= from && ser.every((x) => x.m.has(d)));
       const corr = (x: Map<string, number>, y: Map<string, number>): number => { const xs = dd.map((d) => x.get(d) as number), ys = dd.map((d) => y.get(d) as number), n = xs.length, mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i2 = 0; i2 < n; i2++) { sxy += (xs[i2] - mx) * (ys[i2] - my); sxx += (xs[i2] - mx) ** 2; syy += (ys[i2] - my) ** 2; } return sxy / Math.sqrt(sxx * syy); };
       console.log(`공통 ${dd.length}일(${dd[0]}~)`);

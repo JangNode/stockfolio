@@ -2144,7 +2144,9 @@ async function main(): Promise<void> {
     const rk = rank200(c), e: { code: string; x: number; r: number }[] = [], asc = hy.asc !== rev;
     for (const s of rk.list) { const x = axScore(hy, s, c, PP); if (Number.isFinite(x)) e.push({ code: s.code, x, r: rk.rank.get(s.code) as number }); }
     e.sort(asc ? (a, b) => a.x - b.x || a.r - b.r : (a, b) => b.x - a.x || a.r - b.r);
-    const out = e.map(({ code, x }) => ({ code, x }));
+    let out = e.map(({ code, x }) => ({ code, x }));
+    // 이웃 파라미터로 계산 가능한 종목이 목표 종목 수 미만이면 그 신호일엔 기본 파라미터로 대신 계산한다(queue-20261204.md §4 DBT1 보완; 기본 파라미터 자체의 부족은 보완하지 않는다 — 데이터 문제로 건너뜀).
+    if (out.length < P.n && (PP.a !== hy.P0.a || PP.minA !== hy.P0.minA || PP.b !== hy.P0.b || PP.minB !== hy.P0.minB)) out = axList(hy, c, { ...P, a: hy.P0.a, minA: hy.P0.minA, b: hy.P0.b, minB: hy.P0.minB }, rev);
     axMemo.set(key, out);
     return out;
   };
@@ -4499,7 +4501,9 @@ async function main(): Promise<void> {
       const rngA = mulberry32(AX_RECALC_SEED);
       const indep = (c: number, P: AxP, held: ReadonlySet<string>, rev = false): { list: { code: string; x: number }[]; tg: Map<string, number> } => {
         const rk = rank200(c), dc = CAL[c], e: { code: string; x: number; mc: number }[] = [], asc = HY.asc !== rev, Pe = axEff(HY, c, P);
-        for (const s of rk.list) { const x = axIndep(HY, s, c, Pe); if (Number.isFinite(x)) e.push({ code: s.code, x, mc: s.mcapRow[s.idx.get(dc) as number] }); }
+        const fill = (Pp: AxP): void => { e.length = 0; for (const s of rk.list) { const x = axIndep(HY, s, c, Pp); if (Number.isFinite(x)) e.push({ code: s.code, x, mc: s.mcapRow[s.idx.get(dc) as number] }); } };
+        fill(Pe);
+        if (e.length < P.n && (Pe.a !== HY.P0.a || Pe.minA !== HY.P0.minA || Pe.b !== HY.P0.b || Pe.minB !== HY.P0.minB)) fill({ ...Pe, a: HY.P0.a, minA: HY.P0.minA, b: HY.P0.b, minB: HY.P0.minB });
         e.sort((a, b) => (asc ? a.x - b.x : b.x - a.x) || b.mc - a.mc || (a.code < b.code ? -1 : 1));
         const rankOf = new Map(e.map((x, k) => [x.code, k + 1])), chosen: string[] = [];
         for (const code of [...held].filter((code) => (rankOf.get(code) ?? Infinity) <= P.keepRank).sort((a, b) => (rankOf.get(a) as number) - (rankOf.get(b) as number))) if (chosen.length < P.n) chosen.push(code);

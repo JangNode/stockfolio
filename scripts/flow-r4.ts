@@ -459,6 +459,8 @@ async function main(): Promise<void> {
     console.log(`\n월말(2016-06 이후) K200P(PIT) 종목 ${nm}건 중 신호 창(${C.FR5_WINDOW}거래일, 2016-06 이후 가격 행이 있는 날) 공매도 행 100% 보유 ${ok}건(${f2((ok / Math.max(nm, 1)) * 100)}%)`);
     console.log(`\n=== 공개 값 대조 후보: 종목·날짜별 공매도 비중(거래량 대비 %, 거래대금 대비 %) ===\n| 종목 | 날짜 | 공매도 수량 | 거래량 | 거래량 비중% | 공매도 거래대금 | 거래대금 | 거래대금 비중% |\n|---|---|---|---|---|---|---|---|`);
     for (const [code, d] of C.FR5_SPOT_CANDIDATES) { const r = fill.get(`${code}|${d}`); console.log(r ? `| ${code} | ${d} | ${r.ssts_qty} | ${r.acml_vol} | ${r.ssts_vol_rlim} | ${r.ssts_tr_pbmn} | ${r.acml_tr_pbmn} | ${r.ssts_tr_pbmn_rlim} |` : `| ${code} | ${d} | (없음) |`); }
+    console.log(`\n=== 시장 합계 대조용: 수집 종목(K200P 신호 창 종목)의 날짜별 공매도 거래대금 합(억원)·그날 거래대금 대비 % ===\n| 날짜 | 종목 수 | 공매도 거래대금 합(억원) | 거래대금 합(억원) | 비중 % |\n|---|---|---|---|---|`);
+    for (const d of ["2018-10-30", "2019-08-05", "2026-09-30"]) { let n = 0, sv = 0, tv = 0; for (const r of fill.values()) if (r.trade_date === d) { n++; sv += Number(r.ssts_tr_pbmn) || 0; tv += Number(r.acml_tr_pbmn) || 0; } console.log(`| ${d} | ${n} | ${f2(sv / 1e8)} | ${f2(tv / 1e8)} | ${f2((sv / Math.max(tv, 1)) * 100)} |`); }
     console.log(`\n${storageLine()} | 외부 요청 0 | 쓰기 0`);
     return;
   }

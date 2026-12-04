@@ -26,7 +26,7 @@ export const AX5_SHORT_B_MIN = 16;
 /** 시작 월말: 공매도 거래 파일 시작(2016-06-01) 뒤 신호 창 75거래일이 처음 채워지는 월말. */
 export const AX5_SHORT_START = "2016-09-30";
 /** 재무 가설 시작 월말(보강 재무 K200P(PIT) 월말 계산 가능 비율 60% 유지, 시험 전 점검 결과로 queue-20261207.md에 고정). */
-export const AX5_FIN_START: Record<string, string> = { OPS1: "2014-09-30", DOI1: "2014-09-30", OQM1: "2014-09-30", NIG1: "2014-09-30", OAR1: "2014-09-30" };
+export const AX5_FIN_START: Record<string, string> = { OPS1: "2014-09-30", DOI1: "2011-04-29", OQM1: "2012-08-31", NIG1: "2011-05-31", OAR1: "2016-08-31" };
 export const AX5_HYPS: Record<string, AxHyp> = {
   // 공매도(거래 기준, 잔고 자료 없음) — 시작 2016-09-30, C-2 구간
   SVR1: { id: "SVR1", name: "공매도 거래 비중", trial: 425, asc: true, startSignal: AX5_SHORT_START, P0: { n: 30, keepRank: 60, a: 60, minA: 48, b: 0, minB: 0 }, nbs: [...N, ...W60] },

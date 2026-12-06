@@ -3735,6 +3735,17 @@ async function main(): Promise<void> {
       for (let i = 0; i < months.length; i++) if (months.slice(i).every((m) => m.ok[k] / m.n >= 0.6)) { first = months[i].d; mn = Math.min(...months.slice(i).map((m) => m.ok[k])); break; }
       console.log(`${nm} ${first}(최소 ${mn}종목)`);
     });
+    // 회차 7 DPG1 시작일 점검(집계만, 성과 계산 없음): 배당 수집본(research/dividend/dividend.parquet)에서 보통주 주당 배당금(당기)·전기가 모두 > 0인 K200P(PIT) 월말 비율.
+    await loadDiv();
+    const dpgMonths: { d: string; n: number; ok: number }[] = [];
+    for (const c of mes) {
+      const d = CAL[c], rk = rank200(c).list; let ok = 0;
+      for (const s2 of rk) { const r = divAt(s2.code, d, 400); if (r.why === "ok" && r.dps !== undefined && r.dps > 0 && r.d1 !== undefined && r.d1 !== null && r.d1 > 0) ok++; }
+      dpgMonths.push({ d, n: rk.length, ok });
+    }
+    console.log(`\n=== [A4] DPG1 K200P(PIT) 월말 계산 가능 비율(연도별 월말 평균 %, 접수일 < 신호일·400일 이내 보고서, 당기·전기 보통주 주당 배당금 모두 > 0) ===\n| 연도 | 월수 | DPG |\n|---|---|---|`);
+    for (const y of [...new Set(dpgMonths.map((m) => m.d.slice(0, 4)))].sort()) { const ms = dpgMonths.filter((m) => m.d.startsWith(y)); console.log(`| ${y} | ${ms.length} | ${f2((ms.reduce((a, m) => a + m.ok, 0) / ms.reduce((a, m) => a + m.n, 0)) * 100)} |`); }
+    { let first = "없음", mn = 0; for (let i = 0; i < dpgMonths.length; i++) if (dpgMonths.slice(i).every((m) => m.ok / m.n >= 0.6)) { first = dpgMonths[i].d; mn = Math.min(...dpgMonths.slice(i).map((m) => m.ok)); break; } console.log(`DPG1 시작 가능 월말(60% 이상 유지) ${first}(최소 ${mn}종목)`); const low = dpgMonths.filter((m) => m.d >= "2016-01-01" && m.ok / m.n < 0.6); console.log(`  2016-01 이후 60% 미만인 월 ${low.length}개: ${low.slice(0, 30).map((m) => `${m.d.slice(0, 7)}(${f2((m.ok / m.n) * 100)})`).join(", ")}`); }
     console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | 외부 요청 0 | DART·KRX·KIS 호출 0`);
     return;
   }

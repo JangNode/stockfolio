@@ -2262,11 +2262,13 @@ async function main(): Promise<void> {
     }
     if (hy.id === "TLN1") {
       if (c - P.a < 0) return Number.NaN;
-      let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
-      for (let k = c - P.a + 1; k <= c; k++) { const i = s.idx.get(CAL[k]); if (i === undefined || !(cl[i] > 0)) continue; const x = k - (c - P.a + 1), y = Math.log(cl[i]); n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; }
-      if (n < P.minA) return Number.NaN;
-      const vx = n * sxx - sx * sx, vy = n * syy - sy * sy, cv = n * sxy - sx * sy;
-      return vx > 0 && vy > 0 ? Math.sign(cv) * (cv * cv) / (vx * vy) : Number.NaN;
+      const px: number[] = [], py: number[] = [];
+      for (let k = c - P.a + 1; k <= c; k++) { const i = s.idx.get(CAL[k]); if (i === undefined || !(cl[i] > 0)) continue; px.push(k - (c - P.a + 1)); py.push(Math.log(cl[i])); }
+      if (px.length < P.minA) return Number.NaN;
+      const mx = px.reduce((a, b) => a + b, 0) / px.length, my = py.reduce((a, b) => a + b, 0) / py.length;
+      let sxy = 0, sxx = 0, syy = 0;
+      for (let t = 0; t < px.length; t++) { sxy += (px[t] - mx) * (py[t] - my); sxx += (px[t] - mx) ** 2; syy += (py[t] - my) ** 2; }
+      return sxx > 0 && syy > 0 ? Math.sign(sxy) * ((sxy * sxy) / (sxx * syy)) : Number.NaN;
     }
     if (hy.id === "KPS1") {
       const mi = h.monthEnds.indexOf(CAL[c]);

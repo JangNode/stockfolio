@@ -27,7 +27,7 @@ export const AX6_HYPS: Record<string, AxHyp> = {
   STK1: { id: "STK1", name: "최장 연속 상승일", trial: 451, asc: false, startSignal: "2011-01-31", P0: { n: 30, keepRank: 60, a: 60, minA: 48, b: 0, minB: 0 }, nbs: [...N, ...W60] },
   TOM1: { id: "TOM1", name: "월말 구간 수익", trial: 453, asc: false, startSignal: "2011-01-31", P0: { n: 30, keepRank: 60, a: 12, minA: 10, b: 0, minB: 0 }, nbs: [...N, ["직전 9개월", { a: 9, minA: 8 }], ["직전 15개월", { a: 15, minA: 12 }]] },
   TLN1: { id: "TLN1", name: "추세 직선성", trial: 455, asc: false, startSignal: "2011-01-31", P0: { n: 30, keepRank: 60, a: 120, minA: 96, b: 0, minB: 0 }, nbs: [...N, ["창 90거래일", { a: 90, minA: 72 }], ["창 150거래일", { a: 150, minA: 120 }]] },
-  KPS1: { id: "KPS1", name: "K200P 잔류 지속성", trial: 457, asc: false, startSignal: "2014-01-31", P0: { n: 30, keepRank: 60, a: 36, minA: 30, b: 0, minB: 0 }, nbs: [...N, ["직전 24개월", { a: 24, minA: 20 }], ["직전 48개월", { a: 48, minA: 40 }]] },
+  KPS1: { id: "KPS1", name: "K200P 잔류 지속성", trial: 457, asc: false, startSignal: "2014-01-29", P0: { n: 30, keepRank: 60, a: 36, minA: 30, b: 0, minB: 0 }, nbs: [...N, ["직전 24개월", { a: 24, minA: 20 }], ["직전 48개월", { a: 48, minA: 40 }]] },
   OMG1: { id: "OMG1", name: "영업이익률 변화", trial: 459, asc: false, startSignal: AX6_FIN_START.OMG1, P0: FIN_P0, nbs: FIN_NB },
   RVS1: { id: "RVS1", name: "매출 가속", trial: 461, asc: false, startSignal: AX6_FIN_START.RVS1, P0: FIN_P0, nbs: FIN_NB },
   ATC1: { id: "ATC1", name: "자산회전율 변화", trial: 463, asc: false, startSignal: AX6_FIN_START.ATC1, P0: FIN_P0, nbs: FIN_NB },

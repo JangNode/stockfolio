@@ -129,3 +129,15 @@ export const nig1At = (list: readonly Rp4[], d: string, maxAge: number): number 
 export const oar1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => { const o = ttm(same, l, "oi"); return o !== null && l.assets !== null && l.assets > 0 ? o / l.assets : null; });
 /** OQM1: (최신 분기 영업이익 − 직전 분기 영업이익) ÷ 최신 보고서 총자산(총자산 > 0). 분기 값은 누적 차분. */
 export const oqm1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => { const o = qSeries(same, l, "oi"); return o[0] && o[1] && l.assets !== null && l.assets > 0 ? (o[0].v - o[1].v) / l.assets : null; });
+
+/** 회차 6: 보고서 r의 TTM 영업이익률(TTM 영업이익 ÷ TTM 매출, TTM 매출 > 0). */
+function opmOf(same: readonly Rp4[], r: Rp4): number | null { const o = ttm(same, r, "oi"), v = ttm(same, r, "rev"); return o !== null && v !== null && v > 0 ? o / v : null; }
+const sameOrdPrevYear = (same: readonly Rp4[], l: Rp4): Rp4 | undefined => same.find((x) => x.y === l.y - 1 && x.ord === l.ord);
+/** OMG1: 최신 보고서의 TTM 영업이익률 − 전년 같은 보고서(사업연도 −1, 같은 순서)의 TTM 영업이익률. */
+export const omg1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => { const p = sameOrdPrevYear(same, l); if (!p) return null; const a = opmOf(same, l), b = opmOf(same, p); return a !== null && b !== null ? a - b : null; });
+const yoyRev = (r: Rp4): number | null => (r.rev !== null && r.revPrev !== null && r.revPrev > 0 ? r.rev / r.revPrev - 1 : null);
+/** RVS1: 최신 보고서의 누적 매출 YoY 성장률 − 직전 보고서(바로 앞 분기 순서)의 누적 매출 YoY 성장률. */
+export const rvs1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => { const p = same.find((x) => (l.ord === 1 ? x.y === l.y - 1 && x.ord === 4 : x.y === l.y && x.ord === l.ord - 1)); if (!p) return null; const a = yoyRev(l), b = yoyRev(p); return a !== null && b !== null ? a - b : null; });
+function atOf(same: readonly Rp4[], r: Rp4): number | null { const v = ttm(same, r, "rev"); return v !== null && v > 0 && r.assets !== null && r.assets > 0 ? v / r.assets : null; }
+/** ATC1: 최신 보고서의 TTM 매출 ÷ 총자산 − 전년 같은 보고서의 같은 값(둘 다 > 0). */
+export const atc1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => { const p = sameOrdPrevYear(same, l); if (!p) return null; const a = atOf(same, l), b = atOf(same, p); return a !== null && b !== null ? a - b : null; });

@@ -5,7 +5,7 @@
 import { decodeTable, readTable, writeTable, storageUsage, MiB, kstTime, type ColDef, type Row } from "@/lib/nBookStore";
 import { N_KIS_RETRY_WAITS_SEC, N_KIS_BLOCK_UTC_FROM_MIN, N_KIS_BLOCK_UTC_TO_MIN, R_STORE_PREFIX } from "@/lib/kodexSectorSatConfig";
 import { VEQ_DATA_FILE, VEQ_AR_DATA_FILE } from "@/lib/valueEquityConfig";
-import { buildRp4, iq1At, deq1At, rsb1At, ocs1At, ops1At, doi1At, oqm1At, nig1At, oar1At, type Rp4 } from "@/lib/autoRound4Fin";
+import { buildRp4, iq1At, deq1At, rsb1At, ocs1At, ops1At, doi1At, oqm1At, nig1At, oar1At, omg1At, rvs1At, atc1At, type Rp4 } from "@/lib/autoRound4Fin";
 import { AX4_FIN_MAX_AGE } from "@/lib/autoRound4Config";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { kisGetForResearch, getKisCallStats } from "@/lib/kis";
@@ -240,7 +240,7 @@ async function main(): Promise<void> {
     // (2) K200P(PIT) 월말 계산 가능 비율
     const { byCode, nonDec } = buildRp4(R, PRE, AR);
     console.log(`\n보고서 목록: 종목 ${byCode.size}개(12월 결산이 아닌 백필 제외 종목 ${nonDec.size}개)`);
-    const metrics: [string, (l: Rp4[], d: string) => number | null][] = [["IQ1", (l, d) => iq1At(l, d, AX4_FIN_MAX_AGE)], ["RSB1", (l, d) => rsb1At(l, d, AX4_FIN_MAX_AGE)], ["OCS1", (l, d) => ocs1At(l, d, AX4_FIN_MAX_AGE)], ["DEQ1", (l, d) => deq1At(l, d, AX4_FIN_MAX_AGE)], ["OPS1", (l, d) => ops1At(l, d, AX4_FIN_MAX_AGE)], ["DOI1", (l, d) => doi1At(l, d, AX4_FIN_MAX_AGE)], ["OQM1", (l, d) => oqm1At(l, d, AX4_FIN_MAX_AGE)], ["NIG1", (l, d) => nig1At(l, d, AX4_FIN_MAX_AGE)], ["OAR1", (l, d) => oar1At(l, d, AX4_FIN_MAX_AGE)]];
+    const metrics: [string, (l: Rp4[], d: string) => number | null][] = [["IQ1", (l, d) => iq1At(l, d, AX4_FIN_MAX_AGE)], ["RSB1", (l, d) => rsb1At(l, d, AX4_FIN_MAX_AGE)], ["OCS1", (l, d) => ocs1At(l, d, AX4_FIN_MAX_AGE)], ["DEQ1", (l, d) => deq1At(l, d, AX4_FIN_MAX_AGE)], ["OPS1", (l, d) => ops1At(l, d, AX4_FIN_MAX_AGE)], ["DOI1", (l, d) => doi1At(l, d, AX4_FIN_MAX_AGE)], ["OQM1", (l, d) => oqm1At(l, d, AX4_FIN_MAX_AGE)], ["NIG1", (l, d) => nig1At(l, d, AX4_FIN_MAX_AGE)], ["OAR1", (l, d) => oar1At(l, d, AX4_FIN_MAX_AGE)], ["OMG1", (l, d) => omg1At(l, d, AX4_FIN_MAX_AGE)], ["RVS1", (l, d) => rvs1At(l, d, AX4_FIN_MAX_AGE)], ["ATC1", (l, d) => atc1At(l, d, AX4_FIN_MAX_AGE)]];
     const months: { d: string; n: number; ok: number[] }[] = [];
     for (const d of h.monthEnds) {
       if (d < C.FR4_NEED_FROM) continue;

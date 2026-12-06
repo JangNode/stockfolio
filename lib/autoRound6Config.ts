@@ -19,7 +19,7 @@ export const AX6_FIN_IDS = ["OMG1", "RVS1", "ATC1"] as const;
 export const AX6_TOM_DAYS = 5;
 /** KPS1: 신호일 직전 36개월 월말 중 K200P(PIT)에 든 달 수를 센다(첫 시작 월말은 2011-01-31 이후 월말만 쓰도록 2014-01-31). */
 export const AX6_KPS_MONTHS = 36;
-export const AX6_FIN_START: Record<string, string> = { OMG1: "2014-09-30", RVS1: "2014-09-30", ATC1: "2014-09-30" };
+export const AX6_FIN_START: Record<string, string> = { OMG1: "2019-08-30", RVS1: "2012-08-31", ATC1: "2019-08-30" };
 export const AX6_HYPS: Record<string, AxHyp> = {
   FIA1: { id: "FIA1", name: "외국인·기관 부호 일치도", trial: 445, asc: false, startSignal: "2011-01-31", P0: { n: 30, keepRank: 60, a: 60, minA: 48, b: 0, minB: 0 }, nbs: [...N, ...W60] },
   IFC1: { id: "IFC1", name: "기관 수급-수익률 동행도", trial: 447, asc: false, startSignal: "2011-01-31", P0: { n: 30, keepRank: 60, a: 60, minA: 48, b: 0, minB: 0 }, nbs: [...N, ...W60] },

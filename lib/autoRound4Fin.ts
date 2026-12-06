@@ -2,6 +2,7 @@
 // 입력은 연구 R fin.parquet(2015~)과 2011~2015 백필(fin_pre2016 + fin_pre2016_ar2)을 같은 모양으로 합친 보고서 한 건 단위 요약(Rp4).
 // 규칙: 신호일 d 종가 신호 → 접수일 < d인 보고서만(접수일 다음 거래일부터), 최신 보고서는 접수 후 maxAge일 이내, 연결(CFS) 우선·없거나 값이 모자라면 별도(OFS), 값이 모자라면 계산 불가(대체 금지).
 import { AX4_Q_COUNT, AX4_Q_MIN } from "./autoRound4Config";
+import { RLG_REPORTS, RLG_DEADLINE_ANNUAL_DAYS, RLG_DEADLINE_QUARTER_DAYS, RLG_MAX_LAG_DAYS } from "./autoRound7Config";
 
 export interface Rp4 {
   fs: string; y: number;
@@ -141,3 +142,35 @@ export const rvs1At = (list: readonly Rp4[], d: string, maxAge: number): number 
 function atOf(same: readonly Rp4[], r: Rp4): number | null { const v = ttm(same, r, "rev"); return v !== null && v > 0 && r.assets !== null && r.assets > 0 ? v / r.assets : null; }
 /** ATC1: 최신 보고서의 TTM 매출 ÷ 총자산 − 전년 같은 보고서의 같은 값(둘 다 > 0). */
 export const atc1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => { const p = sameOrdPrevYear(same, l); if (!p) return null; const a = atOf(same, l), b = atOf(same, p); return a !== null && b !== null ? a - b : null; });
+
+/** 회차 7: DOL1 — 최근 AX4_Q_COUNT개 분기 중 분기 영업이익·분기 매출이 모두 계산되는 분기가 AX4_Q_MIN개 이상일 때,
+ * 분기 영업이익을 분기 매출에 회귀한 기울기(평균 중심 2단계 계산) × 평균 매출 ÷ 평균 영업이익(영업 레버리지 탄력성). 분산 0·평균 매출 ≤ 0·평균 영업이익 ≤ 0이면 계산 불가. */
+export const dol1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => {
+  const o = qSeries(same, l, "oi"), r = qSeries(same, l, "rev"), x: number[] = [], y: number[] = [];
+  for (let j = 0; j < AX4_Q_COUNT; j++) { const a = o[j], b = r[j]; if (a && b) { x.push(b.v); y.push(a.v); } }
+  if (x.length < AX4_Q_MIN) return null;
+  const mx = x.reduce((a, b) => a + b, 0) / x.length, my = y.reduce((a, b) => a + b, 0) / y.length;
+  let sxx = 0, sxy = 0;
+  for (let i = 0; i < x.length; i++) { sxx += (x[i] - mx) ** 2; sxy += (x[i] - mx) * (y[i] - my); }
+  return sxx > 0 && mx > 0 && my > 0 ? (sxy / sxx) * mx / my : null;
+});
+
+/** 회차 7: RLG1 — 정기보고서 제출 여유일. 보고서 (사업연도 y, 순서 ord)의 기말 = y년 3×ord월 말일, 제출 시차 = 접수일 − 기말(일),
+ * 여유일 = 법정 기한(사업보고서 RLG_DEADLINE_ANNUAL_DAYS·분기·반기 RLG_DEADLINE_QUARTER_DAYS) − 시차. 같은 (y, ord)에 fs별 접수본이 여럿이면 가장 이른 접수일.
+ * 접수 후 maxAge일 이내인 가장 늦은 보고서부터 거슬러 올라간 연속 RLG_REPORTS개 분기가 모두 있고 시차가 [0, RLG_MAX_LAG_DAYS]이면 여유일의 평균(클수록 일찍 낸다). */
+export function rlg1At(list: readonly Rp4[], d: string, maxAge: number): number | null {
+  const first = new Map<string, Rp4>();
+  for (const x of knownAt(list, d)) { const k = `${x.y}|${x.ord}`, b = first.get(k); if (!b || x.rcept < b.rcept) first.set(k, x); }
+  const latest = [...first.values()].filter((x) => (Date.parse(d) - Date.parse(x.rcept)) / MS_DAY <= maxAge).sort((a, b) => b.y - a.y || b.ord - a.ord)[0];
+  if (!latest) return null;
+  let y = latest.y, q = latest.ord, sum = 0;
+  for (let j = 0; j < RLG_REPORTS; j++) {
+    const r = first.get(`${y}|${q}`);
+    if (!r) return null;
+    const lag = (Date.parse(r.rcept) - Date.UTC(y, 3 * q, 0)) / MS_DAY;
+    if (!(lag >= 0 && lag <= RLG_MAX_LAG_DAYS)) return null;
+    sum += (q === 4 ? RLG_DEADLINE_ANNUAL_DAYS : RLG_DEADLINE_QUARTER_DAYS) - lag;
+    q--; if (q === 0) { q = 4; y--; }
+  }
+  return sum / RLG_REPORTS;
+}

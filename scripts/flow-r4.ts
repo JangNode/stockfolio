@@ -11,6 +11,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { kisGetForResearch, getKisCallStats } from "@/lib/kis";
 import { INVESTOR_FLOW_STOCK_STORE_BUCKET, INVESTOR_FLOW_STOCK_CLEAN_PREFIX } from "@/lib/investorFlowConfig";
 import * as C from "@/lib/flowR4Config";
+import * as F8 from "@/lib/flowR8Config";
 import { loadHarness, loadK200P, verifySnapshotManifest, storageLine, xfer, SNAP_END, f2, mulberry32 } from "./researchHarness";
 
 const MODE = (process.env.MODE ?? "need").trim();
@@ -295,6 +296,167 @@ async function main(): Promise<void> {
     cmp("당기순이익(당기)", (x) => [nn(x.r.ni_c), nn(x.pre.ni_ytd)]);
     cmp("자본총계", (x) => [nn(x.r.eq_c), nn(x.pre.eq_total)]);
     console.log(`\n${storageLine()} | 외부 요청 0 | 쓰기 0`);
+    return;
+  }
+
+
+  // ======================= 회차 8: 기관 세부 유형 수급(PROTOCOL §9-3 사전 승인 수집) =======================
+  type H8 = Map<string, Map<string, number[]>>; // code → date → FR8_TYPES 순서 금액 + 거래량(마지막)
+  const loadH8 = async (): Promise<{ h8: H8; rows: number }> => {
+    const h8: H8 = new Map(); let rows = 0;
+    for (const r of await readTable(F8.FR8_FILL_FILE)) {
+      const o = r as Record<string, unknown>, c = String(o.stock_code); let m = h8.get(c); if (!m) { m = new Map(); h8.set(c, m); }
+      m.set(String(o.trade_date), [...F8.FR8_TYPES.map(([, k]) => Number(o[`${k}_amt`])), Number(o.acml_vol)]); rows++;
+    }
+    return { h8, rows };
+  };
+  const heldOf8 = (h8: H8): Held => { const m: Held = new Map(); for (const [c, dm] of h8) { const x = new Map<string, [number, number, number]>(); for (const d of dm.keys()) x.set(d, [0, 0, 0]); m.set(c, x); } return m; };
+  const COLS8: ColDef[] = [{ name: "stock_code", type: "STRING" }, { name: "trade_date", type: "STRING" }, ...F8.FR8_TYPES.map(([, k]) => ({ name: `${k}_amt`, type: "DOUBLE" as const })), { name: "acml_vol", type: "DOUBLE" }];
+  const rowOf8 = (code: string, d: string, o: Record<string, unknown>): Row => { const r: Row = { stock_code: code, trade_date: d, acml_vol: numK(o.acml_vol) }; for (const [pre, k] of F8.FR8_TYPES) r[`${k}_amt`] = numK(o[`${pre}_ntby_tr_pbmn`]); return r; };
+  if (MODE === "dneed") {
+    const { h8, rows } = await loadH8();
+    console.log(`보유 세부 유형 수급(회차 8 파일): ${rows}행, 종목 ${h8.size}개`);
+    const g = reportNeed(heldOf8(h8), "세부 유형 필요 구간(기존 수급 보유와 무관하게 전 구간)");
+    console.log(`새 행 추정 저장 ${(g.days * F8.FR8_BYTES_PER_ROW / 1048576).toFixed(2)} MiB (중단 기준 ${F8.FR8_NEW_FILE_MIB} MiB) | 추정 시간 ${(g.calls * 0.6 / 60).toFixed(1)}분(호출당 0.6초) | 회차 호출 상한 ${F8.FR8_ROUND_CALL_CAP}건, 한 실행 ${F8.FR8_RUN_CALL_CAP}건`);
+    console.log(`\n${storageLine()} | 외부 요청 0 | 쓰기 0 | 가격 성과 계산 없음`);
+    return;
+  }
+  if (MODE === "dprobe") {
+    // 표본 20종목 × 4개월(월말 K200P 소속, 소멸 6종목 포함): 세부 유형 필드 확보·0 비율·기관 합 대조·기존 기관 금액과 일치. KIS 80건 이내.
+    const rng = mulberry32(F8.FR8_SAMPLE_SEED), { held } = await loadHeld();
+    console.log(`=== P1. 세부 유형 필드 표본(KIS ≤ 80건) ===\n| 월 | 종목 | 행 | 필드 누락 열 | 기관(orgn) − 세부 합 절대값 최대 | 기존 기관 금액과 일치/비교 |\n|---|---|---|---|---|---|`);
+    let calls_ = 0; const nz = new Map<string, { n: number; nz: number }>();
+    for (const month of C.FR4_SAMPLE_MONTHS) {
+      const s = h.monthEnds.filter((d) => d.startsWith(month)).pop(); if (!s) continue;
+      const pool = kAt(s).map((x) => x.code), picks: string[] = [];
+      while (picks.length < C.FR4_SAMPLE_STOCKS && pool.length) picks.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+      for (const code of picks) {
+        calls_++;
+        let out: Record<string, unknown>[] = [];
+        try { const body = await kisGetForResearch(STK, "FHPTJ04160001", { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_DATE_1: s.replace(/-/g, ""), FID_ORG_ADJ_PRC: "", FID_ETC_CLS_CODE: "" }); out = (body.output2 as Record<string, unknown>[] | undefined) ?? []; } catch (e) { console.log(`| ${month} | ${code} | 오류 ${e instanceof Error ? e.message.slice(0, 80) : String(e)} |`); await sleep(400); continue; }
+        let miss = 0, mx = 0, cmp = 0, eq = 0;
+        for (const o of out) {
+          const r = rowOf8(code, isoK(String(o.stck_bsop_date)), o);
+          for (const [, k] of F8.FR8_TYPES) { const v = r[`${k}_amt`] as number; if (!Number.isFinite(v)) miss++; else { const a = nz.get(`${month}|${k}`) ?? { n: 0, nz: 0 }; a.n++; if (v !== 0) a.nz++; nz.set(`${month}|${k}`, a); } }
+          const sub = ["scrt", "ivtr", "pe", "bank", "insu", "mrbn", "fund", "etc_orgt"].reduce((a, k) => a + (r[`${k}_amt`] as number), 0), d = Math.abs((r.orgn_amt as number) - sub);
+          if (Number.isFinite(d)) mx = Math.max(mx, d);
+          const hv = held.get(code)?.get(String(r.trade_date)); if (hv) { cmp++; if (hv[1] === r.orgn_amt) eq++; }
+        }
+        console.log(`| ${month} | ${code} | ${out.length} | ${miss} | ${mx.toFixed(0)} | ${eq}/${cmp} |`);
+        await sleep(250);
+      }
+    }
+    console.log(`\n=== P2. 월별 비영(非零) 비율(%, 행 기준) ===\n| 월 | ${F8.FR8_TYPES.map(([, k]) => k).join(" | ")} |\n|---|${F8.FR8_TYPES.map(() => "---").join("|")}|`);
+    for (const month of C.FR4_SAMPLE_MONTHS) console.log(`| ${month} | ${F8.FR8_TYPES.map(([, k]) => { const a = nz.get(`${month}|${k}`); return a ? f2((a.nz / Math.max(a.n, 1)) * 100) : "-"; }).join(" | ")} |`);
+    console.log(`\n외부 요청: KIS ${calls_}건(시도 ${getKisCallStats().total}) | KRX 0 | ${storageLine()} | 쓰기 0 | 가격 성과 계산 없음`);
+    return;
+  }
+  if (MODE === "dcollect") {
+    const before = await storageUsage();
+    console.log(`\n=== Storage 시작 전: 합계 ${(before.total / MiB).toFixed(2)} MiB | research/n_book ${(before.nBook / MiB).toFixed(2)} MiB ===`);
+    const { h8 } = await loadH8();
+    const { miss } = computeNeed(heldOf8(h8));
+    const est = calls(miss);
+    console.log(`수집 대상(남은 것): 종목 ${est.stocks}개, 종목-일 ${est.days}, 구간 ${est.ranges}개, 호출 추정 ${est.calls}건 | 한 실행 상한 ${F8.FR8_RUN_CALL_CAP}건`);
+    if (est.days * F8.FR8_BYTES_PER_ROW + [...h8.values()].reduce((a, m) => a + m.size, 0) * F8.FR8_BYTES_PER_ROW > F8.FR8_NEW_FILE_MIB * MiB) { console.log("새 파일 상한 초과 추정 → 수집하지 않고 멈춥니다."); return; }
+    interface Rng { code: string; s: number; e: number }
+    const ranges: Rng[] = [];
+    for (const [code, cs] of [...miss].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+      cs.sort((a, b) => a - b);
+      let st = cs[0], pv = cs[0];
+      for (let i = 1; i < cs.length; i++) { if (cs[i] - pv - 1 > C.FR4_GAP_MERGE) { ranges.push({ code, s: st, e: pv }); st = cs[i]; } pv = cs[i]; }
+      ranges.push({ code, s: st, e: pv });
+    }
+    const fill = new Map<string, Row>();
+    for (const r of await readTable(F8.FR8_FILL_FILE)) fill.set(`${r.stock_code}|${r.trade_date}`, r);
+    const startRows = fill.size;
+    let runCalls = 0, stopWhy: string | null = null, dropped = 0, lastCk = Date.now();
+    const perStock = new Map<string, number>();
+    const checkpoint = async (why: string): Promise<void> => { const b = await writeTable(F8.FR8_FILL_FILE, COLS8, [...fill.values()]); lastCk = Date.now(); console.log(`  [저장] ${why}: ${fill.size}행 (${(b / MiB).toFixed(2)} MiB), 호출 ${runCalls}, KST ${kstTime()}`); };
+    const waitIfBlocked = async (): Promise<void> => { for (;;) { const n = new Date(), m = n.getUTCHours() * 60 + n.getUTCMinutes(); if (m >= N_KIS_BLOCK_UTC_FROM_MIN && m < N_KIS_BLOCK_UTC_TO_MIN) { console.log(`  [대기] KST ${kstTime()} 호출 금지 시간대`); await sleep(60_000); } else return; } };
+    const page = async (code: string, anchor: string): Promise<Record<string, unknown>[] | null> => {
+      for (let a = 0; a <= N_KIS_RETRY_WAITS_SEC.length; a++) {
+        await waitIfBlocked();
+        if (runCalls >= F8.FR8_RUN_CALL_CAP) { stopWhy = `한 실행 호출 상한 ${F8.FR8_RUN_CALL_CAP}건 도달(다음 실행에서 이어 받음)`; return null; }
+        runCalls++;
+        try {
+          const body = await kisGetForResearch(STK, "FHPTJ04160001", { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_DATE_1: anchor, FID_ORG_ADJ_PRC: "", FID_ETC_CLS_CODE: "" });
+          return (body.output2 as Record<string, unknown>[] | undefined) ?? [];
+        } catch (e) {
+          console.log(`  [오류 KST ${kstTime()}] ${code} ${anchor}: ${e instanceof Error ? e.message.slice(0, 160) : String(e)} (시도 ${a + 1})`);
+          if (a >= N_KIS_RETRY_WAITS_SEC.length) { stopWhy = "재시도 3회 모두 실패"; return null; }
+          await sleep(N_KIS_RETRY_WAITS_SEC[a] * 1000);
+        }
+      }
+      return null;
+    };
+    for (const r of ranges) {
+      if (stopWhy) break;
+      const lo = CAL[r.s], hi = CAL[r.e], st = h.byCode.get(r.code)!;
+      let anchor = hi.replace(/-/g, "");
+      for (;;) {
+        const out = await page(r.code, anchor);
+        if (out === null) break;
+        const mapped = out.filter((x) => x.stck_bsop_date).map((x) => ({ d: isoK(String(x.stck_bsop_date)), x }));
+        for (const m of mapped) {
+          if (m.d < lo || m.d > hi) continue;
+          if (!st.idx.has(m.d)) { dropped++; continue; }
+          fill.set(`${r.code}|${m.d}`, rowOf8(r.code, m.d, m.x));
+          perStock.set(r.code, (perStock.get(r.code) ?? 0) + 1);
+        }
+        const oldest = mapped.length ? mapped[mapped.length - 1].d : null;
+        if (!oldest || oldest <= lo || out.length < C.FR4_PAGE_ROWS) break;
+        const prev = new Date(Date.parse(oldest) - 86_400_000).toISOString().slice(0, 10).replace(/-/g, "");
+        if (prev === anchor) break;
+        anchor = prev;
+      }
+      if (Date.now() - lastCk >= 10 * 60e3 || runCalls % 300 === 0) await checkpoint("주기 저장");
+      await sleep(150);
+    }
+    await checkpoint("종료");
+    const after = await storageUsage();
+    console.log(`\n=== 수집 요약(회차 8 세부 유형) ===\n| 항목 | 값 |\n|---|---|\n| KIS 호출 | ${runCalls} |\n| KRX 호출 | 0 |\n| 중단 사유 | ${stopWhy ?? "없음(남은 구간 없음)"} |\n| 새 행 | ${fill.size - startRows} (파일 합계 ${fill.size}) |\n| 가격 없는 날이라 버린 행 | ${dropped} |\n| Storage 전→후 | ${(before.total / MiB).toFixed(2)} → ${(after.total / MiB).toFixed(2)} MiB |\n| 남은 구간(추정) | ${stopWhy ? "있음" : "없음"} |`);
+    console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | KIS 시도 ${getKisCallStats().total}(재시도 ${getKisCallStats().retried}) | 소요 ${((Date.now() - T0) / 60e3).toFixed(1)}분`);
+    return;
+  }
+  if (MODE === "dcheck") {
+    const { h8, rows } = await loadH8();
+    console.log(`보유 세부 유형 수급: ${rows}행, 종목 ${h8.size}개`);
+    reportNeed(heldOf8(h8), "수집 후 남은 필요 구간");
+    const { held } = await loadHeld();
+    const T = F8.FR8_TYPES.map(([, k]) => k), idx = (k: string): number => T.indexOf(k);
+    const yr = new Map<string, { n: number; nz: number[]; idMax: number; idBad: number; sumBad: number; ocmp: number; oeq: number }>();
+    for (const [code, dm] of h8) for (const [d, v] of dm) {
+      const y = d.slice(0, 4), a = yr.get(y) ?? { n: 0, nz: T.map(() => 0), idMax: 0, idBad: 0, sumBad: 0, ocmp: 0, oeq: 0 }; a.n++;
+      T.forEach((_, i) => { if (v[i] !== 0 && Number.isFinite(v[i])) a.nz[i]++; });
+      const sub = ["scrt", "ivtr", "pe", "bank", "insu", "mrbn", "fund", "etc_orgt"].reduce((s, k) => s + v[idx(k)], 0), diff = Math.abs(v[idx("orgn")] - sub);
+      if (Number.isFinite(diff)) { a.idMax = Math.max(a.idMax, diff); if (diff > F8.FR8_IDENTITY_TOL) a.idBad++; } else a.idBad++;
+      const tot = Math.abs(v[idx("frgn")] + v[idx("orgn")] + v[idx("prsn")] + v[idx("etc_corp")] + v[idx("etc")]); if (!(tot <= 5)) a.sumBad++;
+      const hv = held.get(code)?.get(d); if (hv) { a.ocmp++; if (hv[1] === v[idx("orgn")]) a.oeq++; }
+      yr.set(y, a);
+    }
+    console.log(`\n=== C1. 연도별 세부 유형 비영 비율(%)·항등식 점검 ===\n| 연도 | 행 | ${T.join(" | ")} | 기관−세부합 허용 초과 행 | (외+기+개+기타법인+기타) 5 초과 행 | 기존 기관 금액 일치/비교 |\n|---|---|${T.map(() => "---").join("|")}|---|---|---|`);
+    for (const y of [...yr.keys()].sort()) { const a = yr.get(y)!; console.log(`| ${y} | ${a.n} | ${a.nz.map((x) => f2((x / a.n) * 100)).join(" | ")} | ${a.idBad} (최대 ${a.idMax.toFixed(0)}) | ${a.sumBad} | ${a.oeq}/${a.ocmp} |`); }
+    // 월말 K200P 계산 가능 비율(신호 창 80거래일 중 보유 ≥ 95%)
+    let tn = 0, tok = 0; const byY = new Map<string, { n: number; ok: number }>();
+    for (const s of h.monthEnds) {
+      if (s < C.FR4_NEED_FROM) continue;
+      const c = calIdx.get(s); if (c === undefined) continue;
+      const v = byY.get(s.slice(0, 4)) ?? { n: 0, ok: 0 };
+      for (const st of kAt(s)) {
+        let req = 0, got = 0;
+        for (let k = Math.max(0, c - C.FR4_LOOKBACK_DAYS + 1); k <= c; k++) { const d = CAL[k]; if (st.idx.get(d) === undefined) continue; req++; if (h8.get(st.code)?.has(d)) got++; }
+        v.n++; tn++; if (req > 0 && got / req >= C.FR4_COMPUTABLE_MIN) { v.ok++; tok++; }
+      }
+      byY.set(s.slice(0, 4), v);
+    }
+    console.log(`\n=== C2. 월말 K200P 계산 가능 비율(신호 창 ${C.FR4_LOOKBACK_DAYS}거래일 중 보유 ≥ ${C.FR4_COMPUTABLE_MIN * 100}%) ===\n| 연도 | 월말×종목 | 계산 가능 | % |\n|---|---|---|---|`);
+    for (const y of [...byY.keys()].sort()) { const v = byY.get(y)!; console.log(`| ${y} | ${v.n} | ${v.ok} | ${f2((v.ok / v.n) * 100)} |`); }
+    console.log(`| 합계 | ${tn} | ${tok} | ${f2((tok / tn) * 100)} |`);
+    // 공개 값 대조 후보: 월간 연기금(fund)·투신 합계(억원)
+    console.log(`\n=== C3. 공개 값 대조 후보 — 월간 순매수 합계(억원 = 값 ÷ 100) ===\n| 종목 | 월 | 연기금(fund) | 투신(ivtr) | 사모(pe) | 기관(orgn) | 거래일 수 |\n|---|---|---|---|---|---|---|`);
+    for (const [code, month] of C.FR4_SPOT_CANDIDATES) { const dm = h8.get(code); if (!dm) continue; let f = 0, i = 0, p = 0, o = 0, n = 0; for (const [d, v] of dm) if (d.startsWith(month)) { f += v[idx("fund")]; i += v[idx("ivtr")]; p += v[idx("pe")]; o += v[idx("orgn")]; n++; } if (n) console.log(`| ${code} | ${month} | ${(f / 100).toFixed(0)} | ${(i / 100).toFixed(0)} | ${(p / 100).toFixed(0)} | ${(o / 100).toFixed(0)} | ${n} |`); }
+    console.log(`\n${storageLine()} | 외부 요청 0 | 쓰기 0 | 가격 성과 계산 없음`);
     return;
   }
 

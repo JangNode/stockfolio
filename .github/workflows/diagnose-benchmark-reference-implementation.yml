@@ -1346,7 +1346,8 @@ jobs:
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && startsWith(inputs.only, 'r9') }}
         run: npx tsx --conditions=react-server scripts/collect-r9.ts
         env:
-          R9_MODE: ${{ inputs.only == 'r9probe' && 'probe' || inputs.only == 'r9collect' && 'collect' || '' }}
+          R9_MODE: ${{ (inputs.only == 'r9probe' || inputs.only == 'r9probe2') && 'probe' || inputs.only == 'r9collect' && 'collect' || '' }}
+          R9_PROBE2: ${{ inputs.only == 'r9probe2' && '1' || '' }}
           NODE_OPTIONS: --max-old-space-size=12288
           PARQUET_CACHE_FROZEN: "1"
           RESEARCH_DATA_END: "2026-10-26"

@@ -76,7 +76,8 @@ const toRow = (ep: Ep, meta: Record<string, string>, it: Record<string, unknown>
 interface Cand { code: string; corp: string }
 async function main(): Promise<void> {
   const MODE = (process.env.R9_MODE ?? "").trim();
-  if (MODE !== "probe" && MODE !== "collect") throw new Error("R9_MODE=probe|collect 필요");
+  if (MODE !== "probe" && MODE !== "collect" && MODE !== "check") throw new Error("R9_MODE=probe|collect|check 필요");
+  if (MODE === "check") { await check(); return; }
   if (!SNAP_END || process.env.PARQUET_CACHE_FROZEN !== "1") throw new Error("고정 스냅샷 모드가 아니면 실행하지 않는다");
   console.log(`회차 9 DART ${MODE} 시작: ${new Date().toISOString()} | elestock·tesstkAcqsDspsSttus·empSttus만, 키 비출력, DB 쓰기 0, 키당 하루 ${C.R9_KEY_DAILY_CAP}건(한도 ${C.R9_KEY_DAILY_LIMIT}의 80%), 회차 ${C.R9_ROUND_CALL_CAP}건 이내`);
   console.log(await verifySnapshotManifest());
@@ -215,6 +216,28 @@ async function collect(targets: Cand[], keys: PoolKey[]): Promise<void> {
   await uploadBuf(C.R9_FILES.progress, new TextEncoder().encode(JSON.stringify(prog)));
   const after = await storageUsage();
   console.log(`\n=== 수집 결과(이번 실행) ===\n| 항목 | 값 |\n|---|---|\n| 처리 | ${doneNow}개사(누적 ${done.size}/${targets.length}), 남은 ${targets.length - done.size} |\n| 정지 사유 | ${stop} |\n| 실패(재시도 후) | ${fail}개사 |\n| DART 호출 | ${pool.total}건(키별 ${[...pool.used].map(([k, v]) => `${k} ${v}`).join(", ")}; status 020 ${[...pool.got020].reduce((a, [, v]) => a + v, 0)}회) |\n| 회차 누적 호출 | ${roundUsed + pool.total}/${C.R9_ROUND_CALL_CAP} |\n| 행 | major ${data.major.length} · treasury ${data.treasury.length} · emp ${data.emp.length} |\n| Storage 전→후 | ${(before.total / MiB).toFixed(2)} → ${(after.total / MiB).toFixed(2)} MiB |\n재시도 ${stats.retries} · 시간 초과 ${stats.timeouts} · 5xx ${stats.http5xx} | 소요 ${((Date.now() - T0) / 60_000).toFixed(1)}분 | ${storageLine()} | 연구 DB 쓰기 0 | 키 값 출력 없음`);
+}
+
+/** 저장본 값 분포 점검(외부 호출 0): 합계 행 표기·주식 종류·취득 방법 등 해석 규칙을 시험 전에 정하기 위한 집계. */
+async function check(): Promise<void> {
+  const top = (rows: Row[], f: string, n = 25): string => { const m = new Map<string, number>(); for (const r of rows) { const v = String(r[f] ?? ""); m.set(v, (m.get(v) ?? 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k || "∅"}(${v})`).join(" · "); };
+  for (const ep of C.R9_COLLECT_EPS) {
+    const b = await downloadBuf(C.R9_FILES[ep]);
+    if (!b) { console.log(`${ep}: 파일 없음`); continue; }
+    const rows = await decodeTable(b);
+    console.log(`\n=== ${ep}: ${rows.length}행, 종목 ${new Set(rows.map((r) => r.stock_code)).size}개, 파일 ${(b.byteLength / MiB).toFixed(2)} MiB ===`);
+    console.log(`status: ${top(rows, "status")}`);
+    const fs = ep === "emp" ? ["fo_bbm", "sexdstn"] : ep === "major" ? ["relate", "stock_knd", "nm"] : ["stock_knd", "acqs_mth1", "acqs_mth2", "acqs_mth3"];
+    for (const f of fs) console.log(`${f}: ${top(rows, f, f === "nm" ? 15 : 25)}`);
+    const byYear = new Map<string, number>(); for (const r of rows) if (r.status === "000") byYear.set(String(r.bsns_year), (byYear.get(String(r.bsns_year)) ?? 0) + 1);
+    console.log(`사업연도별 status 000 행: ${[...byYear].sort().map(([y, n]) => `${y} ${n}`).join(" · ")}`);
+    for (const code of ["005930", "051910"]) {
+      const ex = rows.filter((r) => r.stock_code === code && r.bsns_year === "2020" && (ep === "emp" || r.reprt_code === "11011"));
+      console.log(`예 ${code} FY2020${ep === "emp" ? "" : " 11011"} (${ex.length}행):`);
+      for (const r of ex.slice(0, 14)) console.log(`  ${C.R9_FIELDS[ep].filter((f) => f !== "rcept_no").map((f) => `${f}=${String(r[f] ?? "")}`).join(" ")}`);
+    }
+  }
+  console.log(`\n${storageLine()} | 외부 호출 0 | 연구 DB 쓰기 0`);
 }
 
 main().catch((e) => { console.error(e instanceof Error ? e.stack : e); process.exit(1); });

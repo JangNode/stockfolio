@@ -1341,6 +1341,21 @@ jobs:
           DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
           DART_API_KEY_2: ${{ secrets.DART_API_KEY_2 }}
 
+      - name: 자동 회차 9 DART 가능성 점검·수집 (which=vequity, only=r9probe|r9collect; DART 연구용 키 elestock·tesstkAcqsDspsSttus·empSttus만, 키당 하루 16,000건·회차 40,000건 이내, Storage research/r9, 연구 DB 쓰기 0)
+        id: r9_run
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && startsWith(inputs.only, 'r9') }}
+        run: npx tsx --conditions=react-server scripts/collect-r9.ts
+        env:
+          R9_MODE: ${{ inputs.only == 'r9probe' && 'probe' || inputs.only == 'r9collect' && 'collect' || '' }}
+          NODE_OPTIONS: --max-old-space-size=12288
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
+          DART_API_KEY_2: ${{ secrets.DART_API_KEY_2 }}
+
       - name: 묶음 5 시험 (only=repro|a|b1|b2|b3|b4|c, before=첫 시험 번호(0이면 294), 가격 데이터만, DART·KIS·KRX 호출 0, 연구 DB 쓰기 0, Storage 읽기 월말 목록 약 0.21 MiB)
         id: batch5_run
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'batch5' }}

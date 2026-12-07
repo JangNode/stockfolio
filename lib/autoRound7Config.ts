@@ -19,8 +19,8 @@ export const RLG_DEADLINE_ANNUAL_DAYS = 90;
 export const RLG_DEADLINE_QUARTER_DAYS = 45;
 /** RLG1: 이 값(일)을 넘는 제출 시차는 기말 가정(12월 결산) 위반이나 정정 접수로 보고 계산 불가로 둔다. */
 export const RLG_MAX_LAG_DAYS = 100;
-export const AX7_FIN_START: Record<string, string> = { DOL1: "TBD", RLG1: "TBD" };
-export const AX7_DIV_START: Record<string, string> = { DPG1: "TBD" };
+export const AX7_FIN_START: Record<string, string> = { DOL1: "2016-08-31", RLG1: "2019-04-30" };
+export const AX7_DIV_START: Record<string, string> = { DPG1: "2016-05-31" };
 export const AX7_HYPS: Record<string, AxHyp> = {
   SZ1: { id: "SZ1", name: "K200P 안 소형", trial: 465, asc: true, startSignal: "2011-01-31", P0: { n: 30, keepRank: 60, a: 0, minA: 0, b: 0, minB: 0 }, nbs: [...N, ["유지 순위 45", { keepRank: 45 }], ["유지 순위 90", { keepRank: 90 }]] },
   VVO1: { id: "VVO1", name: "거래대금 변동계수", trial: 467, asc: true, startSignal: "2011-01-31", P0: { n: 30, keepRank: 60, a: 252, minA: 200, b: 0, minB: 0 }, nbs: [...N, ["창 189거래일", { a: 189, minA: 151 }], ["창 315거래일", { a: 315, minA: 252 }]] },

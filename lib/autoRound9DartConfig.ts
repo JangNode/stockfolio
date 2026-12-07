@@ -20,6 +20,9 @@ export const R9_KEY_ENVS = ["DART_API_KEY_3", "DART_API_KEY_2"] as const;
 export const R9_KEY_DAILY_LIMIT = 20_000;
 export const R9_KEY_DAILY_CAP = 16_000;
 export const R9_ROUND_CALL_CAP = 40_000;
+/** 점검(저장 없음)이 이미 쓴 호출(키별, KST 날짜): 본 수집의 하루·회차 한도 계산에 포함한다(probe run 47944619239 192건 + probe2 run 47945906232 72건). */
+export const R9_PRESPENT: Record<string, Record<string, number>> = { "2026-12-08": { DART_API_KEY_3: 264 } };
+export const R9_PRESPENT_TOTAL = 264;
 export const R9_PROBE_CALL_CAP = 400;
 /** 호출 간격·동시 요청·재시도·한 실행 시간 상한(배당 수집과 같은 값). */
 export const R9_GAP_MS = 150;

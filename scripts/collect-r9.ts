@@ -148,8 +148,8 @@ interface Progress { version: 1; done: string[]; daily: Record<string, Record<st
 async function collect(targets: Cand[], keys: PoolKey[]): Promise<void> {
   const today = kstDate();
   const pb = await downloadBuf(C.R9_FILES.progress);
-  const prog: Progress = pb ? JSON.parse(Buffer.from(pb).toString("utf8")) : { version: 1, done: [], daily: {}, runs: [] };
-  const roundUsed = prog.runs.reduce((a, r) => a + r.calls, 0);
+  const prog: Progress = pb ? JSON.parse(Buffer.from(pb).toString("utf8")) : { version: 1, done: [], daily: structuredClone(C.R9_PRESPENT), runs: [] };
+  const roundUsed = C.R9_PRESPENT_TOTAL + prog.runs.reduce((a, r) => a + r.calls, 0);
   const data: Record<Ep, Row[]> = { insider: [], major: [], treasury: [], emp: [] };
   for (const ep of C.R9_COLLECT_EPS as readonly Ep[]) { const b = await downloadBuf(C.R9_FILES[ep]); if (b) data[ep] = await decodeTable(b); }
   const done = new Set(prog.done);

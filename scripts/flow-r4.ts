@@ -371,6 +371,7 @@ async function main(): Promise<void> {
     for (const r of await readTable(F8.FR8_FILL_FILE)) fill.set(`${r.stock_code}|${r.trade_date}`, r);
     const startRows = fill.size;
     let runCalls = 0, stopWhy: string | null = null, dropped = 0, lastCk = Date.now();
+    const runT0 = Date.now();
     const perStock = new Map<string, number>();
     const checkpoint = async (why: string): Promise<void> => { const b = await writeTable(F8.FR8_FILL_FILE, COLS8, [...fill.values()]); lastCk = Date.now(); console.log(`  [저장] ${why}: ${fill.size}행 (${(b / MiB).toFixed(2)} MiB), 호출 ${runCalls}, KST ${kstTime()}`); };
     const waitIfBlocked = async (): Promise<void> => { for (;;) { const n = new Date(), m = n.getUTCHours() * 60 + n.getUTCMinutes(); if (m >= N_KIS_BLOCK_UTC_FROM_MIN && m < N_KIS_BLOCK_UTC_TO_MIN) { console.log(`  [대기] KST ${kstTime()} 호출 금지 시간대`); await sleep(60_000); } else return; } };
@@ -378,6 +379,7 @@ async function main(): Promise<void> {
       for (let a = 0; a <= N_KIS_RETRY_WAITS_SEC.length; a++) {
         await waitIfBlocked();
         if (runCalls >= F8.FR8_RUN_CALL_CAP) { stopWhy = `한 실행 호출 상한 ${F8.FR8_RUN_CALL_CAP}건 도달(다음 실행에서 이어 받음)`; return null; }
+        if (Date.now() - runT0 >= F8.FR8_RUN_MINUTES_CAP * 60_000) { stopWhy = `한 실행 시간 상한 ${F8.FR8_RUN_MINUTES_CAP}분 도달(다음 실행에서 이어 받음)`; return null; }
         runCalls++;
         try {
           const body = await kisGetForResearch(STK, "FHPTJ04160001", { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_DATE_1: anchor, FID_ORG_ADJ_PRC: "", FID_ETC_CLS_CODE: "" });

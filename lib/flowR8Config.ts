@@ -3,10 +3,14 @@
 export const FR8_FILL_FILE = "kis_flow_r8.parquet";
 /** KIS 응답의 투자자별 순매수 금액(백만원) 필드 접두어 → 저장 열 이름. orgn은 세부 유형 합 대조용. */
 export const FR8_TYPES: readonly (readonly [string, string])[] = [["scrt", "scrt"], ["ivtr", "ivtr"], ["pe_fund", "pe"], ["bank", "bank"], ["insu", "insu"], ["mrbn", "mrbn"], ["fund", "fund"], ["etc_orgt", "etc_orgt"], ["etc_corp", "etc_corp"], ["etc", "etc"], ["orgn", "orgn"], ["frgn", "frgn"], ["prsn", "prsn"]];
-/** 호출 상한: 회차당 5만(사용자 승인 §9-3), 한 실행당 1.5만(5시간 제한 안에서 이어 받기), 하루 2만(하루 한도 80% 이내로 나눠 받는 보수적 해석). */
+/** 호출 상한: 회차당 5만(사용자 승인 §9-3), 한 실행당 3만(PROTOCOL §9-3: 하루 총 호출 한도가 없을 때 허용되는 값).
+ * 하루 한도 확인(2026-12-07): KIS 공식 문서에 하루 총 호출 한도 수치는 없고(초당 제한 EGW00201만), 이 저장소 실측으로
+ * 2026-10-21 KST 하루 81,330건(run 39502218917·39533371470·39561307548), 2026-10-20 KST 59,535건을 한도 오류 없이 호출했다.
+ * 그래서 하루 상한은 두지 않고, 초당 제한은 lib/kis.ts 버킷(배치 초당 12건)과 순차 호출로 지킨다. */
 export const FR8_ROUND_CALL_CAP = 50_000;
-export const FR8_RUN_CALL_CAP = 15_000;
-export const FR8_DAY_CALL_CAP = 20_000;
+export const FR8_RUN_CALL_CAP = 30_000;
+/** 한 실행 시간 상한(분): 워크플로 timeout 300분보다 먼저 저장하고 끝내도록(호출당 약 0.84초라 3만 건은 7시간 가까이 걸릴 수 있다). */
+export const FR8_RUN_MINUTES_CAP = 270;
 /** 새 파일 상한(MiB)과 행당 바이트 추정(13열 DOUBLE + 문자열 2열). */
 export const FR8_NEW_FILE_MIB = 60;
 export const FR8_BYTES_PER_ROW = 28;

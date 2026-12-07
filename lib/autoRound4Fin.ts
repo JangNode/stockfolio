@@ -2,6 +2,7 @@
 // 입력은 연구 R fin.parquet(2015~)과 2011~2015 백필(fin_pre2016 + fin_pre2016_ar2)을 같은 모양으로 합친 보고서 한 건 단위 요약(Rp4).
 // 규칙: 신호일 d 종가 신호 → 접수일 < d인 보고서만(접수일 다음 거래일부터), 최신 보고서는 접수 후 maxAge일 이내, 연결(CFS) 우선·없거나 값이 모자라면 별도(OFS), 값이 모자라면 계산 불가(대체 금지).
 import { AX4_Q_COUNT, AX4_Q_MIN } from "./autoRound4Config";
+import { RST1_REPORTS } from "./autoRound8Config";
 import { RLG_REPORTS, RLG_DEADLINE_ANNUAL_DAYS, RLG_DEADLINE_QUARTER_DAYS, RLG_MAX_LAG_DAYS } from "./autoRound7Config";
 
 export interface Rp4 {
@@ -13,6 +14,8 @@ export interface Rp4 {
   ni: number | null; niPrev: number | null; oi: number | null; oiPrev: number | null; eq: number | null;
   /** 회차 5 추가: 매출 당기 누적·전년 같은 기간 누적, 총자산(기말). */
   rev: number | null; revPrev: number | null; assets: number | null;
+  /** 회차 8 추가: R fin.parquet 행의 정정 표지(orig·corr·unk). 2011~2015 백필 행은 정보가 없어 undefined. */
+  st?: string;
 }
 const MS_DAY = 86_400_000;
 const FS_ORDER = ["CFS", "OFS"] as const;
@@ -97,7 +100,7 @@ export function buildRp4(r: readonly Record<string, unknown>[], pre: readonly Re
   for (const x of r) {
     const rc = String(x.reprt_code), add = rc === "11012" || rc === "11014", code = String(x.stock_code);
     have.add(`${code}|${Number(x.bsns_year)}|${ordOf[rc] ?? 0}`);
-    push(code, { fs: String(x.fs_div), y: Number(x.bsns_year), ord: ordOf[rc] ?? 0, rcept: isoD(x.rcept_dt), ni: nn(add ? x.ni_a : x.ni_c), niPrev: nn(add ? x.ni_pa : x.ni_p), oi: nn(add ? x.oi_a : x.oi_c), oiPrev: nn(add ? x.oi_pa : x.oi_p), eq: nn(x.eq_c), rev: nn(add ? x.rev_a : x.rev_c), revPrev: nn(add ? x.rev_pa : x.rev_p), assets: nn(x.assets_c) });
+    push(code, { fs: String(x.fs_div), y: Number(x.bsns_year), ord: ordOf[rc] ?? 0, rcept: isoD(x.rcept_dt), ni: nn(add ? x.ni_a : x.ni_c), niPrev: nn(add ? x.ni_pa : x.ni_p), oi: nn(add ? x.oi_a : x.oi_c), oiPrev: nn(add ? x.oi_pa : x.oi_p), eq: nn(x.eq_c), rev: nn(add ? x.rev_a : x.rev_c), revPrev: nn(add ? x.rev_pa : x.rev_p), assets: nn(x.assets_c), st: String(x.status) });
   }
   const arBy = new Map<string, Record<string, unknown>>();
   for (const x of ar) arBy.set(String(x.rcept_no), x);
@@ -174,3 +177,16 @@ export function rlg1At(list: readonly Rp4[], d: string, maxAge: number): number 
   }
   return sum / RLG_REPORTS;
 }
+
+/** 회차 8: RST1 — 최신 보고서부터 거슬러 올라간 연속 RST1_REPORTS개 분기 보고서가 모두 있고 정정 표지(orig·corr)가 모두 알려져 있을 때,
+ * 신호일까지 접수된 최신 접수본이 정정본(corr)인 보고서의 비율(낮을수록 회계 품질이 좋다). 백필 행(표지 없음)·unk가 하나라도 있으면 계산 불가. */
+export const rst1At = (list: readonly Rp4[], d: string, maxAge: number): number | null => overFs(list, d, maxAge, (l, same) => {
+  let y = l.y, q = l.ord, corr = 0;
+  for (let j = 0; j < RST1_REPORTS; j++) {
+    const r = same.find((x) => x.y === y && x.ord === q);
+    if (!r || (r.st !== "orig" && r.st !== "corr")) return null;
+    if (r.st === "corr") corr++;
+    q--; if (q === 0) { q = 4; y--; }
+  }
+  return corr / RST1_REPORTS;
+});

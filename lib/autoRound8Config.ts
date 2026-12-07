@@ -15,7 +15,7 @@ export const AX8_FLOW8_COL: Record<string, string> = { PNS1: "fund", ITR1: "ivtr
 export const AX8_FIN_IDS = ["RST1"] as const;
 /** RST1: 평균을 내는 최근 연속 보고서 수. */
 export const RST1_REPORTS = 4;
-export const AX8_FIN_START: Record<string, string> = { RST1: "TBD" };
+export const AX8_FIN_START: Record<string, string> = { RST1: "2016-11-30" };
 export const AX8_HYPS: Record<string, AxHyp> = {
   PNS1: { id: "PNS1", name: "연기금 순매수 강도", trial: 475, asc: false, startSignal: "2011-01-31", P0: { n: 30, keepRank: 60, a: 60, minA: 48, b: 0, minB: 0 }, nbs: [...N, ...W60] },
   ITR1: { id: "ITR1", name: "투신 순매도 압력", trial: 477, asc: true, startSignal: "2011-01-31", P0: { n: 30, keepRank: 60, a: 60, minA: 48, b: 0, minB: 0 }, nbs: [...N, ...W60] },

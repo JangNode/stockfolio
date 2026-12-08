@@ -19,7 +19,7 @@ import { AX7_HYPS, AX7_FIN_IDS, AX7_DIV_IDS, RLG_REPORTS, RLG_DEADLINE_ANNUAL_DA
 import { AX8_HYPS, AX8_FLOW8_IDS, AX8_FLOW8_COL, AX8_FIN_IDS, RST1_REPORTS } from "@/lib/autoRound8Config";
 import { AX9_HYPS, AX9_IDS } from "@/lib/autoRound9Config";
 import { buildR9, hir1At, msc1At, bbk1SharesAt, type R9Data } from "@/lib/autoRound9Sig";
-import { R9_FILES } from "@/lib/autoRound9DartConfig";
+import { R9_FILES, R9_DATA_VERSION } from "@/lib/autoRound9DartConfig";
 import { FR8_FILL_FILE } from "@/lib/flowR8Config";
 import { AX5_HYPS, AX5_SHORT_IDS, AX5_FIN_IDS, AX5_PX_IDS, AX5_MIN_NONZERO_FRAC, AX5_CARRY_MAX_MONTHS, AX5_SPIKE_PCT } from "@/lib/autoRound5Config";
 import { FR4_FILL_FILE, FR5_FILL_FILE, FR5_BAN_FULL } from "@/lib/flowR4Config";
@@ -1863,7 +1863,7 @@ async function main(): Promise<void> {
       console.log(`수급 자료 적재: ${rows.length}행 읽음, 종목 ${axFlow.size}개 (정리본 + N 보완 + 회차 4 보강)`);
     }
     if ((AX9_IDS as readonly string[]).includes(hy.id) && !axR9) {
-      const rd = async (pth: string): Promise<Record<string, unknown>[]> => { const b = await cachedBytes(pth, () => downloadBuf(pth)); if (!b) throw new Error(`${pth} 없음 — 중단`); return (await decodeTable(b)) as Record<string, unknown>[]; };
+      const rd = async (pth: string): Promise<Record<string, unknown>[]> => { const b = await cachedBytes(`${pth}.${R9_DATA_VERSION}`, () => downloadBuf(pth)); if (!b) throw new Error(`${pth} 없음 — 중단`); return (await decodeTable(b)) as Record<string, unknown>[]; };
       const emp = await rd(R9_FILES.emp), major = await rd(R9_FILES.major), tre = await rd(R9_FILES.treasury);
       axR9 = buildR9(emp as never, major as never, tre as never);
       const grp = (rows: Record<string, unknown>[]): Map<string, Record<string, unknown>[]> => { const m = new Map<string, Record<string, unknown>[]>(); for (const r of rows) { const k = String(r.stock_code); const a = m.get(k); if (a) a.push(r); else m.set(k, [r]); } return m; };

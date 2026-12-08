@@ -1,6 +1,8 @@
 // 자동 회차 9 DART 과거 데이터 수집(scripts/collect-r9.ts R9_MODE=probe|collect) 기준값. 사전 승인 범위: PROTOCOL.md §9-3(DART 키별 하루 한도 80% 이내, 회차당 4만 호출 이내, 새 파일 데이터셋당 60 MiB 이내).
 // 값은 호출 전에 고정했고 결과를 보고 바꾸지 않는다. 문서: docs/research/r9-data-collection.md.
 export const R9_STORE_PREFIX = "research/r9";
+/** 연구 자료 파일 캐시 이름에 붙이는 판(수집 완료 386/386개사, run 48177142667). 수집본이 바뀌면 올린다 — 이전 판 캐시를 읽지 않게. */
+export const R9_DATA_VERSION = "v386";
 export const R9_FILES = { insider: `${R9_STORE_PREFIX}/insider.parquet`, major: `${R9_STORE_PREFIX}/major.parquet`, treasury: `${R9_STORE_PREFIX}/treasury.parquet`, emp: `${R9_STORE_PREFIX}/emp.parquet`, progress: `${R9_STORE_PREFIX}/_progress.json` } as const;
 /** 대상: 이 구간 월말에 한 번이라도 K200P(PIT, 시총 상위 200 = loadK200P().kAt)에 든 종목(우선주·ETF·스팩·리츠 제외, corp_code 매핑됨). DART 정기보고서 구조화 API가 FY2015부터 자료를 준다(배당 수집 1단계 점검: FY2011~2014 status 013). */
 export const R9_SIGNAL_FROM = "2016-01-01";

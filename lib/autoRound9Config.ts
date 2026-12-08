@@ -23,8 +23,8 @@ export const R9_TRE_TOTAL_LABEL = "총계";
 export const R9_MAJOR_REPRTS = ["11012", "11011"] as const;
 /** 자기주식: 보고서 종류 순서(같은 접수일이면 뒤 순서가 최신). 1분기·반기·3분기 값은 사업연도 초부터 누적(YTD)으로 보고 12개월 값 = 당해 YTD + 전년 사업 − 전년 같은 분기 YTD. */
 export const R9_TRE_REPRTS = ["11013", "11012", "11014", "11011"] as const;
-/** 시작 월말(K200P(PIT) 월말 계산 가능 비율 60% 유지, r9data run 기록 — 시험 전 고정). */
-export const AX9_START: Record<string, string> = { BBK1: "2017-05-31", HIR1: "2017-04-28", MSC1: "2016-09-30" };
+/** 시작 월말(K200P(PIT) 월말 계산 가능 비율 60% 유지, r9data run 48178583235(수집 386/386) — 시험 전 고정, 성과 미계산). */
+export const AX9_START: Record<string, string> = { BBK1: "2016-03-31", HIR1: "2017-04-28", MSC1: "2016-08-31" };
 
 export const AX9_HYPS: Record<string, AxHyp> = {
   BBK1: { id: "BBK1", name: "자기주식 순취득", trial: 483, asc: false, startSignal: AX9_START.BBK1, P0, nbs: NB },

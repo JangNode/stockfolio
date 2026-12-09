@@ -1399,6 +1399,22 @@ jobs:
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
 
+      - name: 자동 회차 12 수집 (which=vequity, only=r12krx|r12us|r12check; KRX Open API 코스피 지수 일별·KIS 해외 업종 ETF 일별, KRX 회차 5,000호출 이내, Storage research/r12, 연구 DB 쓰기 0)
+        id: r12_collect
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && (inputs.only == 'r12krx' || inputs.only == 'r12us' || inputs.only == 'r12check') }}
+        run: npx tsx --conditions=react-server scripts/collect-r12.ts
+        env:
+          R12_MODE: ${{ inputs.only == 'r12krx' && 'krxidx' || inputs.only == 'r12us' && 'usetf' || inputs.only == 'r12check' && 'check' || '' }}
+          NODE_OPTIONS: --max-old-space-size=12288
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+
       - name: 묶음 5 시험 (only=repro|a|b1|b2|b3|b4|c, before=첫 시험 번호(0이면 294), 가격 데이터만, DART·KIS·KRX 호출 0, 연구 DB 쓰기 0, Storage 읽기 월말 목록 약 0.21 MiB)
         id: batch5_run
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'batch5' }}

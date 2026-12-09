@@ -4274,6 +4274,37 @@ async function main(): Promise<void> {
     console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | 외부 요청 0 | DART·KRX·KIS 호출 0 | 성과 계산 없음`);
     return;
   }
+  if (MODE === "r13info") {
+    // 회차 13 정보용(판정에 쓰지 않음, 사용자 지시): 계열 간 일간 상관, 묶음 위성 단독 MDD vs 구성 신호 단독 MDD(같은 시작일로 다시 계산).
+    if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) throw new Error("correct=k200p17 zero=1 필요 — 중단");
+    await axPrep(AX13_HYPS.SBA1);
+    const st2 = (r: { dates: string[]; ret: number[] }, W: Parameters<typeof h.st>[1]): { cagr: number; mdd: number } => h.st(r, W);
+    const corrRun = (x: { dates: string[]; ret: number[] }, y: { dates: string[]; ret: number[] }): number => { const my = new Map(y.dates.map((d, i) => [d, y.ret[i]])), xs: number[] = [], ys: number[] = []; x.dates.forEach((d, i) => { const v = my.get(d); if (v !== undefined) { xs.push(x.ret[i]); ys.push(v); } }); const ax = avg(xs), ay = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < xs.length; i++) { sxy += (xs[i] - ax) * (ys[i] - ay); sxx += (xs[i] - ax) ** 2; syy += (ys[i] - ay) ** 2; } return sxy / Math.sqrt(sxx * syy); };
+    const famRuns: { nm: string; run: { dates: string[]; ret: number[] } }[] = [];
+    for (const hy of (AX13_IDS as readonly string[]).map((id) => AX13_HYPS[id])) {
+      const def = mkAX(hy, hy.id, hy.P0, []), cB = startOf(def, false), Wx = axWindows(cB), run = runS(def, hy.P0, cB, null, { lag: 1, detail: true }), sb = st2(run, Wx.FULL);
+      famRuns.push({ nm: hy.id, run });
+      const rows: { id: string; cagr: number; mdd: number }[] = [];
+      for (const id of R13_COMPS_OF[hy.id]) { const ch = r13Hy(id), r = runS(mkAX(ch, `${id}-r13`, ch.P0, []), ch.P0, cB, null, { lag: 1, detail: true }), x = st2(r, Wx.FULL); rows.push({ id, cagr: x.cagr, mdd: x.mdd }); }
+      const mMean = avg(rows.map((x) => x.mdd)), mMin = Math.min(...rows.map((x) => x.mdd)), mMax = Math.max(...rows.map((x) => x.mdd));
+      console.log(`\n=== [R13-I1] ${hy.id} 단독 vs 구성 신호 단독(같은 시작 ${CAL[cB]}, 연속 전체 CAGR % / MDD %) ===\n| 위성 | CAGR | MDD |\n|---|---|---|\n${rows.map((x) => `| ${x.id} | ${f2(x.cagr)} | ${f2(x.mdd)} |`).join("\n")}\n| **${hy.id}(묶음)** | ${f2(sb.cagr)} | ${f2(sb.mdd)} |`);
+      console.log(`${hy.id} MDD 감소: 구성 평균 ${f2(mMean)} → ${f2(sb.mdd)}(${sg(sb.mdd - mMean)}%p), 구성 최소 ${f2(mMin)} 대비 ${sg(sb.mdd - mMin)}%p, 구성 최대 ${f2(mMax)} 대비 ${sg(sb.mdd - mMax)}%p`);
+    }
+    // 계열별 순위 평균 상위 30 단독 위성(정보용 정의: 계열 안 구성 신호 백분위 평균, 순위 보유 ≥ ceil(50% × 활성 수), 높은 순·같으면 시총 큰 순)
+    const base = AX13_HYPS.SBA1;
+    for (const [fam, ids] of R13_FAMILIES) {
+      const order = (c: number, P: AxP): string[] => { const rk = rank200(c), pms = ids.map((id) => r13PctOf(id, c)), e: { code: string; v: number; r: number }[] = []; for (const st of rk.list) { const v = r13Avg(pms, st.code, P.a); if (Number.isFinite(v)) e.push({ code: st.code, v, r: rk.rank.get(st.code) as number }); } return e.sort((x, y) => y.v - x.v || x.r - y.r).map((x) => x.code); };
+      const def: Strat<AxP> = { ...mkAX(base, `FAM-${fam}`, base.P0, []), targets: (c, held, P, m) => equalW(pickKeep(order(c, P), held, P.n, P.keepRank), 1 / P.n, m), pool: (c, P) => order(c, P) };
+      const cB = startOf(def, false);
+      famRuns.push({ nm: `계열:${fam}`, run: runS(def, base.P0, cB, null, { lag: 1, detail: true }) });
+    }
+    const Wf = axWindows(startOf(mkAX(base, "SBA1-w", base.P0, []), false));
+    console.log(`\n=== [R13-I2] 계열 위성·묶음 위성 단독 일간 상관(공통 구간, 정보용) — 연속 CAGR/MDD는 ${Wf.FULL.from}~ ===\n| | ${famRuns.map((x) => x.nm).join(" | ")} |\n|---|${famRuns.map(() => "---").join("|")}|`);
+    for (const x of famRuns) console.log(`| ${x.nm} | ${famRuns.map((y) => f2(corrRun(x.run, y.run))).join(" | ")} |`);
+    console.log(famRuns.map((x) => `${x.nm} ${f2(st2(x.run, Wf.FULL).cagr)} / ${f2(st2(x.run, Wf.FULL).mdd)}`).join(" · "));
+    console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | 외부 요청 0 | DART·KRX·KIS 호출 0 | 시험 번호 없음`);
+    return;
+  }
   if (MODE === "r13sn") {
     // 정보용(2026-12-09 사용자 결정, §9-4 예외로 기록 — 시험 번호 없음, 판정·포워드 변경 없음): 관문 통과 시험의 위성 신호를 회차 12 점-시점 업종(r12Sec) 안 순위로 바꿔 다시 계산.
     // 업종 안 순위: 원래 순위표(좋은 순)를 업종별로 나눠 업종 안 백분위 1 − i/(k−1)(업종 안 계산 가능 종목 k ≥ 3만), 백분위 높은 순·같으면 시총 큰 순으로 다시 줄 세움. 업종 없음·업종 안 3종목 미만은 제외.

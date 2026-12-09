@@ -1,4 +1,4 @@
-// 자동 회차 10 신호(RTL1·DBT1·TEN1)의 주 구현. 독립 재계산은 scripts/research-batch5.ts axIndep에 따로 짠다.
+// 자동 회차 10 신호(RTL1·BND1·TEN1)의 주 구현. 독립 재계산은 scripts/research-batch5.ts axIndep에 따로 짠다.
 // 해석 규칙 lib/autoRound10Config.ts(시험 전 고정). 접수일 = 접수번호 앞 8자리, 신호일 d에는 접수일 < d인 보고서만(점-시점).
 import { R10_MRHL_LABEL, R10_BOND_TOTAL_LABEL, R10_BOND_REPRTS, R10_EMP_TOTAL_LABELS } from "./autoRound10Config";
 
@@ -49,7 +49,7 @@ const latest = (list: R10Rep[] | undefined, d: string, order: readonly string[])
 export function rtl1At(D: R10Data, code: string, d: string, maxAge: number): number | null { const b = latest(D.mrhl.get(code), d, ["11011"]); return b && ageDays(d, b.rcept) <= maxAge ? b.v : null; }
 /** TEN1: 최신 사업보고서 직원 평균 근속연수(인원 가중). */
 export function ten1At(D: R10Data, code: string, d: string, maxAge: number): number | null { const b = latest(D.ten.get(code), d, ["11011"]); return b && ageDays(d, b.rcept) <= maxAge ? b.v : null; }
-/** DBT1: 최신 반기·사업보고서 회사채 미상환 잔액 − 1년 전 같은 종류 보고서 값(원). */
+/** BND1: 최신 반기·사업보고서 회사채 미상환 잔액 − 1년 전 같은 종류 보고서 값(원). */
 export function dbt1DeltaAt(D: R10Data, code: string, d: string, maxAge: number): number | null {
   const L = D.bond.get(code), b = latest(L, d, R10_BOND_REPRTS);
   if (!b || ageDays(d, b.rcept) > maxAge) return null;

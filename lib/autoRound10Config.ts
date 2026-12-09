@@ -15,8 +15,8 @@ export const R10_BOND_TOTAL_LABEL = "합계";
 export const R10_BOND_REPRTS = ["11012", "11011"] as const;
 /** 직원 합계 행 표기(회차 9 HIR1과 같은 규칙): 있으면 그 행들만, 없으면 모든 행으로 근속연수를 인원(sm) 가중 평균. */
 export const R10_EMP_TOTAL_LABELS = ["성별합계", "합계", "총계", "계"] as const;
-/** 시작 월말(K200P(PIT) 월말 계산 가능 비율 60% 유지, r10data run — 시험 전 고정). */
-export const AX10_START: Record<string, string> = { RTL1: "2016-04-29", BND1: "2016-09-30", TEN1: "2016-04-29" };
+/** 시작 월말(K200P(PIT) 월말 계산 가능 비율 60% 유지, r10data run 48192844521 — 시험 전 고정, 성과 미계산). */
+export const AX10_START: Record<string, string> = { RTL1: "2016-03-31", BND1: "2016-08-31", TEN1: "2018-06-29" };
 
 export const AX10_HYPS: Record<string, AxHyp> = {
   RTL1: { id: "RTL1", name: "소액주주 지분율", trial: 489, asc: true, startSignal: AX10_START.RTL1, P0, nbs: NB },

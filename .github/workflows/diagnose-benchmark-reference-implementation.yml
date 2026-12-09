@@ -1312,7 +1312,7 @@ jobs:
 
       - name: 저평가(PBR) 2016년 이전 자본 수집 (only=pilot|collect; DART 연구용 키, list.json·fnlttXbrl.xml만, Storage research/v_equity 한 사본, 연구 DB 쓰기 0)
         id: vequity_run
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') }}
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') }}
         run: npx tsx --conditions=react-server scripts/collect-v-equity.ts
         env:
           V_MODE: ${{ inputs.only }}
@@ -1398,6 +1398,18 @@ jobs:
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+
+      - name: 자동 회차 13 경로 점검 (which=vequity, only=r13probe; 컨센서스·공급망 공개 경로 점검, 호출 각 500건 이내, 저장 없음)
+        id: r13_probe
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && startsWith(inputs.only, 'r13probe') }}
+        run: npx tsx --conditions=react-server scripts/probe-r13.ts
+        env:
+          R13_ONLY: ${{ inputs.ids }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+          DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
 
       - name: 자동 회차 12 수집 (which=vequity, only=r12krx|r12us|r12check; KRX Open API 코스피 지수 일별·KIS 해외 업종 ETF 일별, KRX 회차 5,000호출 이내, Storage research/r12, 연구 DB 쓰기 0)
         id: r12_collect

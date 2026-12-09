@@ -3003,12 +3003,12 @@ async function main(): Promise<void> {
         const stale = (Date.UTC(+dd.slice(0, 4), +dd.slice(4, 6) - 1, +dd.slice(6, 8)) - Date.UTC(+last[0].slice(0, 4), +last[0].slice(4, 6) - 1, +last[0].slice(6, 8))) / 86_400_000;
         return stale > R12_US_MAX_STALE_DAYS ? Number.NaN : last[1] / first[1] - 1;
       }
-      // IRV1: 자본은 접수일 < 신호일인 행을 선형으로 훑어 가장 늦은 접수일(같으면 연결)을 고른다.
+      // IRV1: 자본은 접수일 < 신호일인 행을 선형으로 훑어 가장 늦은 접수일(같으면 연결, 그다음 목록 뒤 행)을 고른다.
       const pbrOf = (st: S): number => {
         const d = CAL[c], ro = st.dates.indexOf(d);
         if (ro < 0) return Number.NaN;
         let e: EqRec | undefined;
-        for (const x of eqBy.get(st.code) ?? []) if (x.rcept < d && (!e || x.rcept > e.rcept || (x.rcept === e.rcept && x.cfs && !e.cfs))) e = x;
+        for (const x of eqBy.get(st.code) ?? []) if (x.rcept < d && (!e || x.rcept > e.rcept || (x.rcept === e.rcept && (x.cfs || !e.cfs)))) e = x; // 같은 접수일이면 연결 우선, 같은 종류끼리는 목록의 뒤 행(VB1 latestEq 관례: 정렬 후 마지막)
         if (!e || (Date.parse(d) - Date.parse(e.rcept)) / 86_400_000 > P.a || !(e.eq > 0)) return Number.NaN;
         return (st.mcapRow[ro] * 1e8) / e.eq;
       };

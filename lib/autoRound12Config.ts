@@ -30,8 +30,8 @@ export const R12_US_MAX_STALE_DAYS = 7;
 
 const N: [string, Partial<AxP>][] = [["종목 수 20", { n: 20 }], ["종목 수 40", { n: 40 }]];
 export const AX12_IDS = ["IRM1", "USL1", "IRV1"] as const;
-/** 시작 월말(K200P(PIT) 월말 계산 가능 비율 60% 유지, r12data 실행 — 시험 전 고정, 성과 미계산). */
-export const AX12_START: Record<string, string> = { IRM1: "2011-01-31", USL1: "2011-01-31", IRV1: "2016-05-31" };
+/** 시작 월말(K200P(PIT) 월말 계산 가능 비율 60% 유지, r12data run 48248229069 — 시험 전 고정, 성과 미계산). */
+export const AX12_START: Record<string, string> = { IRM1: "2011-01-31", USL1: "2011-01-31", IRV1: "2011-05-31" };
 
 export const AX12_HYPS: Record<string, AxHyp> = {
   // a = 형성 시작(신호일 전 거래일), minA = 형성 기간 최소 가격 행 수.

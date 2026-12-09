@@ -4274,6 +4274,54 @@ async function main(): Promise<void> {
     console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | 외부 요청 0 | DART·KRX·KIS 호출 0 | 성과 계산 없음`);
     return;
   }
+  if (MODE === "r13sn") {
+    // 정보용(2026-12-09 사용자 결정, §9-4 예외로 기록 — 시험 번호 없음, 판정·포워드 변경 없음): 관문 통과 시험의 위성 신호를 회차 12 점-시점 업종(r12Sec) 안 순위로 바꿔 다시 계산.
+    // 업종 안 순위: 원래 순위표(좋은 순)를 업종별로 나눠 업종 안 백분위 1 − i/(k−1)(업종 안 계산 가능 종목 k ≥ 3만), 백분위 높은 순·같으면 시총 큰 순으로 다시 줄 세움. 업종 없음·업종 안 3종목 미만은 제외.
+    await axPrep4(AX12_HYPS.IRM1);
+    if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) throw new Error("correct=k200p17 zero=1 필요 — 중단");
+    const SN_MIN = 3;
+    const snOrder = (c: number, codes: string[]): string[] => {
+      const rk = rank200(c), by = new Map<string, string[]>();
+      for (const code of codes) { const st = h.byCode.get(code); if (!st) continue; const sec = r12Sec(st, c); if (sec === null) continue; const l = by.get(sec) ?? []; l.push(code); by.set(sec, l); }
+      const e: { code: string; p: number; r: number }[] = [];
+      for (const l of by.values()) { if (l.length < SN_MIN) continue; l.forEach((code, i) => e.push({ code, p: 1 - i / (l.length - 1), r: rk.rank.get(code) ?? 1e9 })); }
+      e.sort((x, y) => y.p - x.p || x.r - y.r);
+      return e.map((x) => x.code);
+    };
+    const maxSecShare = <P,>(def: Strat<P>, c0: number): number => { const pt = pathTgG(def, c0); let s2 = 0; for (const { c, t } of pt) { const m = new Map<string, number>(); for (const [code, w] of t) { const st = h.byCode.get(code); const sec = st ? r12Sec(st, c) ?? "업종 없음" : "업종 없음"; m.set(sec, (m.get(sec) ?? 0) + w); } s2 += Math.max(0, ...m.values()); } return pt.length ? (s2 / pt.length) * 100 : Number.NaN; };
+    const corrRun = (x: { dates: string[]; ret: number[] }, y: { dates: string[]; ret: number[] }): number => { const my = new Map(y.dates.map((d, i) => [d, y.ret[i]])), xs: number[] = [], ys: number[] = []; x.dates.forEach((d, i) => { const v = my.get(d); if (v !== undefined) { xs.push(x.ret[i]); ys.push(v); } }); const ax = avg(xs), ay = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < xs.length; i++) { sxy += (xs[i] - ax) * (ys[i] - ay); sxx += (xs[i] - ax) ** 2; syy += (ys[i] - ay) ** 2; } return sxy / Math.sqrt(sxx * syy); };
+    const rows: string[] = [];
+    const cs = (r: { dates: string[]; ret: number[] }, W: Parameters<typeof h.st>[1]): string => `${f2(h.st(r, W).cagr)} / ${f2(h.st(r, W).mdd)}`;
+    const coreMix = (sat: Parameters<typeof slFromRun>[0], from: string, sigSet: Set<string>): SimRun => combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(sat)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run as SimRun;
+    for (const id of ["FIP1", "SKW1", "RSB1", "RWM1", "BBK1"]) {
+      const hy = r13Hy(id);
+      await axPrep(hy);
+      const orig = mkAX(hy, id, hy.P0, []), cN = startOf(orig, false), Wx = axWindows(cN), from = Wx.FULL.from, sigSet = new Set(monthEndIdx.filter((c) => c > cN).map((c) => CAL[c]));
+      const sn: Strat<AxP> = { ...orig, id: `${id}-SN`, targets: (c, held, P, m) => equalW(pickKeep(snOrder(c, axList(hy, c, P).map((x) => x.code)), held, P.n, P.keepRank), 1 / P.n, m), pool: (c, P) => snOrder(c, axList(hy, c, P).map((x) => x.code)) };
+      const o1 = runS(orig, hy.P0, cN, null, { lag: 1, detail: true }), s1 = runS(sn, hy.P0, cN, null, { lag: 1, detail: true });
+      const oc = coreMix(o1, from, sigSet), sc = coreMix(s1, from, sigSet);
+      rows.push(`| ${id}C | ${CAL[cN]} | ${cs(o1, Wx.FULL)} | ${cs(s1, Wx.FULL)} | ${cs(oc, Wx.FULL)} | ${cs(sc, Wx.FULL)} | ${f2(corrRun(o1, s1))} | ${f2(corrRun(oc, sc))} | ${f2(maxSecShare(orig, cN))} → ${f2(maxSecShare(sn, cN))} |`);
+      console.log(`${id} 완료(${CAL[cN]}~)`);
+    }
+    {
+      const cS = startOf(RM1, false), Wx = windowsFor(cS), from = Wx.FULL.from;
+      const rmSN: Strat<RmP> = { ...RM1, id: "RM1-SN", targets: (c, held, P, m) => equalW(pickKeep(snOrder(c, rmSorted(c, P).map((x) => x.code)), held, P.n, P.n * P.keepMult), 1 / P.n, m), pool: (c, P) => snOrder(c, rmSorted(c, P).map((x) => x.code)) };
+      // RM1SC: 같은 손절 함수(makeStopper)에 업종 안 순위만 넣는다.
+      const r0 = rm1scOf(cS, Wx), cFirst = monthEndIdx.find((x) => x >= 253) as number;
+      const rmsSN = makeStopper().mk<RmsP>("RM1S-SN", RM1 as unknown as Strat<RmsP>, (c, P) => snOrder(c, rmSorted(c, P).map((x) => x.code)), RM1S_P0, [], { firstC: cFirst });
+      const satSN = runS(rmsSN, RM1S_P0, cS, null, { lag: 1, detail: true }), scSN = combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(satSN)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, r0.sigSet).run as SimRun;
+      rows.push(`| RM1SC | ${CAL[cS]} | ${cs(r0.sat, Wx.FULL)} | ${cs(satSN, Wx.FULL)} | ${cs(r0.res.run, Wx.FULL)} | ${cs(scSN, Wx.FULL)} | ${f2(corrRun(r0.sat, satSN))} | ${f2(corrRun(r0.res.run, scSN))} | ${f2(maxSecShare(RM1 as unknown as Strat<RmP>, cS))} → ${f2(maxSecShare(rmSN, cS))}(RM1 기준) |`);
+      // DS13L: 코어 + RM1 + LV1 세 계좌 중 RM1 부분만 업종 안 순위로(LV1은 슬롯 엔진이라 원래대로). 원래 값은 같은 조립으로 다시 만들어 d13Of 결과와 일치하는지 함께 적는다.
+      const d = d13Of("LV1", cS, Wx), rmO = runS(RM1, d.rmP0, cS, null, { lag: 1, detail: true }), rmS = runS(rmSN, d.rmP0, cS, null, { lag: 1, detail: true }), lo = d.lowOf(1), cx = d.coreSlOf(1);
+      const reO = combineN([cx.sl, slFromRun(rmO), lo.sl], d.W0, CS_MOVE_COST, d.sigSet).run as SimRun, reS = combineN([cx.sl, slFromRun(rmS), lo.sl], d.W0, CS_MOVE_COST, d.sigSet).run as SimRun;
+      rows.push(`| DS13L(RM1 부분만) | ${CAL[cS]} | ${cs(rmO, Wx.FULL)} | ${cs(rmS, Wx.FULL)} | ${cs(reO, Wx.FULL)} | ${cs(reS, Wx.FULL)} | ${f2(corrRun(rmO, rmS))} | ${f2(corrRun(reO, reS))} | (RM1과 같음) |`);
+      console.log(`DS13L 재조립 확인: d13Of ${cs(d.base.res.run, Wx.FULL)} vs 재조립 ${cs(reO, Wx.FULL)}`);
+    }
+    console.log(`\n=== [R13-SN] 업종 중립화 재평가(정보용, 시험 아님; 연속 전체 CAGR % / MDD %, 같은 시작일·같은 비용·보정) ===\n| 시험 | 시작 신호일 | 위성 원래 | 위성 업종 안 순위 | 코어 버전 원래 | 코어 버전 업종 안 순위 | 위성 일간 상관 | 코어 일간 상관 | 위성 최대 업종 비중 평균 % 원래 → 업종 안 |\n|---|---|---|---|---|---|---|---|---|`);
+    for (const r of rows) console.log(r);
+    console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | 외부 요청 0 | DART·KRX·KIS 호출 0 | 시험 번호 없음`);
+    return;
+  }
   if (MODE === "r12data") {
     // 회차 12 데이터 점검(집계만, 성과 계산 없음): 점-시점 업종 배정 검증(알려진 종목·월간 안정성·상관 분포)과 K200P(PIT) 월말 계산 가능 비율·시작 월말.
     const hs = (AX12_IDS as readonly string[]).map((id) => AX12_HYPS[id]);

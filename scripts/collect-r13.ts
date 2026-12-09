@@ -87,6 +87,11 @@ async function check(): Promise<void> {
   console.log(`=== 종목투자의견 저장본: ${rows.length}행, 종목 ${codes.size}, 보고일 ${ds[0]}~${ds[ds.length - 1]}, 증권사 ${brokers.size} ===`);
   console.log(`연도별 행: ${[...byYear].sort().map(([y, v]) => `${y} ${v}`).join(" · ")}`);
   console.log(`의견 코드(상위 15): ${[...cd].sort((a, b2) => b2[1] - a[1]).slice(0, 15).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
+  const nm = new Map<string, number>(); for (const r of rows) nm.set(String(r.opn_nm), (nm.get(String(r.opn_nm)) ?? 0) + 1);
+  console.log(`의견 이름 전체(${nm.size}종, 많은 순): ${[...nm].sort((a, b2) => b2[1] - a[1]).map(([k, v]) => `${k || "(빈칸)"} ${v}`).join(" · ")}`);
+  const lastOf = new Map(h.codes.map((c) => { const st = h.byCode.get(c); return [c, st && st.dates.length ? st.dates[st.dates.length - 1] : ""] as [string, string]; }));
+  const gone = [...codes].filter((c) => (lastOf.get(c) ?? "") !== "" && (lastOf.get(c) as string) < h.dataEnd);
+  console.log(`소멸(가격 마지막 날 < ${h.dataEnd}) 종목 중 행 있는 종목 ${gone.length}개, 그 행 ${rows.filter((r) => gone.includes(String(r.code))).length}개 (예: ${gone.slice(0, 8).join(",")})`);
   const tpOk = rows.filter((r) => Number(r.tp) > 0).length;
   console.log(`목표주가 > 0 비율 ${((tpOk / rows.length) * 100).toFixed(2)}%`);
   const byCode = new Map<string, string[]>(); for (const r of rows) { const a = byCode.get(String(r.code)) ?? []; a.push(String(r.dt)); byCode.set(String(r.code), a); }

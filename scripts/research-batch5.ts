@@ -3005,7 +3005,7 @@ async function main(): Promise<void> {
         const act = ids.map(pctI).filter((m) => m !== null) as Map<string, number>[];
         if (!act.length) return Number.NaN;
         const got = act.map((m) => m.get(code)).filter((v) => v !== undefined) as number[];
-        return got.length >= Math.max(1, Math.ceil((P.a * act.length) / 100 - 1e-9)) ? got.reduce((u, v) => u + v, 0) / got.length : Number.NaN;
+        return got.length >= Math.max(1, Math.ceil((P.a * act.length) / 100 - 1e-9)) ? Math.round((got.reduce((u, v) => u + v, 0) / got.length) * 1e12) / 1e12 : Number.NaN;
       };
       if (hy.id !== "SBS1") return meanOf(R13_COMPS_OF[hy.id], s.code);
       const lists = R13_FAMILIES.map(([, ids]) => rk.list.map((st) => [st.code, meanOf(ids, st.code), st.mcapRow[st.idx.get(dc) as number]] as [string, number, number]).filter((x) => Number.isFinite(x[1])).sort((u, v) => (v[1] !== u[1] ? v[1] - u[1] : v[2] - u[2])).map((x) => x[0])).filter((l) => l.length > 0);

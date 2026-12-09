@@ -1312,7 +1312,7 @@ jobs:
 
       - name: 저평가(PBR) 2016년 이전 자본 수집 (only=pilot|collect; DART 연구용 키, list.json·fnlttXbrl.xml만, Storage research/v_equity 한 사본, 연구 DB 쓰기 0)
         id: vequity_run
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') }}
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') }}
         run: npx tsx --conditions=react-server scripts/collect-v-equity.ts
         env:
           V_MODE: ${{ inputs.only }}
@@ -1386,6 +1386,18 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
           DART_API_KEY_2: ${{ secrets.DART_API_KEY_2 }}
+
+      - name: 자동 회차 12 경로 점검 (which=vequity, only=r12probe; 공매도 잔고·과거 업종·미국 업종 공개 경로 점검, 호출 각 500건 이내, 저장 없음)
+        id: r12_probe
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && startsWith(inputs.only, 'r12probe') }}
+        run: npx tsx --conditions=react-server scripts/probe-r12.ts
+        env:
+          R12_ONLY: ${{ inputs.ids }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
 
       - name: 묶음 5 시험 (only=repro|a|b1|b2|b3|b4|c, before=첫 시험 번호(0이면 294), 가격 데이터만, DART·KIS·KRX 호출 0, 연구 DB 쓰기 0, Storage 읽기 월말 목록 약 0.21 MiB)
         id: batch5_run

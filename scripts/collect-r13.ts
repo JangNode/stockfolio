@@ -92,6 +92,14 @@ async function check(): Promise<void> {
   const lastOf = new Map(h.codes.map((c) => { const st = h.byCode.get(c); return [c, st && st.dates.length ? st.dates[st.dates.length - 1] : ""] as [string, string]; }));
   const gone = [...codes].filter((c) => (lastOf.get(c) ?? "") !== "" && (lastOf.get(c) as string) < h.dataEnd);
   console.log(`소멸(가격 마지막 날 < ${h.dataEnd}) 종목 중 행 있는 종목 ${gone.length}개, 그 행 ${rows.filter((r) => gone.includes(String(r.code))).length}개 (예: ${gone.slice(0, 8).join(",")})`);
+  {
+    const univ = new Set<string>(); for (const d of h.monthEnds) if (d >= UNIV_FROM) for (const st of kAt(d)) univ.add(st.code);
+    const dead = [...univ].filter((c) => (lastOf.get(c) ?? "") < h.dataEnd), deadNo = dead.filter((c) => !codes.has(c)), liveNo = [...univ].filter((c) => !dead.includes(c) && !codes.has(c));
+    console.log(`생존 편향 점검: 수집 대상 ${univ.size}종목 중 소멸 ${dead.length}(행 없음 ${deadNo.length}) · 생존인데 행 없음 ${liveNo.length}`);
+    const yr = new Map<string, [number, number, number]>();
+    for (const d of h.monthEnds) { if (d < "2016-01-01") continue; const e = yr.get(d.slice(0, 4)) ?? [0, 0, 0]; for (const st of kAt(d)) { e[0]++; if (dead.includes(st.code)) e[1]++; if (deadNo.includes(st.code)) e[2]++; } yr.set(d.slice(0, 4), e); }
+    console.log(`월말 K200P 종목-월 중 나중에 소멸하는 종목 비율 / 그중 의견 행 없음 비율(%): ${[...yr].map(([y, e]) => `${y} ${((e[1] / e[0]) * 100).toFixed(1)}/${((e[2] / e[0]) * 100).toFixed(1)}`).join(" · ")}`);
+  }
   const tpOk = rows.filter((r) => Number(r.tp) > 0).length;
   console.log(`목표주가 > 0 비율 ${((tpOk / rows.length) * 100).toFixed(2)}%`);
   const byCode = new Map<string, string[]>(); for (const r of rows) { const a = byCode.get(String(r.code)) ?? []; a.push(String(r.dt)); byCode.set(String(r.code), a); }

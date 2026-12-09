@@ -13,8 +13,8 @@ export const R11_INV_NAME = "재고자산";
 export const R11_GP_NAME_RE = /^매출총이익/;
 export const R11_SGA_IDS = ["dart_TotalSellingGeneralAdministrativeExpenses", "ifrs-full_SellingGeneralAndAdministrativeExpense", "ifrs_SellingGeneralAndAdministrativeExpense"] as const;
 export const R11_SGA_NAME_RE = /^판매비와(일반)?관리비$|^판매비와경상개발비$|^판매비및관리비$/;
-/** 시작 월말(K200P(PIT) 월말 계산 가능 비율 60% 유지, r11data run — 시험 전 고정). */
-export const AX11_START: Record<string, string> = { GPA1: "2016-04-29", INV1: "2016-04-29", SGA1: "2016-04-29" };
+/** 시작 월말(K200P(PIT) 월말 계산 가능 비율 60% 유지, r11data run 48203072600 — 시험 전 고정, 성과 미계산). */
+export const AX11_START: Record<string, string> = { GPA1: "2016-05-31", INV1: "2016-05-31", SGA1: "2016-05-31" };
 
 export const AX11_HYPS: Record<string, AxHyp> = {
   GPA1: { id: "GPA1", name: "매출총이익/자산", trial: 495, asc: false, startSignal: AX11_START.GPA1, P0, nbs: NB },

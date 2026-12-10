@@ -126,6 +126,43 @@ async function main(): Promise<void> {
       for (const [code, d, nm] of gone) { const y = d.slice(0, 4); await kis(`대차거래 일별 소멸 ${code}(${nm}) ${y}0101~${d}`, "daily-loan-trans", "HHPST074500C0", { MRKT_DIV_CLS_CODE: "3", MKSC_SHRN_ISCD: code, START_DATE: `${y}0101`, END_DATE: d, CTS: "" }); }
     }
   }
+  if (only.includes("X2")) {
+    console.log("\n=== X4. 후속: ECOS 수출금액지수 품목 단계·FRED 수정 폭·공표 일정 ===");
+    const ek = process.env.ECOS_API_KEY ?? "", fk = process.env.FRED_API_KEY ?? "";
+    if (ek) {
+      const j = await getJson("ecos", `https://ecos.bok.or.kr/api/StatisticItemList/${ek}/json/kr/1/1000/403Y001`, ek);
+      const items = ((j?.StatisticItemList as Record<string, unknown> | undefined)?.row ?? []) as { ITEM_CODE: string; ITEM_NAME: string; CYCLE: string; START_TIME: string; END_TIME: string; P_ITEM_CODE: string | null; GRP_NAME: string }[];
+      const m = items.filter((x) => x.CYCLE === "M");
+      console.log(`  403Y001 월간 항목 ${m.length}개, 코드 길이별: ${[...new Set(m.map((x) => x.ITEM_CODE.length))].sort().map((L) => `${L}자 ${m.filter((x) => x.ITEM_CODE.length === L).length}`).join(" · ")}`);
+      console.log(`  상위 단계(코드 4~5자): ${m.filter((x) => x.ITEM_CODE.length <= 6).map((x) => `${x.ITEM_CODE} ${x.ITEM_NAME}(${x.START_TIME}~, 상위 ${x.P_ITEM_CODE ?? "-"})`).join(" | ")}`);
+    }
+    if (fk) {
+      const F = "https://api.stlouisfed.org/fred", id = "XTEXVA01KRM667N";
+      for (const rt of ["2014-03-14", "2018-03-15", "2022-03-15"]) {
+        const o = await getJson("fred", `${F}/series/observations?series_id=${id}&api_key=${fk}&file_type=json&realtime_start=${rt}&realtime_end=${rt}&observation_start=${String(Number(rt.slice(0, 4)) - 1)}-01-01&observation_end=${rt.slice(0, 4)}-12-01`, fk);
+        const now = await getJson("fred", `${F}/series/observations?series_id=${id}&api_key=${fk}&file_type=json&observation_start=${String(Number(rt.slice(0, 4)) - 1)}-01-01&observation_end=${rt.slice(0, 4)}-12-01`, fk);
+        const nob = new Map(((now?.observations ?? []) as { date: string; value: string }[]).map((q) => [q.date, Number(q.value)]));
+        const obs = ((o?.observations ?? []) as { date: string; value: string }[]).filter((q) => q.value !== ".");
+        const diffs = obs.map((q) => (nob.get(q.date) ?? NaN) / Number(q.value) - 1).filter(Number.isFinite).map((x) => Math.abs(x) * 100);
+        console.log(`  ${id} 빈티지 ${rt}: 마지막 관측 ${obs[obs.length - 1]?.date ?? "-"} | 당시값 대비 현재값 |차이| % 평균 ${diffs.length ? (diffs.reduce((a, b) => a + b, 0) / diffs.length).toFixed(3) : "-"} 최대 ${diffs.length ? Math.max(...diffs).toFixed(3) : "-"} (${diffs.length}개월)`);
+      }
+    }
+    await web("KDI 경제정보센터 '무역지수' 자료 목록(한국은행 공표일)", "https://eiec.kdi.re.kr/policy/materialList.do?pg=1&pp=40&search_txt=%EB%AC%B4%EC%97%AD%EC%A7%80%EC%88%98", [/무역지수[^\d]{0,40}\d{4}\.\d{2}\.\d{2}/, /\d{4}년\s*\d{1,2}월\s*무역지수/]);
+    await web("KDI 잠정치 목록 마지막 쪽(가장 오래된 자료)", "https://eiec.kdi.re.kr/policy/materialList.do?pg=7&pp=40&search_txt=%EC%9E%A0%EC%A0%95%EC%B9%98", [/\d{4}년\s*\d{1,2}월[^\]]{0,40}잠정치\]\s*[^\d]{0,20}\d{4}\.\d{2}\.\d{2}/g]);
+    await web("KDI '수출입동향' 목록(산업부 월간 확정·잠정, 오래된 쪽)", "https://eiec.kdi.re.kr/policy/materialList.do?pg=10&pp=40&search_txt=%EC%88%98%EC%B6%9C%EC%9E%85%EB%8F%99%ED%96%A5", [/수출입\s*동향[^\d]{0,60}\d{4}\.\d{2}\.\d{2}/]);
+    await web("KDI 이용약관", "https://eiec.kdi.re.kr/etc/agreement.do", [/저작권/, /자동/, /수집/, /공공누리/]);
+  }
+  if (only.includes("C2")) {
+    console.log("\n=== C2. 후속: 대차거래 시작 시점·신용 비율 정의 ===");
+    if (hm >= 14 * 60 && hm < 15 * 60 + 40) console.log("  KST 14:00~15:40 — KIS 점검 생략");
+    else {
+      for (const [a, b] of [["20140101", "20140531"], ["20150101", "20150531"], ["20150601", "20151031"], ["20151101", "20151231"]]) await kis(`대차거래 일별 005930 ${a}~${b}`, "daily-loan-trans", "HHPST074500C0", { MRKT_DIV_CLS_CODE: "3", MKSC_SHRN_ISCD: "005930", START_DATE: a, END_DATE: b, CTS: "" });
+      await kis("대차거래 일별 000660 20151101~20151231", "daily-loan-trans", "HHPST074500C0", { MRKT_DIV_CLS_CODE: "3", MKSC_SHRN_ISCD: "000660", START_DATE: "20151101", END_DATE: "20151231", CTS: "" });
+      await kis("대차거래 일별 091990(코스닥) 20160101~20160315", "daily-loan-trans", "HHPST074500C0", { MRKT_DIV_CLS_CODE: "3", MKSC_SHRN_ISCD: "091990", START_DATE: "20160101", END_DATE: "20160315", CTS: "" });
+      await kis("신용잔고 일별 000660 결제일 20110131(2011년 초 깊이)", "daily-credit-balance", "FHPST04760000", { FID_COND_MRKT_DIV_CODE: "J", FID_COND_SCR_DIV_CODE: "20476", FID_INPUT_ISCD: "000660", FID_INPUT_DATE_1: "20110131" });
+      await kis("신용잔고 일별 005930 결제일 20100315(2010년)", "daily-credit-balance", "FHPST04760000", { FID_COND_MRKT_DIV_CODE: "J", FID_COND_SCR_DIV_CODE: "20476", FID_INPUT_ISCD: "005930", FID_INPUT_DATE_1: "20100315" });
+    }
+  }
   console.log(`\n호출 합계: KIS ${calls.kis} · ECOS ${calls.ecos} · FRED ${calls.fred} · 웹 ${calls.web} | 저장 없음, 연구 DB 쓰기 0(KIS 토큰 행 갱신만), 키 값 출력 없음`);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

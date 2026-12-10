@@ -641,7 +641,9 @@ async function main(): Promise<void> {
         const js = td(P.k).get(c);
         if (!js) return new Map([..._held].map((code) => [code, -1] as [string, number])); // 이 k의 묶음 날이 아니면 거래 없음(유지 표지)
         const ord = order(c);
-        for (const j of js) mem[j] = pickKeep(ord, new Set(mem[j]), P.n, P.keep);
+        // 묶음의 "이전 구성"은 실제로 들고 있는 종목 기준(거래정지로 못 산 종목 제외), 어느 묶음에도 없는 보유 종목(청산 순연 등)은 이번에 갱신하는 묶음에 넣어 FIP1과 같은 유지 규칙을 따른다(사전 점검 3 결함 수정).
+        const orphans = [..._held].filter((code) => !mem.some((g) => g.includes(code)));
+        for (const j of js) mem[j] = pickKeep(ord, new Set([...mem[j].filter((code) => _held.has(code)), ...orphans]), P.n, P.keep);
         const w = new Map<string, number>();
         for (const g of mem) for (const code of g) w.set(code, (w.get(code) ?? 0) + (1 / P.k) * (1 / P.n) * m);
         return w;

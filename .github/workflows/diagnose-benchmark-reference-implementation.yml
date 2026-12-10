@@ -1399,6 +1399,19 @@ jobs:
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
 
+      - name: 자동 회차 18 경로 점검 (which=vequity, only=r18probe; 수출 통계 ECOS·FRED·공개 웹, KIS 신용잔고·대차거래, 호출 각 500건 이내, 저장 없음)
+        id: r18_probe
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && startsWith(inputs.only, 'r18probe') }}
+        run: npx tsx --conditions=react-server scripts/probe-r18.ts
+        env:
+          R18_ONLY: ${{ inputs.ids }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+
       - name: 자동 회차 13 경로 점검 (which=vequity, only=r13probe; 컨센서스·공급망 공개 경로 점검, 호출 각 500건 이내, 저장 없음)
         id: r13_probe
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && startsWith(inputs.only, 'r13probe') }}

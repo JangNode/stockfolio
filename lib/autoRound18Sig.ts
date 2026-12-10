@@ -2,7 +2,7 @@
  * [임시 연구 — 병합 금지] 자동 회차 18 신호 계산(순수 함수, I/O 없음). 기준값 lib/autoRound18Config.ts, 사전등록 docs/research/queue-20261220.md.
  * 점-시점: 신용잔고는 결제일 ≤ 신호일 행만, 대차거래는 일자 ≤ 신호일 − 1거래일 행만, 수출은 공표일 < 신호일(공표일 다음 거래일부터)인 달만 쓴다.
  */
-import { R18_KSIC_TO_EXPORT, R18_EXPORT_FALLBACK_MONTHS, R18_EXPORT_MAX_BACK } from "@/lib/autoRound18Config";
+import { R18_KSIC_TO_EXPORT, R18_EXPORT_FALLBACK_MONTHS, R18_EXPORT_MAX_BACK, R18_EXPORT_MONO_AHEAD } from "@/lib/autoRound18Config";
 
 export interface R18Series { d: string[]; v: Float64Array }
 export interface R18Data { cr: Map<string, R18Series>; ln: Map<string, R18Series>; ex: Map<string, Map<string, number>>; parent: Map<string, string>; rel: Map<string, string> }
@@ -36,8 +36,12 @@ export function windowMean(s: R18Series | undefined, fromExcl: string, to: strin
 export function exportItemOf(ksic: string): string | null { let best: [string, string] | null = null; for (const e of R18_KSIC_TO_EXPORT) if (ksic.startsWith(e[0]) && (!best || e[0].length > best[0].length)) best = e; return best ? best[1] : null; }
 
 const ymAdd = (ym: string, k: number): string => { const t = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(4)) - 1 + k; return `${Math.floor(t / 12)}${String((t % 12) + 1).padStart(2, "0")}`; };
-/** 대상 월 ym(YYYYMM)의 공표일(표 → 없으면 ym + FALLBACK개월 말일). */
-export function releaseOf(D: R18Data, ym: string): string { const r = D.rel.get(ym); if (r) return r; const e = ymAdd(ym, R18_EXPORT_FALLBACK_MONTHS + 1), y = Number(e.slice(0, 4)), m = Number(e.slice(4)); return new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10); }
+const rawRelease = (D: R18Data, ym: string): string => { const r = D.rel.get(ym); if (r) return r; const e = ymAdd(ym, R18_EXPORT_FALLBACK_MONTHS + 1), y = Number(e.slice(0, 4)), m = Number(e.slice(4)); return new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10); };
+/**
+ * 대상 월 ym(YYYYMM)을 쓸 수 있게 되는 날: 그 달과 그 뒤 R18_EXPORT_MONO_AHEAD개월의 공표일(표 → 없으면 대상 월 + FALLBACK개월 말일) 중 가장 이른 날.
+ * 뒤 달이 공표됐으면 앞 달은 이미 공표돼 있다(공표 순서는 대상 월 순) — 대체 공표일이 뒤 달 실제 공표일보다 늦어 "최신 월은 공표, 그 앞 달은 미공표"가 되는 모순을 없앤다(사전 점검 r18pre run 48527163673에서 발견, 시험 전 수정).
+ */
+export function releaseOf(D: R18Data, ym: string): string { let best = rawRelease(D, ym); for (let k = 1; k <= R18_EXPORT_MONO_AHEAD; k++) { const r = rawRelease(D, ymAdd(ym, k)); if (r < best) best = r; } return best; }
 
 /** 신호일 sig(ISO)에 공표된(공표일 < sig) 최신 대상 월. */
 export function latestYm(D: R18Data, sig: string): string | null { let ym = sig.slice(0, 4) + sig.slice(5, 7); for (let k = 0; k <= R18_EXPORT_MAX_BACK + R18_EXPORT_FALLBACK_MONTHS; k++, ym = ymAdd(ym, -1)) if (releaseOf(D, ym) < sig) return ym; return null; }

@@ -41,5 +41,7 @@ export const R18_KSIC_TO_EXPORT: [string, string][] = [
 ];
 /** 공표일 표에 없는 대상 월의 보수적 공표일: 대상 월 + R18_EXPORT_FALLBACK_MONTHS개월의 말일(그 다음 거래일부터 사용). */
 export const R18_EXPORT_FALLBACK_MONTHS = 2;
+/** 대상 월의 사용 가능일 = 그 달과 그 뒤 이 개월 수까지의 공표일 중 가장 이른 날(공표는 대상 월 순서 — 뒤 달이 나왔으면 앞 달도 나와 있음). */
+export const R18_EXPORT_MONO_AHEAD = 6;
 /** 공표된 최신 월을 찾을 때 신호일 달부터 거슬러 볼 최대 개월 수. */
 export const R18_EXPORT_MAX_BACK = 4;

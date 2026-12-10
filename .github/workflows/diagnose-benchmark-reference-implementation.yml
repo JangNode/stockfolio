@@ -1312,7 +1312,7 @@ jobs:
 
       - name: 저평가(PBR) 2016년 이전 자본 수집 (only=pilot|collect; DART 연구용 키, list.json·fnlttXbrl.xml만, Storage research/v_equity 한 사본, 연구 DB 쓰기 0)
         id: vequity_run
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') }}
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') }}
         run: npx tsx --conditions=react-server scripts/collect-v-equity.ts
         env:
           V_MODE: ${{ inputs.only }}

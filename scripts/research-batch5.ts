@@ -671,10 +671,10 @@ async function main(): Promise<void> {
     return { fip, sat, cS, Wx, sigSet, specs };
   };
   // ---- 회차 17 유니버스 변경(queue-20261219.md): K200P 밖 중형주군 = 코스피 시총 201~400위 ∪ 코스닥 시총 상위 100(월말 시장 구분 PIT, 제외 규칙 같음), 거래대금 하한 ----
-  /** 신호일 c의 20거래일 거래대금 중앙값(원, 행이 15일 미만이면 NaN). */
-  const tvMed20 = (s: S, c: number): number => { const v: number[] = []; for (let k = c; k > c - 20 && k >= 0; k--) { const i = s.idx.get(CAL[k]); if (i !== undefined && s.tv[i] > 0) v.push(s.tv[i]); } if (v.length < 15) return Number.NaN; v.sort((a, b) => a - b); return v[v.length >> 1]; };
+  /** 신호일 c의 직전 20행 평균 거래대금(원, 거래대금 0이면 종가×거래량 대체 — lib/pitUniverse.ts 규칙, K200P 자격과 같은 값). 행 부족 NaN. */
+  const tvAvg20 = (s: S, c: number): number => { const i = s.idx.get(CAL[c]); return i === undefined ? Number.NaN : s.avgTvRow[i]; };
   const midMemo = new Map<string, { list: S[]; rank: Map<string, number> }>();
-  /** kind: "KSP"(코스피 201~400) · "KSQ"(코스닥 상위 100) · "MID"(둘의 합). liq = 20일 거래대금 중앙값 하한(원). 시총 큰 순 정렬. */
+  /** kind: "KSP"(코스피 201~400) · "KSQ"(코스닥 상위 100) · "MID"(둘의 합). liq = 직전 20행 평균 거래대금 하한(원, 0이면 하한 없음). 시총 큰 순 정렬. */
   const midUniv = (c: number, kind: "KSP" | "KSQ" | "MID", liq: number): { list: S[]; rank: Map<string, number> } => {
     const key = `${kind}|${c}|${liq}`, hit = midMemo.get(key);
     if (hit) return hit;
@@ -682,7 +682,7 @@ async function main(): Promise<void> {
     if (m) for (const st of h.stocks) { const i = st.idx.get(d); if (i === undefined || excluded.has(st.code)) continue; const mk = m.get(st.code); if (mk === "KOSPI") ksp.push({ s: st, mc: st.mcapRow[i] }); else if (mk === "KOSDAQ") ksq.push({ s: st, mc: st.mcapRow[i] }); }
     const by = (a: { s: S; mc: number }, b: { s: S; mc: number }): number => b.mc - a.mc || (a.s.code < b.s.code ? -1 : 1);
     ksp.sort(by); ksq.sort(by);
-    const pick = [...(kind !== "KSQ" ? ksp.slice(200, 400) : []), ...(kind !== "KSP" ? ksq.slice(0, 100) : [])].filter((x) => tvMed20(x.s, c) >= liq).sort(by).map((x) => x.s);
+    const pick = [...(kind !== "KSQ" ? ksp.slice(200, 400) : []), ...(kind !== "KSP" ? ksq.slice(0, 100) : [])].filter((x) => liq <= 0 || tvAvg20(x.s, c) >= liq).sort(by).map((x) => x.s);
     const v = { list: pick, rank: new Map(pick.map((st, k) => [st.code, k + 1])) };
     midMemo.set(key, v);
     return v;
@@ -4651,9 +4651,9 @@ async function main(): Promise<void> {
     const mes = h.monthEnds.filter((d) => d >= "2011-01-01").map((d) => h.calIdx.get(d) as number);
     const mkt = new Map<string, number>(); { const m = membAt(CAL[mes[mes.length - 1]]); if (m) for (const v of m.values()) mkt.set(v, (mkt.get(v) ?? 0) + 1); }
     console.log(`\n=== [R17-0] 월말 시장 구분 값(마지막 월말) === ${[...mkt].map(([k, v]) => `${k} ${v}`).join(" · ")}`);
-    console.log(`\n=== [R17-1] 중형주군 크기(하한 없음)·20일 거래대금 중앙값 분포(억원, 연도별 월말 평균) ===\n| 연도 | KSP 수 | KSQ 수 | MID p10 | p25 | p50 | ≥5억 % | ≥10억 % | ≥20억 % |\n|---|---|---|---|---|---|---|---|---|`);
+    console.log(`\n=== [R17-1] 중형주군 크기(하한 없음)·직전 20행 평균 거래대금 분포(억원, 연도별 월말 평균) ===\n| 연도 | KSP 수 | KSQ 수 | MID p10 | p25 | p50 | ≥5억 % | ≥10억 % | ≥20억 % |\n|---|---|---|---|---|---|---|---|---|`);
     const yr = new Map<string, { ksp: number[]; ksq: number[]; tv: number[] }>();
-    for (const c of mes) { const y = CAL[c].slice(0, 4), e = yr.get(y) ?? { ksp: [], ksq: [], tv: [] }; e.ksp.push(midUniv(c, "KSP", 0).list.length); e.ksq.push(midUniv(c, "KSQ", 0).list.length); for (const st of midUniv(c, "MID", 0).list) { const t = tvMed20(st, c); if (Number.isFinite(t)) e.tv.push(t / 1e8); } yr.set(y, e); }
+    for (const c of mes) { const y = CAL[c].slice(0, 4), e = yr.get(y) ?? { ksp: [], ksq: [], tv: [] }; e.ksp.push(midUniv(c, "KSP", 0).list.length); e.ksq.push(midUniv(c, "KSQ", 0).list.length); for (const st of midUniv(c, "MID", 0).list) { const t = tvAvg20(st, c); if (Number.isFinite(t)) e.tv.push(t / 1e8); } yr.set(y, e); }
     for (const [y, e] of [...yr].sort()) { const t = [...e.tv].sort((a, b) => a - b), q = (p: number): number => t[Math.floor(p * (t.length - 1))]; console.log(`| ${y} | ${f2(avg(e.ksp))} | ${f2(avg(e.ksq))} | ${f2(q(0.1))} | ${f2(q(0.25))} | ${f2(q(0.5))} | ${f2((t.filter((x) => x >= 5).length / t.length) * 100)} | ${f2((t.filter((x) => x >= 10).length / t.length) * 100)} | ${f2((t.filter((x) => x >= 20).length / t.length) * 100)} |`); }
     // 생존 편향: 한 번이라도 중형주군에 든 종목 중 가격 자료가 데이터 끝 전에 끝난 종목(소멸)
     const ever = new Set<string>(); for (const c of mes) for (const st of midUniv(c, "MID", 0).list) ever.add(st.code);

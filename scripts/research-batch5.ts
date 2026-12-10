@@ -97,7 +97,7 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
   if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx|ax)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo" || MODE === "axinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
@@ -669,6 +669,23 @@ async function main(): Promise<void> {
       OVX1: () => mkC(mkOVX(fip), "OVX1", trialOf("OVX1"), cS, Wx, "OVX1: DS6 코어 40% + FIP1 위성 60%(신호일 시총 상위 2종목 제외), 코어-위성 월 리밸", sigSet),
     };
     return { fip, sat, cS, Wx, sigSet, specs };
+  };
+  // ---- 회차 17 유니버스 변경(queue-20261219.md): K200P 밖 중형주군 = 코스피 시총 201~400위 ∪ 코스닥 시총 상위 100(월말 시장 구분 PIT, 제외 규칙 같음), 거래대금 하한 ----
+  /** 신호일 c의 20거래일 거래대금 중앙값(원, 행이 15일 미만이면 NaN). */
+  const tvMed20 = (s: S, c: number): number => { const v: number[] = []; for (let k = c; k > c - 20 && k >= 0; k--) { const i = s.idx.get(CAL[k]); if (i !== undefined && s.tv[i] > 0) v.push(s.tv[i]); } if (v.length < 15) return Number.NaN; v.sort((a, b) => a - b); return v[v.length >> 1]; };
+  const midMemo = new Map<string, { list: S[]; rank: Map<string, number> }>();
+  /** kind: "KSP"(코스피 201~400) · "KSQ"(코스닥 상위 100) · "MID"(둘의 합). liq = 20일 거래대금 중앙값 하한(원). 시총 큰 순 정렬. */
+  const midUniv = (c: number, kind: "KSP" | "KSQ" | "MID", liq: number): { list: S[]; rank: Map<string, number> } => {
+    const key = `${kind}|${c}|${liq}`, hit = midMemo.get(key);
+    if (hit) return hit;
+    const d = CAL[c], m = membAt(d), ksp: { s: S; mc: number }[] = [], ksq: { s: S; mc: number }[] = [];
+    if (m) for (const st of h.stocks) { const i = st.idx.get(d); if (i === undefined || excluded.has(st.code)) continue; const mk = m.get(st.code); if (mk === "KOSPI") ksp.push({ s: st, mc: st.mcapRow[i] }); else if (mk === "KOSDAQ") ksq.push({ s: st, mc: st.mcapRow[i] }); }
+    const by = (a: { s: S; mc: number }, b: { s: S; mc: number }): number => b.mc - a.mc || (a.s.code < b.s.code ? -1 : 1);
+    ksp.sort(by); ksq.sort(by);
+    const pick = [...(kind !== "KSQ" ? ksp.slice(200, 400) : []), ...(kind !== "KSP" ? ksq.slice(0, 100) : [])].filter((x) => tvMed20(x.s, c) >= liq).sort(by).map((x) => x.s);
+    const v = { list: pick, rank: new Map(pick.map((st, k) => [st.code, k + 1])) };
+    midMemo.set(key, v);
+    return v;
   };
   /** 회차 15 세 후보 명세(같은 시작일 = FIP1C, queue-20261217.md). */
   const r15Specs = (trialOf: (id: string) => number) => {
@@ -4627,6 +4644,43 @@ async function main(): Promise<void> {
     console.log(`\n=== [R16-INFO] 정보용(설정: zero=${ZERO_SUSPECT_ON ? 1 : 0}, neutralize=${NEUTRALIZE_ON ? "005930,000660 수익 0" : "없음"}; CAGR % / MDD %) ===\n| 구간 | ${rows.map((r) => r[0]).join(" | ")} |\n|---|${rows.map(() => "---").join("|")}|`);
     for (const [nm, w] of Wx.ALL) console.log(`| ${nm} | ${rows.map(([, r]) => `${f2(h.st(r, w).cagr)} / ${f2(h.st(r, w).mdd)}`).join(" | ")} |`);
     console.log(`\n${storageLine()} | 외부 요청 0 | 시험 번호 없음`);
+    return;
+  }
+  if (MODE === "r17data") {
+    // 회차 17 데이터 점검(집계만, 성과 계산 없음): 중형주군 크기·유동성 분포, 생존 편향(소멸 종목 포함), 재료 신호 계산 가능 비율, 시가 조정·소멸 종목 시가.
+    const mes = h.monthEnds.filter((d) => d >= "2011-01-01").map((d) => h.calIdx.get(d) as number);
+    const mkt = new Map<string, number>(); { const m = membAt(CAL[mes[mes.length - 1]]); if (m) for (const v of m.values()) mkt.set(v, (mkt.get(v) ?? 0) + 1); }
+    console.log(`\n=== [R17-0] 월말 시장 구분 값(마지막 월말) === ${[...mkt].map(([k, v]) => `${k} ${v}`).join(" · ")}`);
+    console.log(`\n=== [R17-1] 중형주군 크기(하한 없음)·20일 거래대금 중앙값 분포(억원, 연도별 월말 평균) ===\n| 연도 | KSP 수 | KSQ 수 | MID p10 | p25 | p50 | ≥5억 % | ≥10억 % | ≥20억 % |\n|---|---|---|---|---|---|---|---|---|`);
+    const yr = new Map<string, { ksp: number[]; ksq: number[]; tv: number[] }>();
+    for (const c of mes) { const y = CAL[c].slice(0, 4), e = yr.get(y) ?? { ksp: [], ksq: [], tv: [] }; e.ksp.push(midUniv(c, "KSP", 0).list.length); e.ksq.push(midUniv(c, "KSQ", 0).list.length); for (const st of midUniv(c, "MID", 0).list) { const t = tvMed20(st, c); if (Number.isFinite(t)) e.tv.push(t / 1e8); } yr.set(y, e); }
+    for (const [y, e] of [...yr].sort()) { const t = [...e.tv].sort((a, b) => a - b), q = (p: number): number => t[Math.floor(p * (t.length - 1))]; console.log(`| ${y} | ${f2(avg(e.ksp))} | ${f2(avg(e.ksq))} | ${f2(q(0.1))} | ${f2(q(0.25))} | ${f2(q(0.5))} | ${f2((t.filter((x) => x >= 5).length / t.length) * 100)} | ${f2((t.filter((x) => x >= 10).length / t.length) * 100)} | ${f2((t.filter((x) => x >= 20).length / t.length) * 100)} |`); }
+    // 생존 편향: 한 번이라도 중형주군에 든 종목 중 가격 자료가 데이터 끝 전에 끝난 종목(소멸)
+    const ever = new Set<string>(); for (const c of mes) for (const st of midUniv(c, "MID", 0).list) ever.add(st.code);
+    const gone = [...ever].filter((code) => (h.byCode.get(code)?.last ?? "") < h.dataEnd);
+    console.log(`\n=== [R17-2] 생존 편향 점검 === 2011~ 월말 중형주군에 한 번이라도 든 종목 ${ever.size}개 중 가격 자료가 ${h.dataEnd} 전에 끝난(소멸) 종목 ${gone.length}개 — 가격 Parquet에 소멸 종목 행이 들어 있다(예: ${gone.slice(0, 8).map((c) => `${c}(~${h.byCode.get(c)?.last})`).join(", ")})`);
+    // 재료 신호 계산 가능 비율(중형주군, 하한 없음): r15-selection 단일 신호만(묶음 SBA1·SBF1·SBS1은 K200P 백분위 정의라 제외)
+    const sigIds = ["FIP1", "SRT1", "CGO1", "SVD1", "SVX1", "RWM1", "SPC1", "TLN1", "BBK1", "BND1", "TEN1", "IRM1"];
+    for (const id of sigIds) await axPrep(r13Hy(id));
+    console.log(`\n=== [R17-3] 재료 신호의 중형주군 계산 가능 비율(연도별 %, 각 신호 사전등록 시작일 이후 월말, 기본 파라미터) ===\n| 연도 | ${sigIds.join(" | ")} |\n|---|${sigIds.map(() => "---").join("|")}|`);
+    const cov = new Map<string, Map<string, [number, number]>>();
+    for (const c of mes) { const y = CAL[c].slice(0, 4), U = midUniv(c, "MID", 0).list; for (const id of sigIds) { const hy = r13Hy(id); if (CAL[c] < hy.startSignal) continue; let ok = 0; for (const st of U) if (Number.isFinite(axScore(hy, st, c, axEff(hy, c, hy.P0)))) ok++; const m2 = cov.get(id) ?? new Map(); const e = m2.get(y) ?? [0, 0]; e[0] += ok; e[1] += U.length; m2.set(y, e); cov.set(id, m2); } }
+    for (const y of [...yr.keys()].sort()) console.log(`| ${y} | ${sigIds.map((id) => { const e = cov.get(id)?.get(y); return e ? f2((e[0] / Math.max(1, e[1])) * 100) : "-"; }).join(" | ")} |`);
+    // 시가 점검: 조정 이벤트일(원 종가 대비 수정 계수 변화) 전후 수정 시가 연속성, 소멸 종목 마지막 20행 시가
+    let evN = 0, evBad = 0, allBad = 0, allN = 0, zeroOpen = 0; const badEx: string[] = [];
+    for (const st of h.stocks) {
+      for (let i = 1; i < st.dates.length; i++) {
+        const fr = st.raw[i] > 0 && st.close[i] > 0 && st.raw[i - 1] > 0 && st.close[i - 1] > 0 ? (st.close[i] / st.raw[i]) / (st.close[i - 1] / st.raw[i - 1]) : 1;
+        const gap = st.open[i] > 0 && st.close[i - 1] > 0 ? st.open[i] / st.close[i - 1] - 1 : Number.NaN;
+        if (!(st.open[i] > 0)) { zeroOpen++; continue; }
+        allN++; if (Math.abs(gap) > 0.31) allBad++;
+        if (Math.abs(fr - 1) > 0.02) { evN++; if (!(Math.abs(gap) <= 0.31)) { evBad++; if (badEx.length < 8) badEx.push(`${st.code} ${st.dates[i]} 갭 ${f2(gap * 100)}%`); } }
+      }
+    }
+    const goneAll = h.stocks.filter((st) => st.last < h.dataEnd);
+    const goneOpen = goneAll.filter((st) => { const n = st.dates.length; let ok = 0; for (let i = Math.max(0, n - 20); i < n; i++) if (st.open[i] > 0) ok++; return ok >= Math.min(20, n) - 2; }).length;
+    console.log(`\n=== [R17-4] 시가 점검 === 전 종목 일 행 ${allN}(시가 0·없음 ${zeroOpen}) 중 |수정 시가 ÷ 전일 수정 종가 − 1| > 31%(제한폭 초과) ${allBad}건 | 분할·병합 등 조정 이벤트일 ${evN}일 중 같은 조건 ${evBad}건(예: ${badEx.join(", ")}) | 소멸 종목 ${goneAll.length}개 중 마지막 20행에 시가가 있는 종목 ${goneOpen}개`);
+    console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | 외부 요청 0 | 성과 계산 없음`);
     return;
   }
   if (MODE === "r14data") {

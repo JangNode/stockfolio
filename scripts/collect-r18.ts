@@ -124,11 +124,11 @@ async function exportData(): Promise<void> {
   await uploadBuf(F_EX, encodeTable(["stat", "item", "name", "parent", "ym", "v"].map((name) => ({ name, type: "STRING" as const })), rows));
   // 공표일: KDI 경제정보센터 자료 목록(robots.txt "Allow: /")에서 한국은행 무역지수 보도자료 제목·게시일
   const rel = new Map<string, { d: string; title: string }>();
-  for (let pg = 1; pg <= 8; pg++) {
+  for (let pg = 1; pg <= 9; pg++) {
     webN++;
     const r = await fetch(`https://eiec.kdi.re.kr/policy/materialList.do?pg=${pg}&pp=40&search_txt=%EB%AC%B4%EC%97%AD%EC%A7%80%EC%88%98`, { headers: { "User-Agent": "Mozilla/5.0 (research; stockfolio)" } });
     const t = (await r.text()).replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
-    const re = /(\d{4})년\s*(\d{1,2})월\s*((?:수출입물가지수 및 )?무역지수[^)]{0,20}\(잠정\))\s*한국은행\s*(\d{4})\.(\d{2})\.(\d{2})/g;
+    const re = /(\d{4})년\s*(\d{1,2})월\s*((?:수출입물가지수 및 )?무역지수(?: 및 교역조건)?(?:\s*\(잠정\))?)\s*한국은행\s*(\d{4})\.(\d{2})\.(\d{2})/g; // 2023-08 이전 제목은 "(잠정)" 없음(KDI 목록 점검 run 48472428635)
     let m: RegExpExecArray | null, k = 0;
     while ((m = re.exec(t))) { k++; const ym = `${m[1]}${m[2].padStart(2, "0")}`, d = `${m[4]}-${m[5]}-${m[6]}`; const prev = rel.get(ym); if (!prev || d < prev.d) rel.set(ym, { d, title: m[3] }); }
     console.log(`  KDI 목록 ${pg}쪽: HTTP ${r.status}, 무역지수 잠정 보도 ${k}건`);

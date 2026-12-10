@@ -3,6 +3,7 @@
  * 로직은 한 글자도 바꾸지 않았다(옮기며 인터페이스를 모듈 수준으로 올렸을 뿐). research-batch5.ts 와 포워드 도구(scripts/research-ds6-forward.ts)가 함께 쓴다.
  * 정의 동결: docs/research/ds13-forward-freeze.md. 이 파일은 DB·Storage·외부 요청을 쓰지 않는다.
  */
+import { OPN_MAX_GAP } from "@/lib/autoRound17Config";
 import { simSlots, type SimCand, type SimPos, type SimRun, type SimTrade, type SimVt } from "@/lib/slotSim";
 import { L_SLIPPAGE, L_EVAL_AFTER } from "@/lib/megacapTrendConfig";
 import { LS_COOLDOWN_DAYS } from "@/lib/megacapTrailingConfig";
@@ -55,6 +56,8 @@ export interface Strat<P> {
   vanish: "last" | "loss" | "rule";
   /** vanish가 "rule"일 때: 소멸 종목을 전액 손실로 볼지 종목별로 판단(저평가 시험). */
   vanishLoss?: (code: string) => boolean;
+  /** 회차 17 OPN1: 체결을 체결일 시가로(rebalSim atOpen). 없으면 종가. */
+  atOpen?: boolean;
   /** 종목당 기본 비중(보고용). */
   wOf: (P: P) => number;
   /** 시총 비중형처럼 종목마다 비중이 다른 전략의 무작위 대조용 목표 비중(코드 목록 → 비중, 필터 배수 m 포함). 없으면 동일 비중 wOf × m. */
@@ -654,7 +657,7 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
       isSignal: (c) => sd.has(c),
       targetsAt: (c, held) => def.targets(c, held, P, F ? filterMult(c, F.ma) : 1, def.isSwap(c)),
       stockOf: (code) => h.byCode.get(code),
-    }, o);
+    }, { ...o, atOpen: def.atOpen, openMaxGap: def.atOpen ? OPN_MAX_GAP : undefined });
   };
 
   // ---- 코어-위성 합성(묶음 DS8·DS9의 combineCS와 같은 규칙, 날짜 축을 일반화) ----

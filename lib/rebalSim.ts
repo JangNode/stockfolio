@@ -22,7 +22,7 @@ export interface RebalHooks {
   /** 코드 → 종목 시계열. */
   stockOf: (code: string) => SimS | undefined;
 }
-export interface RebalOpts { lag: number; replace?: Set<string>; detail?: boolean; /** 보고용(시뮬레이션에 영향 없음): 종목-일 가격 손익 기여(%p)를 받는다. */ onContrib?: (d: string, code: string, pct: number) => void }
+export interface RebalOpts { lag: number; replace?: Set<string>; detail?: boolean; /** 회차 17 OPN1: 체결일엔 보유를 시가로 먼저 평가하고 시가로 체결한 뒤 종가로 다시 평가한다(시가 없는 행은 종가). 기본 false(종가 체결). */ atOpen?: boolean; /** atOpen일 때 |시가 ÷ 전일 종가 − 1|이 이 값을 넘으면 종가로 대신한다. */ openMaxGap?: number; /** 보고용(시뮬레이션에 영향 없음): 종목-일 가격 손익 기여(%p)를 받는다. */ onContrib?: (d: string, code: string, pct: number) => void }
 export interface RebalRun extends SimRun {
   open: SimTrade[];
   /** 날짜별로 거래정지 때문에 청산이 다음 거래일로 순연돼 아직 들고 있는 종목 수(보유 종목 수 상한 점검용). */
@@ -54,10 +54,13 @@ export function rebalSim(env: SimEnv, cfg: RebalCfg, hooks: RebalHooks, o: Rebal
   for (let c = cS; c < nCal; c++) {
     const d = CAL[c];
     let costF = 0, buyN = 0, sellN = 0;
-    // 1. 평가: 종가가 있는 날 갱신, 폐지 종목 처리
+    const opn = !!o.atOpen && (pend.has(c) || deferExit.has(c));
+    const openPx = (s: SimS, i: number): number => { const op = (s as SimS & { open?: Float64Array }).open?.[i]; if (!(op !== undefined && op > 0)) return s.close[i]; const pc = i > 0 ? s.close[i - 1] : Number.NaN; return o.openMaxGap !== undefined && pc > 0 && Math.abs(op / pc - 1) > o.openMaxGap ? s.close[i] : op; };
+    // 1. 평가: 종가가 있는 날 갱신, 폐지 종목 처리(시가 체결일엔 먼저 시가로 평가하고 종가 평가는 체결 뒤 3-0에서)
     for (const p of [...pos.values()]) {
       const i = p.s.idx.get(d);
       if (i !== undefined) {
+        if (opn) { const px = openPx(p.s, i); if (!p.rep && c > cS) { const e = out.contrib.get(p.code) ?? { pct: 0, days: 0 }, dp = (p.shares * (px - p.lastPx) / prevV) * 100; e.pct += dp; out.contrib.set(p.code, e); o.onContrib?.(d, p.code, dp); if (o.detail) { const y = d.slice(0, 4), my = out.contribY.get(y) ?? new Map<string, number>(); my.set(p.code, (my.get(p.code) ?? 0) + dp); out.contribY.set(y, my); } } p.lastPx = px; p.peak = Math.max(p.peak, px); continue; }
         const px = p.s.close[i];
         if (p.rep) p.repVal *= 1 + (env.bhRet.get(d) ?? 0);
         else if (c > cS) {
@@ -107,7 +110,7 @@ export function rebalSim(env: SimEnv, cfg: RebalCfg, hooks: RebalHooks, o: Rebal
         if (i === undefined) { if (!p0) out.haltSkip++; continue; }
         const slip = cfg.slipOf(code, c), bm = buyMultOf(slip), x = Math.min(targetV - cur, cash / bm);
         if (!(x > 1e-12)) continue;
-        const outlay = x * bm, px = s.close[i];
+        const outlay = x * bm, px = opn ? openPx(s, i) : s.close[i];
         cash -= outlay; buyN += outlay; costF += (outlay - x) / prevV;
         if (p0) { if (p0.rep) p0.repVal += x; else p0.shares += x / px; p0.spend += outlay; p0.lastPx = px; }
         else {
@@ -116,6 +119,15 @@ export function rebalSim(env: SimEnv, cfg: RebalCfg, hooks: RebalHooks, o: Rebal
           out.entryCs.push(c);
         }
       }
+    }
+    // 3-0. 시가 체결일: 체결 뒤 종가로 다시 평가(E 대체 구간은 069500 일수익률을 여기서 한 번 적용)
+    if (opn) for (const p of pos.values()) {
+      const i = p.s.idx.get(d);
+      if (i === undefined) continue;
+      const px = p.s.close[i];
+      if (p.rep) p.repVal *= 1 + (env.bhRet.get(d) ?? 0);
+      else if (c > cS) { const e = out.contrib.get(p.code) ?? { pct: 0, days: 0 }, dp = (p.shares * (px - p.lastPx) / prevV) * 100; e.pct += dp; e.days++; out.contrib.set(p.code, e); o.onContrib?.(d, p.code, dp); if (o.detail) { const y = d.slice(0, 4), my = out.contribY.get(y) ?? new Map<string, number>(); my.set(p.code, (my.get(p.code) ?? 0) + dp); out.contribY.set(y, my); } }
+      p.lastPx = px; p.peak = Math.max(p.peak, px);
     }
     // 3. 기록
     let V = cash, mx = 0;

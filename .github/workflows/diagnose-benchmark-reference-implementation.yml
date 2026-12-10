@@ -1399,6 +1399,22 @@ jobs:
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
 
+      - name: 자동 회차 18 수집 (which=vequity, only=r18credit|r18loan|r18export|r18check; KIS 신용잔고·대차거래 회차 5만·실행 3만 호출·270분 이내, ECOS·KDI 목록, Storage research/r18, 연구 DB 쓰기 0)
+        id: r18_collect
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && (inputs.only == 'r18credit' || inputs.only == 'r18loan' || inputs.only == 'r18export' || inputs.only == 'r18check') }}
+        run: npx tsx --conditions=react-server scripts/collect-r18.ts
+        env:
+          R18_MODE: ${{ inputs.only == 'r18credit' && 'credit' || inputs.only == 'r18loan' && 'loan' || inputs.only == 'r18export' && 'export' || inputs.only == 'r18check' && 'check' || '' }}
+          NODE_OPTIONS: --max-old-space-size=12288
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+
       - name: 자동 회차 18 경로 점검 (which=vequity, only=r18probe; 수출 통계 ECOS·FRED·공개 웹, KIS 신용잔고·대차거래, 호출 각 500건 이내, 저장 없음)
         id: r18_probe
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && startsWith(inputs.only, 'r18probe') }}

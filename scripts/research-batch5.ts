@@ -4680,6 +4680,15 @@ async function main(): Promise<void> {
     const goneAll = h.stocks.filter((st) => st.last < h.dataEnd);
     const goneOpen = goneAll.filter((st) => { const n = st.dates.length; let ok = 0; for (let i = Math.max(0, n - 20); i < n; i++) if (st.open[i] > 0) ok++; return ok >= Math.min(20, n) - 2; }).length;
     console.log(`\n=== [R17-4] 시가 점검 === 전 종목 일 행 ${allN}(시가 0·없음 ${zeroOpen}) 중 |수정 시가 ÷ 전일 수정 종가 − 1| > 31%(제한폭 초과) ${allBad}건 | 분할·병합 등 조정 이벤트일 ${evN}일 중 같은 조건 ${evBad}건(예: ${badEx.join(", ")}) | 소멸 종목 ${goneAll.length}개 중 마지막 20행에 시가가 있는 종목 ${goneOpen}개`);
+    // [R17-5] 중형주군 축소 원인: 월말 시장 구분 파일의 종목 수 vs 가격 자료 보유·당일 행 보유
+    console.log(`\n=== [R17-5] 월말 시장 구분 파일 범위(연말 월말) ===\n| 월말 | 구분 KOSPI | 구분 KOSDAQ | 가격 종목 있음 K/Q | 당일 행 있음 K/Q | 가격 자료 당일 행 전체(구분 없음 포함) |\n|---|---|---|---|---|---|`);
+    const byCode = new Map(h.stocks.map((st) => [st.code, st]));
+    for (const c of mes.filter((c, k) => k === mes.length - 1 || CAL[mes[k + 1]].slice(0, 4) !== CAL[c].slice(0, 4))) {
+      const d = CAL[c], m = membAt(d), cnt = { K: [0, 0, 0], Q: [0, 0, 0] };
+      if (m) for (const [code, mk] of m) { const e = mk === "KOSPI" ? cnt.K : mk === "KOSDAQ" ? cnt.Q : null; if (!e) continue; e[0]++; const st = byCode.get(code); if (st) { e[1]++; if (st.idx.has(d)) e[2]++; } }
+      const rows = h.stocks.filter((st) => st.idx.has(d)).length;
+      console.log(`| ${d} | ${cnt.K[0]} | ${cnt.Q[0]} | ${cnt.K[1]}/${cnt.Q[1]} | ${cnt.K[2]}/${cnt.Q[2]} | ${rows} |`);
+    }
     console.log(`\n${storageLine()} | 연구 DB 쓰기 0 | 외부 요청 0 | 성과 계산 없음`);
     return;
   }

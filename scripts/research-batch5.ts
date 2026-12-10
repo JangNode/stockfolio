@@ -100,7 +100,7 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
   if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx|ax)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo" || MODE === "axinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
@@ -728,6 +728,26 @@ async function main(): Promise<void> {
     specs.SLM1 = () => mkFW<SlmP>(sat, fip.P0, "SLM1", trialOf("SLM1"), cS, Wx, "SLM1: DS6 코어 + FIP1 위성, 월말마다 직전 126거래일 위성 누적 − 코어 누적 > 0이면 코어 30%, 아니면 50%(다음 거래일 이동)", sigSet, { P0: SLM_P0, nbs: SLM_NB, w0: [R15_CORE_W, 1 - R15_CORE_W], withLV1: false, decide: slmDecide, info: (st) => `코어 비중 월말 ${st.wc.length}회: 30% ${st.wc.filter((x) => x === SLM_P0.lo).length}회 · 50% ${st.wc.filter((x) => x === SLM_P0.hi).length}회 · 40%(창 부족) ${st.wc.filter((x) => x === R15_CORE_W).length}회, 평균 ${f2(avgArr(st.wc) * 100)}%` });
     specs.OPN1 = () => mkC({ ...mkAX(fip, "OPN1", fip.P0, fip.nbs), atOpen: true }, "OPN1", trialOf("OPN1"), cS, Wx, "OPN1: DS6 코어 40% + FIP1 위성 60%(FIP1C와 같은 신호, 위성 체결만 다음 거래일 시가), 코어-위성 월 리밸", sigSet);
     return { fip, sat, cS, Wx, sigSet, specs, uni };
+  };
+  // ---- 멈춤 조건 ⓒ(2026-12-10 변경, PROTOCOL §6-4): 위성끼리의 일간 상관 ----
+  /** 같은 시작 c0의 기존 후보 위성: FIP1(FIP1C 위성)·RM1S(RM1SC 위성)·DS13L 위성 합성(RM1 + LV1 50:50, DS13L과 같은 월말 재조정·이동 비용). */
+  const satRefs = (c0: number, W2: Windows): { nm: string; run: { dates: string[]; ret: number[] } }[] => {
+    const fip = AX2_HYPS.FIP1, fs = runS(mkAX(fip, "FIP1", fip.P0, []), fip.P0, c0, null, { lag: 1, detail: true });
+    const rm = rm1scOf(c0, W2), d13 = d13Of("LV1", c0, W2);
+    const d13sat = combineN([slFromRun(d13.base.rm as RebalRun), sliceSl(lv1Of(1).sl, W2.FULL.from)], [0.5, 0.5], CS_MOVE_COST, d13.sigSet).run;
+    return [{ nm: "FIP1", run: fs }, { nm: "RM1S", run: rm.sat }, { nm: "DS13L위성", run: d13sat }];
+  };
+  /** 두 일간 수익 계열의 상관(from 이후 공통 날짜). */
+  const corrRuns = (a: { dates: string[]; ret: number[] }, b: { dates: string[]; ret: number[] }, from: string): { r: number; n: number } => {
+    const mb = new Map(b.dates.map((d, i) => [d, b.ret[i]])), xs: number[] = [], ys: number[] = [];
+    a.dates.forEach((d, i) => { const y = mb.get(d); if (d >= from && y !== undefined && Number.isFinite(y) && Number.isFinite(a.ret[i])) { xs.push(a.ret[i]); ys.push(y); } });
+    const mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0;
+    for (let i = 0; i < xs.length; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
+    return { r: sxy / Math.sqrt(sxx * syy), n: xs.length };
+  };
+  const satCorrLine = (id: string, sat: { dates: string[]; ret: number[] }, refs: { nm: string; run: { dates: string[]; ret: number[] } }[], from: string): { line: string; ok: boolean } => {
+    const cs = refs.map((x) => ({ nm: x.nm, ...corrRuns(sat, x.run, from) })), ok = cs.every((x) => x.r < 0.9);
+    return { line: `[H2-SAT] ${id} 위성 일간 상관(멈춤 조건 ⓒ, 2026-12-10 기준): ${cs.map((x) => `${x.nm} ${f2(x.r)}`).join(" | ")} (공통 ${cs[0]?.n ?? 0}일) → ⓒ ${ok ? "충족(모두 0.90 미만)" : "미충족"}`, ok };
   };
   /** 회차 15 세 후보 명세(같은 시작일 = FIP1C, queue-20261217.md). */
   const r15Specs = (trialOf: (id: string) => number) => {
@@ -4652,6 +4672,27 @@ async function main(): Promise<void> {
     for (const id of Object.keys(specs)) rows.push([id, specs[id]().run({ lag: 1 } as never)]);
     console.log(`\n=== [R15-INFO] 정보용(설정: zero=${ZERO_SUSPECT_ON ? 1 : 0}, neutralize=${NEUTRALIZE_ON ? "005930,000660 수익 0" : "없음"}; CAGR % / MDD %) ===\n| 구간 | ${rows.map((r) => r[0]).join(" | ")} |\n|---|${rows.map(() => "---").join("|")}|`);
     for (const [nm, w] of Wx.ALL) console.log(`| ${nm} | ${rows.map(([, r]) => `${f2(h.st(r, w).cagr)} / ${f2(h.st(r, w).mdd)}`).join(" | ")} |`);
+    console.log(`\n${storageLine()} | 외부 요청 0 | 시험 번호 없음`);
+    return;
+  }
+  if (MODE === "r18sat") {
+    // 정보용(시험 아님): 회차 15~17 통과 8건을 새 ⓒ(위성끼리 일간 상관)로 다시 따짐. 판정·포워드 변경 없음.
+    if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) throw new Error("correct=k200p17 zero=1 필요 — 중단");
+    const { fip, sat, cS, Wx, sigSet } = r15Specs(() => 0), from = Wx.FULL.from;
+    const fs = runS(sat, fip.P0, cS, null, { lag: 1, detail: true }), refs = satRefs(cS, Wx);
+    const coreS = sliceSl(coreOf(2, undefined, 1).sl, from), lvS = sliceSl(lv1Of(1).sl, from);
+    const sdl = combineV([coreS, slFromRun(fs), lvS], [R15_CORE_W, 1 - R15_CORE_W, 0], CS_MOVE_COST, sigSet, sdlDecide(SDL_P0, newFwStat()));
+    const fsS = slFromRun(fs);
+    const sdlSat = { dates: coreS.dates, ret: coreS.dates.map((_, i) => { const w = i === 0 ? [R15_CORE_W, 1 - R15_CORE_W, 0] : sdl.wEnd[i - 1], t = w[1] + w[2]; return t > 0 ? (w[1] * fsS.ret[i] + w[2] * lvS.ret[i]) / t : Number.NaN; }) };
+    const sats: { id: string; note: string; run: { dates: string[]; ret: number[] } }[] = [
+      { id: "CRP1", note: "위성 = FIP1 그대로(코어 비중 규칙만 다름)", run: fs }, { id: "WKS1", note: "주간 갱신 FIP1 위성", run: runS(mkWKS(fip), WKS_P0, cS, null, { lag: 1, detail: true }) },
+      { id: "SDL1", note: "위성 계좌 = FIP1 + LV1 전환(전날 비중으로 합성, 위성 안 이동 비용 제외 근사)", run: sdlSat }, { id: "RBB1", note: "위성 = FIP1 그대로", run: fs },
+      { id: "STG1", note: "세 묶음 FIP1 위성", run: runS(mkSTG(fip), STG_P0, cS, null, { lag: 1, detail: true }) }, { id: "OVX1", note: "시총 상위 2 제외 FIP1 위성", run: runS(mkOVX(fip), OVX_P0, cS, null, { lag: 1, detail: true }) },
+      { id: "SLM1", note: "위성 = FIP1 그대로(코어 비중 규칙만 다름)", run: fs }, { id: "OPN1", note: "시가 체결 FIP1 위성", run: runS({ ...mkAX(fip, "OPN1", fip.P0, []), atOpen: true }, fip.P0, cS, null, { lag: 1, detail: true }) },
+    ];
+    console.log(`\n=== [R18-SAT] 회차 15~17 통과 8건의 위성 일간 상관(새 멈춤 조건 ⓒ, 정보용 — 판정·포워드 변경 없음; 같은 시작 ${from}~) ===\n| 통과 건 | 위성 | ${refs.map((x) => x.nm).join(" | ")} | 새 ⓒ |\n|---|---|${refs.map(() => "---").join("|")}|---|`);
+    for (const x of sats) { const cs = refs.map((y) => corrRuns(x.run, y.run, from).r); console.log(`| ${x.id} | ${x.note} | ${cs.map(f2).join(" | ")} | ${cs.every((r) => r < 0.9) ? "충족" : "미충족"} |`); }
+    console.log(`(참고) 기존 후보 위성끼리: FIP1↔RM1S ${f2(corrRuns(refs[0].run, refs[1].run, from).r)} · FIP1↔DS13L위성 ${f2(corrRuns(refs[0].run, refs[2].run, from).r)} · RM1S↔DS13L위성 ${f2(corrRuns(refs[1].run, refs[2].run, from).r)}`);
     console.log(`\n${storageLine()} | 외부 요청 0 | 시험 번호 없음`);
     return;
   }
@@ -10423,17 +10464,19 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     }
   } else if (MODE === "r18test") {
     if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) throw new Error("보정 또는 의심 종목-일 0% 처리 미적용(correct=k200p17 zero=1 필요) — 시험하지 않고 중단해 보고한다");
-    const order = (AX18_IDS as readonly string[]).filter((id) => !IDS || IDS.has(id));
+    const ALL18 = (AX18_IDS as readonly string[]).flatMap((id) => [id, `${id}C`]), order = ALL18.filter((id) => !IDS || IDS.has(id));
     const tri = new Map<string, number>(); for (const id of order) tri.set(id, tn++);
     await axPrep4(AX18_HYPS.CRB1);
     console.log(`회차 18 시험(queue-20261220.md): 새 데이터(신용잔고·대차거래·수출) 위성 단독 | 데이터: K200P 17건 보정 + 의심 종목-일 0% 처리 ${suspectLog.length}건 | 이번 실행: ${order.map((id) => `${id}(${tri.get(id)})`).join(", ")}`);
     const fip = AX2_HYPS.FIP1, fsat = mkAX(fip, "FIP1", fip.P0, []);
     for (const id of order) {
-      const hy = AX18_HYPS[id], def = mkAX(hy, id, hy.P0, hy.nbs), c0 = startOf(def, false), W2 = axWindows(c0), from = W2.FULL.from, sig0 = new Set(monthEndIdx.filter((c) => c > c0).map((c) => CAL[c]));
+      const isC = id.endsWith("C"), hid = isC ? id.slice(0, -1) : id, hy = AX18_HYPS[hid], def = mkAX(hy, hid, hy.P0, hy.nbs), c0 = startOf(def, false), W2 = axWindows(c0), from = W2.FULL.from, sig0 = new Set(monthEndIdx.filter((c) => c > c0).map((c) => CAL[c]));
       if (CAL[c0] !== hy.startSignal || from !== CAL[c0 + 1]) throw new Error(`${id} 첫 신호일 ${CAL[c0]} ≠ 사전등록 ${hy.startSignal} — 중단`);
+      if ((tri.get(id) as number) !== hy.trial + (isC ? 1 : 0)) throw new Error(`${id} 시험 번호 ${tri.get(id)} ≠ 사전등록 ${hy.trial + (isC ? 1 : 0)} — before 확인`);
       trialNums.push(tri.get(id) as number);
       console.log(`\n연속 평가(${id}, 시험 ${tri.get(id)}) — 첫 신호일 ${CAL[c0]}, 수익률 집계 ${from}~${h.dataEnd} | 구간 ${W2.NW.map(([nm, w]) => `${nm} ${w.from}~${w.to === "9999-12-31" ? h.dataEnd : w.to}`).join(" / ")}`);
-      verdicts.push(evaluate(h, W2, mkS(def, id, tri.get(id) as number, false, c0, W2, `${id}: ${hy.name} — K200P(PIT) 신호 ${hy.asc ? "낮은" : "높은"} 순 상위 30 동일 비중, 기존 보유는 순위 60 이내면 유지, 월말 신호·다음 거래일 종가 체결, 전량 투자(위성 단독)`)));
+      const title = `${hy.name} — K200P(PIT) 신호 ${hy.asc ? "낮은" : "높은"} 순 상위 30 동일 비중, 기존 보유는 순위 60 이내면 유지, 월말 신호·다음 거래일 종가 체결, 전량 투자`;
+      verdicts.push(evaluate(h, W2, isC ? mkC(def, id, tri.get(id) as number, c0, W2, `${id}: DS6 코어 40% + 위성 60% = ${hid}(${title}), 코어:위성 비율만 매월 맞춤`, sig0) : mkS(def, id, tri.get(id) as number, false, c0, W2, `${id}: ${title}(위성 단독)`)));
       const d13 = d13Of("LV1", c0, W2), rm = rm1scOf(c0, W2);
       const fipc = combineN([sliceSl(coreOf(2, undefined, 1).sl, from), slFromRun(runS(fsat, fip.P0, c0, null, { lag: 1, detail: true }))], [R15_CORE_W, 1 - R15_CORE_W], CS_MOVE_COST, sig0).run;
       const rows: { nm: string; run: { dates: string[]; ret: number[] } }[] = [{ nm: "069500", run: { dates: h.bhP.dates, ret: h.bhP.ret } }, { nm: "DS6", run: b6.res.run }, { nm: "DS13L", run: d13.base.res.run }, { nm: "RM1SC", run: rm.res.run }, { nm: "FIP1C", run: fipc }, { nm: id, run: verdicts.find((v) => v.id === id)?.run as SimRun }];
@@ -10444,7 +10487,8 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
       const dd = rows[rows.length - 1].run.dates.filter((d) => d >= from && ser.every((x) => x.m.has(d)));
       const corr = (x: Map<string, number>, y: Map<string, number>): number => { const xs = dd.map((d) => x.get(d) as number), ys = dd.map((d) => y.get(d) as number), mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < xs.length; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; } return sxy / Math.sqrt(sxx * syy); };
       const me = ser[ser.length - 1];
-      console.log(`[H2] ${id} 일간 수익률 상관(공통 ${dd.length}일, ${dd[0]}~): ${ser.slice(0, -1).map((x) => `${x.nm} ${f2(corr(me.m, x.m))}`).join(" | ")}`);
+      console.log(`[H2] ${id} 계좌 전체 일간 수익률 상관(정보용, 공통 ${dd.length}일, ${dd[0]}~): ${ser.slice(0, -1).map((x) => `${x.nm} ${f2(corr(me.m, x.m))}`).join(" | ")}`);
+      console.log(satCorrLine(id, runS(def, hy.P0, c0, null, { lag: 1, detail: true }), satRefs(c0, W2), from).line);
     }
   } else if (MODE === "r17test") {
     if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) throw new Error("보정 또는 의심 종목-일 0% 처리 미적용(correct=k200p17 zero=1 필요) — 시험하지 않고 중단해 보고한다");

@@ -12,7 +12,7 @@ export const R18_SEG_GAP_MONTHS = 2;
 export const R18_SEG_PRE_DAYS = 45;
 export const R18_SEG_POST_DAYS = 5;
 
-// ---- 회차 18 가설(대기열 queue-20261220.md에서 확정; 아래 값은 첫 시험 전에 고정하고 결과를 보고 바꾸지 않는다) ----
+// ---- 회차 18 가설(대기열 queue-20261220.md에서 확정; 2026-12-10 사용자 결정으로 가설마다 단독(trial)·코어 버전(trial + 1) 2시험, 527~532; 아래 값은 첫 시험 전에 고정하고 결과를 보고 바꾸지 않는다) ----
 export const R18_FILES = { credit: "research/r18/credit.parquet", loan: "research/r18/loan.parquet", export: "research/r18/export.parquet", release: "research/r18/export_release.parquet" } as const;
 /** Actions 캐시 키 접미사(수집본이 바뀌면 올린다). */
 export const R18_DATA_VERSION = "v1";
@@ -24,9 +24,9 @@ export const AX18_HYPS: Record<string, AxHyp> = {
   // H1 신용잔고율 하위: 결제일 ≤ 신호일인 직전 a거래일(결제일 기준) 융자 잔고율 평균 낮은 순(최소 행 minA). 이웃 창 10(8)·40(30).
   CRB1: { id: "CRB1", name: "신용잔고율 하위", trial: 527, asc: true, startSignal: "2011-01-31", P0: { n: 30, keepRank: 60, a: 20, minA: 15, b: 0, minB: 0 }, nbs: [...N, ["창 10거래일", { a: 10, minA: 8 }], ["창 40거래일", { a: 40, minA: 30 }]] },
   // H2 대차잔고 비율 하위: 일자 ≤ 신호일 − 1거래일인 직전 a행 대차 잔고 주수 ÷ 상장주식수(그날 시총 ÷ 원 종가) 평균 낮은 순. 이웃 창 10(8)·40(30).
-  LNB1: { id: "LNB1", name: "대차잔고 비율 하위", trial: 528, asc: true, startSignal: R18_LNB_START, P0: { n: 30, keepRank: 60, a: 20, minA: 15, b: 0, minB: 0 }, nbs: [...N, ["창 10거래일", { a: 10, minA: 8 }], ["창 40거래일", { a: 40, minA: 30 }]] },
+  LNB1: { id: "LNB1", name: "대차잔고 비율 하위", trial: 529, asc: true, startSignal: R18_LNB_START, P0: { n: 30, keepRank: 60, a: 20, minA: 15, b: 0, minB: 0 }, nbs: [...N, ["창 10거래일", { a: 10, minA: 8 }], ["창 40거래일", { a: 40, minA: 30 }]] },
   // H3 업종 수출 모멘텀: 종목 업종(KSIC → ECOS 수출금액지수 품목)의 공표된 최근 a개월 합 ÷ 1년 전 같은 a개월 합 − 1 높은 순. 이웃 창 1·6개월.
-  EXM1: { id: "EXM1", name: "업종 수출 모멘텀", trial: 529, asc: false, startSignal: "2011-05-31", P0: { n: 30, keepRank: 60, a: 3, minA: 3, b: 0, minB: 0 }, nbs: [...N, ["창 1개월", { a: 1, minA: 1 }], ["창 6개월", { a: 6, minA: 6 }]] },
+  EXM1: { id: "EXM1", name: "업종 수출 모멘텀", trial: 531, asc: false, startSignal: "2011-05-31", P0: { n: 30, keepRank: 60, a: 3, minA: 3, b: 0, minB: 0 }, nbs: [...N, ["창 1개월", { a: 1, minA: 1 }], ["창 6개월", { a: 6, minA: 6 }]] },
 };
 /**
  * KSIC(DART induty_code 앞자리, 가장 긴 접두어 우선) → ECOS 403Y001 수출금액지수 품목. 제조업(C10~C33)만, 그 밖 업종은 신호 없음(후보 제외).

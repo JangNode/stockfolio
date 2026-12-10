@@ -152,6 +152,21 @@ async function main(): Promise<void> {
     await web("KDI '수출입동향' 목록(산업부 월간 확정·잠정, 오래된 쪽)", "https://eiec.kdi.re.kr/policy/materialList.do?pg=10&pp=40&search_txt=%EC%88%98%EC%B6%9C%EC%9E%85%EB%8F%99%ED%96%A5", [/수출입\s*동향[^\d]{0,60}\d{4}\.\d{2}\.\d{2}/]);
     await web("KDI 이용약관", "https://eiec.kdi.re.kr/etc/agreement.do", [/저작권/, /자동/, /수집/, /공공누리/]);
   }
+  if (only.includes("X3")) {
+    console.log("\n=== X5. KDI 목록 쪽 넘김 구조 ===");
+    for (const u of ["https://eiec.kdi.re.kr/policy/materialList.do?pg=1&pp=40&search_txt=%EB%AC%B4%EC%97%AD%EC%A7%80%EC%88%98", "https://eiec.kdi.re.kr/policy/materialList.do?pg=2&pp=40&search_txt=%EB%AC%B4%EC%97%AD%EC%A7%80%EC%88%98"]) {
+      calls.web++;
+      try {
+        const r = await fetch(u, { headers: { "User-Agent": UA } }), html = await r.text();
+        const links = [...new Set([...html.matchAll(/href="([^"]*materialList\.do[^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&")))].slice(0, 12);
+        const js = [...new Set([...html.matchAll(/(fn_\w*[Pp]age\w*|goPage\w*|linkPage\w*)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`))].slice(0, 10);
+        const forms = [...html.matchAll(/<input[^>]+name="([^"]+)"[^>]*value="([^"]*)"/g)].map((m) => `${m[1]}=${m[2]}`).slice(0, 25);
+        const t = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " "), i = t.indexOf("총 ");
+        console.log(`  ${u.split("?")[1]}: HTTP ${r.status} ${html.length} B\n    링크 ${links.join(" | ")}\n    쪽 함수 ${js.join(" | ")}\n    입력칸 ${forms.join(" ")}\n    목록 앞 ${trunc(t.slice(i, i + 700), 700)}`);
+      } catch (e) { console.log(`  오류 ${(e as Error).message}`); }
+      await sleep(1500);
+    }
+  }
   if (only.includes("C2")) {
     console.log("\n=== C2. 후속: 대차거래 시작 시점·신용 비율 정의 ===");
     if (hm >= 14 * 60 && hm < 15 * 60 + 40) console.log("  KST 14:00~15:40 — KIS 점검 생략");

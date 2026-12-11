@@ -25,7 +25,24 @@ async function dart(path: string): Promise<{ status: string; message: string; li
 }
 const rcDate = (r: Record<string, unknown>): string => String(r.rcept_no ?? "").slice(0, 8);
 
+async function followUp(): Promise<void> {
+  const corpRows = await selectAll<Record<string, unknown>>("dart_corp_codes", (f, t) => supabaseAdmin.from("dart_corp_codes").select("stock_code, corp_code").range(f, t));
+  const corpOf = new Map(corpRows.map((r) => [String(r.stock_code), String(r.corp_code)]));
+  console.log(`\n=== D2. elestock 접수일(접수번호 앞 8자리) ===`);
+  for (const code of ["005930", "000660", "051910"]) { const j = await dart(`elestock.json?corp_code=${corpOf.get(code)}`); const ds = (j?.list ?? []).map(rcDate).filter((x) => /^\d{8}$/.test(x)).sort(); console.log(`  ${code}: ${j?.status} ${j?.list.length ?? 0}건, 접수 ${ds[0] ?? "-"}~${ds[ds.length - 1] ?? "-"} | 칸 ${Object.keys(j?.list[0] ?? {}).join(",")}`); }
+  console.log(`\n=== B2. 사업연도 2013 ===`);
+  for (const code of ["005930", "051910"]) for (const api of ["mrhlSttus", "hyslrSttus"]) { const j = await dart(`${api}.json?corp_code=${corpOf.get(code)}&bsns_year=2013&reprt_code=11011`); console.log(`  ${code} FY2013 ${api}: ${j?.status} ${j?.list.length ?? 0}행${j?.list.length ? ` 접수 ${rcDate(j.list[0])}` : ""}`); }
+  console.log(`\n=== G. 보유 소액주주 수집본(회차 10) 사업연도별 칸 채움 ===`);
+  const b = await downloadBuf("research/r10/mrhl.parquet"), rows = b ? ((await decodeTable(b)) as Record<string, unknown>[]) : [];
+  const num = (v: unknown): boolean => Number.isFinite(Number(String(v ?? "").split(",").join("").replace("%", ""))) && String(v ?? "").trim() !== "" && String(v ?? "").trim() !== "-";
+  const by = new Map<string, number[]>();
+  for (const r of rows) { if (String(r.status) !== "000") continue; const y = String(r.bsns_year), e = by.get(y) ?? [0, 0, 0, 0]; e[0]++; if (num(r.shrholdr_co)) e[1]++; if (num(r.shrholdr_tot_co)) e[2]++; if (num(r.hold_stock_rate)) e[3]++; by.set(y, e); }
+  console.log(`  | 사업연도 | 행 | 소액주주 수 숫자 | 총 주주 수 숫자 | 소액 지분율 숫자 |`);
+  for (const [y, e] of [...by].sort()) console.log(`  | ${y} | ${e[0]} | ${e[1]} | ${e[2]} | ${e[3]} |`);
+  console.log(`\nDART 호출 ${calls}건 | 저장 없음, 키 값 출력 없음`);
+}
 async function main(): Promise<void> {
+  if (process.env.R19_ONLY === "F2") { await followUp(); return; }
   if (!SNAP_END || process.env.PARQUET_CACHE_FROZEN !== "1") throw new Error("고정 스냅샷 모드가 아니면 실행하지 않는다");
   const h = await loadHarness(), { kAt } = await loadK200P(h);
   const univ = new Set<string>(); for (const d of h.monthEnds) if (d >= "2016-01-01") for (const s of kAt(d)) univ.add(s.code);

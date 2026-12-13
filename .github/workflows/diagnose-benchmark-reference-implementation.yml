@@ -1399,6 +1399,21 @@ jobs:
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
 
+      - name: 자동 회차 19 점검·보강 수집 (which=vequity, only=r19fields|r19collect|r19check; DART 사업연도 2013~2014 보강, 키당 하루 16,000·회차 40,000 이내, Storage research/r19, 연구 DB 쓰기 0)
+        id: r19_collect
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && (inputs.only == 'r19fields' || inputs.only == 'r19collect' || inputs.only == 'r19check') }}
+        run: npx tsx --conditions=react-server scripts/collect-r19.ts
+        env:
+          R19_MODE: ${{ inputs.only == 'r19fields' && 'fields' || inputs.only == 'r19collect' && 'collect' || inputs.only == 'r19check' && 'check' || '' }}
+          NODE_OPTIONS: --max-old-space-size=12288
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
+          DART_API_KEY_2: ${{ secrets.DART_API_KEY_2 }}
+
       - name: 자동 회차 19 경로 점검 (which=vequity, only=r19probe; DART 정기보고서 비재무 항목·생존 편향·연구개발비·elestock, 호출 500건 이내, 저장 없음)
         id: r19_probe
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'r19probe' }}

@@ -94,6 +94,8 @@ import { H_F_DENOMINATOR, HM1_P0, HM1_NB, type HmP } from "@/lib/high52Config";
 import { Q_FIRST_TRIAL, Q_PRIOR_TESTS, Q_F_DENOMINATOR, Q1_P0, QV1_P0, Q1_NB, QV1_NB, Q_PLANNED_START, Q_FIN_KSIC, type QP } from "@/lib/qualityConfig";
 import { loadHarness, loadK200P, verifySnapshotManifest, dbRead, storageLine, mulberry32, SNAP_END, f2, avg, median, PRICE_CORRECTION_ON, NEUTRALIZE_ON, type S, type Win } from "./researchHarness";
 import { MT_AX_IDS } from "@/lib/multipleTestingConfig";
+import { H01_PROXY_TEST_FROM, H01_PROXY_TEST_TO, H01_PROXY_ANCHORS, H01_PROXY_HORIZON_BREAKS } from "@/lib/holdout2001Config";
+import { PIT_MIN_AVG_TRADING_VALUE_WON } from "@/lib/strategyBacktestSummaryConfig";
 import { evaluate, summaryReport, mtCaptureOn, type CandSpec, type Verdict, type Windows } from "./researchGates";
 
 
@@ -103,7 +105,7 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
   if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx|ax)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo" || MODE === "axinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
@@ -115,6 +117,44 @@ async function main(): Promise<void> {
   const { CAL, nCal, byCode } = h;
   const k200pInfo = await loadK200P(h);
   const { excluded, membAt, nameOf, indOf } = k200pInfo;
+  if (MODE === "h01mcap") {
+    // 과거 구간 검증 가능성 점검(정보용, 시험 아님, 외부 호출 0): 2001~2010은 점-시점 상장주식수를 얻을 수 없어 근사 시총(기준일 시총 × 수정 종가 비)이 필요하다.
+    // 실제 시총이 있는 2011~2016 월말에서, 근사 시총으로 만든 K200P(같은 제외·유동성·시장 규칙)와 상위 2(DS6 코어)가 실제와 얼마나 같은지 잰다.
+    const mes = h.monthEnds.filter((d) => d >= H01_PROXY_TEST_FROM && d <= H01_PROXY_TEST_TO);
+    const elig = (d: string): S[] => { const m = membAt(d); if (!m) return []; return h.stocks.filter((s) => { const i = s.idx.get(d); return i !== undefined && s.avgTvRow[i] >= PIT_MIN_AVG_TRADING_VALUE_WON && !excluded.has(s.code) && m.get(s.code) === "KOSPI"; }); };
+    console.log(`=== [H01-MCAP] 근사 시총 K200P 대조(월말 ${mes.length}개 ${mes[0]}~${mes[mes.length - 1]}; 수정 종가는 스냅샷 수정값 — 2015년 이전 분할·병합 미조정분이 있어 KIS 수정주가보다 보수적) ===`);
+    console.log("| 기준일 | 기준일까지 거리 | 월 수 | K200P 겹침 평균 | 최소 | 상위 2 집합 일치 | 1위 일치 | 실제 상위 2가 근사 상위 5 안 |\n|---|---|---|---|---|---|---|---|");
+    for (const A of H01_PROXY_ANCHORS) {
+      const anc = new Map<string, { a: number }>();
+      for (const s of h.stocks) { let a = -1; for (let i = s.dates.length - 1; i >= 0; i--) if (s.dates[i] <= A) { a = i; break; } if (a >= 0) anc.set(s.code, { a }); }
+      const prox = (s: S, i: number): number => { const x = anc.get(s.code); if (!x) return Number.NaN; return (s.mcapRow[x.a] * s.close[i]) / s.close[x.a]; };
+      const buckets = new Map<string, { n: number; ov: number[]; top2: number; top1: number; in5: number }>();
+      for (const d of mes) {
+        const el = elig(d), tr = [...el].sort((a, b) => b.mcapRow[a.idx.get(d) as number] - a.mcapRow[b.idx.get(d) as number] || (a.code < b.code ? -1 : 1)).slice(0, 200);
+        const px = el.filter((s) => Number.isFinite(prox(s, s.idx.get(d) as number))).sort((a, b) => prox(b, b.idx.get(d) as number) - prox(a, a.idx.get(d) as number) || (a.code < b.code ? -1 : 1));
+        const p200 = new Set(px.slice(0, 200).map((s) => s.code)), ov = tr.filter((s) => p200.has(s.code)).length / Math.max(tr.length, 1);
+        const t2 = tr.slice(0, 2).map((s) => s.code), p2 = px.slice(0, 2).map((s) => s.code), p5 = new Set(px.slice(0, 5).map((s) => s.code));
+        const yrs = (Date.parse(A) - Date.parse(d)) / (365.25 * 86_400_000), b = H01_PROXY_HORIZON_BREAKS.filter((x) => yrs >= x).length;
+        const key = ["0~3년", "3~6년", "6~9년", "9년 이상"][b];
+        for (const k of [key, "전체"]) { const e = buckets.get(k) ?? { n: 0, ov: [], top2: 0, top1: 0, in5: 0 }; e.n++; e.ov.push(ov); if (t2.every((c) => p2.includes(c))) e.top2++; if (t2[0] === p2[0]) e.top1++; if (t2.every((c) => p5.has(c))) e.in5++; buckets.set(k, e); }
+      }
+      for (const k of ["0~3년", "3~6년", "6~9년", "9년 이상", "전체"]) { const e = buckets.get(k); if (!e) continue; console.log(`| ${A} | ${k} | ${e.n} | ${f2(avg(e.ov) * 100)}% | ${f2(Math.min(...e.ov) * 100)}% | ${f2((e.top2 / e.n) * 100)}% | ${f2((e.top1 / e.n) * 100)}% | ${f2((e.in5 / e.n) * 100)}% |`); }
+    }
+    // 어긋난 상위 2 사례(기준일 2019-12-30)
+    {
+      const A = H01_PROXY_ANCHORS[1], anc = new Map<string, number>();
+      for (const s of h.stocks) { for (let i = s.dates.length - 1; i >= 0; i--) if (s.dates[i] <= A) { anc.set(s.code, i); break; } }
+      const prox = (s: S, i: number): number => { const a = anc.get(s.code); return a === undefined ? Number.NaN : (s.mcapRow[a] * s.close[i]) / s.close[a]; };
+      const bad: string[] = [];
+      for (const d of mes) {
+        const el = elig(d), tr = [...el].sort((a, b) => b.mcapRow[a.idx.get(d) as number] - a.mcapRow[b.idx.get(d) as number]).slice(0, 3), px = el.filter((s) => Number.isFinite(prox(s, s.idx.get(d) as number))).sort((a, b) => prox(b, b.idx.get(d) as number) - prox(a, a.idx.get(d) as number)).slice(0, 3);
+        if (tr.slice(0, 2).map((s) => s.code).sort().join() !== px.slice(0, 2).map((s) => s.code).sort().join()) bad.push(`${d} 실제 ${tr.map((s) => nameOf.get(s.code) ?? s.code).join("·")} / 근사 ${px.map((s) => nameOf.get(s.code) ?? s.code).join("·")}`);
+      }
+      console.log(`\n상위 2 불일치 월(기준일 ${A}, ${bad.length}개): ${bad.slice(0, 15).join(" | ")}`);
+    }
+    console.log(`\n${storageLine()} | 외부 요청 0 | 시험 번호 없음`);
+    return;
+  }
   if (ZERO_SUSPECT_ON) zeroSuspects(h, excluded);
   const E = makeDs13Engine(h, k200pInfo);
   const { cPE, NW, FULL, W, env, label, randLV1, mcapNear, lv1Of, zeroSl, coreOf, coreReplSet, combineCS, DS6D, build, rank200, al, nRows, rowAt, bL, filterMult, retFill, medianOf, sdOf, monthEndIdx, isQuarterEnd, pickKeep, equalW, rmSorted, rmScore, RM1, mvCov, mvStats, MV1, sigDays, startOf, runS, sliceSl, slFromRun, combine2, combineN, d13Of, mkRMS, rmsLog, rm1scOf, makeStopper } = E;

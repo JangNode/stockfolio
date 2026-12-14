@@ -31,18 +31,18 @@ async function main(): Promise<void> {
     if (!b) continue;
     bytes += b.byteLength;
     for (const l of gunzipSync(Buffer.from(b)).toString("utf8").split("\n").filter(Boolean)) {
-      const o = JSON.parse(l) as Line, prev = ser.get(o.id);
+      const o = JSON.parse(l) as Line, key = `${o.trial}|${o.id}`, prev = ser.get(key);
       if (prev && o.id !== "069500") {
         const same = prev.dates.length === o.dates.length && prev.ret.every((v, i) => Math.abs(v - o.ret[i]) < 1e-9);
         dup.push(`${o.id}(${prev.file.slice(0, 11)}·${nm.slice(0, 11)} ${same ? "같음" : "다름!"})`);
         if (!same) throw new Error(`${o.id} 계열이 실행마다 다르다 — 중단`);
       }
-      ser.set(o.id, { ...o, file: nm });
+      ser.set(key, { ...o, file: nm });
     }
   }
-  const bh = ser.get("069500");
+  const bh = ser.get("0|069500");
   if (!bh) throw new Error("069500 계열 없음");
-  ser.delete("069500");
+  ser.delete("0|069500");
   const all = [...ser.values()].sort((a, b) => a.trial - b.trial || a.id.localeCompare(b.id));
   console.log(`=== [MT-1] 자료 점검 ===\n파일 ${names.length}개(${(bytes / MiB).toFixed(2)} MiB 내려받음), 계열 ${all.length}개 + 069500, 중복 ${dup.length}건(모두 같은 값): ${dup.slice(0, 12).join(", ")}${dup.length > 12 ? " …" : ""}`);
   const trials = new Set(all.map((s) => s.trial));
@@ -64,11 +64,12 @@ async function main(): Promise<void> {
   // ---- 시험별 샤프(원수익·069500 초과) ----
   const bm = new Map<string, number>(); bh.dates.forEach((d, i) => bm.set(d, bh.ret[i]));
   const exOf = (s: Line): number[] => s.dates.map((d, i) => s.ret[i] - (bm.get(d) ?? Number.NaN)).filter((v) => Number.isFinite(v));
+  const kOf = (s: Line): string => `${s.trial}|${s.id}`;
   const st = new Map<string, { raw: SrStat; ex: SrStat }>();
-  for (const s of all) st.set(s.id, { raw: srStat(s.ret), ex: srStat(exOf(s)) });
+  for (const s of all) st.set(kOf(s), { raw: srStat(s.ret), ex: srStat(exOf(s)) });
   console.log(`\n=== [MT-2] 시험별 일간 샤프(연환산 = 일간 × √${MT_DAYS_PER_YEAR}; 초과 = 일간 수익 − 069500 원주가 일간 수익) ===\n| 시험 | ID | 코어 | 시작 | 일수 | 연 샤프 | 왜도 | 첨도 | 초과 연 샤프 |\n|---|---|---|---|---|---|---|---|---|`);
-  for (const s of all) { const x = st.get(s.id) as { raw: SrStat; ex: SrStat }; console.log(`| ${s.trial} | ${s.id} | ${isCore(s.id) ? "O" : ""} | ${s.from} | ${x.raw.T} | ${f2(ann(x.raw))} | ${f2(x.raw.skew)} | ${f2(x.raw.kurt)} | ${f2(ann(x.ex))} |`); }
-  const srs = all.map((s) => (st.get(s.id) as { raw: SrStat }).raw.sr), exs = all.map((s) => (st.get(s.id) as { ex: SrStat }).ex.sr);
+  for (const s of all) { const x = st.get(kOf(s)) as { raw: SrStat; ex: SrStat }; console.log(`| ${s.trial} | ${s.id} | ${isCore(s.id) ? "O" : ""} | ${s.from} | ${x.raw.T} | ${f2(ann(x.raw))} | ${f2(x.raw.skew)} | ${f2(x.raw.kurt)} | ${f2(ann(x.ex))} |`); }
+  const srs = all.map((s) => (st.get(kOf(s)) as { raw: SrStat }).raw.sr), exs = all.map((s) => (st.get(kOf(s)) as { ex: SrStat }).ex.sr);
   const Vall = variance(srs), VallEx = variance(exs);
   console.log(`시험 간 일간 샤프 분산 V: 원수익 ${Vall.toExponential(3)}(표준편차 연 ${f2(Math.sqrt(Vall * MT_DAYS_PER_YEAR))}) · 초과 ${VallEx.toExponential(3)}(연 ${f2(Math.sqrt(VallEx * MT_DAYS_PER_YEAR))}) | 연 샤프 평균 ${f2((srs.reduce((a, b) => a + b, 0) / srs.length) * Math.sqrt(MT_DAYS_PER_YEAR))}, 069500 ${f2(ann(srStat(bh.ret.filter((_, i) => bh.dates[i] >= MT_CSCV_STD_FROM))))}`);
 
@@ -115,31 +116,33 @@ async function main(): Promise<void> {
   console.log(`\n=== [MT-4] 디플레이티드 샤프 비율(DSR, Bailey·López de Prado 2014; 유의 기준 ≥ ${MT_DSR_SIGNIFICANT}) ===`);
   for (const c of cfg) console.log(`기대 최대 샤프 SR0 [${c.nm}]: 원수익 연 ${f2(sr0(c.N, c.V) * Math.sqrt(MT_DAYS_PER_YEAR))} · 초과 연 ${f2(sr0(c.N, c.Vx) * Math.sqrt(MT_DAYS_PER_YEAR))}`);
   const dsrRow = (s: Line, exc: boolean): string => {
-    const x = (st.get(s.id) as { raw: SrStat; ex: SrStat })[exc ? "ex" : "raw"];
+    const x = (st.get(kOf(s)) as { raw: SrStat; ex: SrStat })[exc ? "ex" : "raw"];
     const v = cfg.map((c) => psr(x, sr0(c.N, exc ? c.Vx : c.V)));
     return `| ${s.id}(${s.trial}) | ${s.from} | ${x.T} | ${f2(ann(x))} | ${f2(x.skew)} | ${f2(x.kurt)} | ${f3(psr(x, 0))} | ${v.map((d) => `${f3(d)}${d >= MT_DSR_SIGNIFICANT ? " ✓" : ""}`).join(" | ")} |`;
   };
   for (const exc of [false, true]) {
     console.log(`\n${exc ? "069500 초과수익 기준" : "원수익 기준"}\n| 후보(시험) | 시작 | 일수 | 연 샤프 | 왜도 | 첨도 | PSR(0) | ${cfg.map((c) => `DSR ${c.nm}`).join(" | ")} |\n|---|---|---|---|---|---|---|${cfg.map(() => "---").join("|")}|`);
-    for (const id of MT_CANDIDATES) { const s = ser.get(id); console.log(s ? dsrRow(s, exc) : `| ${id} | (계열 없음) |`); }
+    for (const id of MT_CANDIDATES) { const s = [...all].reverse().find((x) => x.id === id); console.log(s ? dsrRow(s, exc) : `| ${id} | (계열 없음) |`); }
   }
   for (const exc of [false, true]) {
-    const sig = all.filter((s) => { const x = (st.get(s.id) as { raw: SrStat; ex: SrStat })[exc ? "ex" : "raw"]; return psr(x, sr0(kExt, exc ? VclEx : Vcl)) >= MT_DSR_SIGNIFICANT; });
-    console.log(`전체 ${n}개 중 DSR[N=${kExt}] ≥ ${MT_DSR_SIGNIFICANT}(${exc ? "초과" : "원수익"}): ${sig.length}개${sig.length ? ` — ${sig.map((s) => `${s.id}(${s.trial})`).join(", ")}` : ""} | DSR[N=${MT_TOTAL_TRIALS}] ≥ ${MT_DSR_SIGNIFICANT}: ${all.filter((s) => psr((st.get(s.id) as { raw: SrStat; ex: SrStat })[exc ? "ex" : "raw"], sr0(MT_TOTAL_TRIALS, exc ? VallEx : Vall)) >= MT_DSR_SIGNIFICANT).map((s) => `${s.id}(${s.trial})`).join(", ") || "없음"}`);
+    const sig = all.filter((s) => { const x = (st.get(kOf(s)) as { raw: SrStat; ex: SrStat })[exc ? "ex" : "raw"]; return psr(x, sr0(kExt, exc ? VclEx : Vcl)) >= MT_DSR_SIGNIFICANT; });
+    console.log(`전체 ${n}개 중 DSR[N=${kExt}] ≥ ${MT_DSR_SIGNIFICANT}(${exc ? "초과" : "원수익"}): ${sig.length}개${sig.length ? ` — ${sig.map((s) => `${s.id}(${s.trial})`).join(", ")}` : ""} | DSR[N=${MT_TOTAL_TRIALS}] ≥ ${MT_DSR_SIGNIFICANT}: ${all.filter((s) => psr((st.get(kOf(s)) as { raw: SrStat; ex: SrStat })[exc ? "ex" : "raw"], sr0(MT_TOTAL_TRIALS, exc ? VallEx : Vall)) >= MT_DSR_SIGNIFICANT).map((s) => `${s.id}(${s.trial})`).join(", ") || "없음"}`);
   }
 
   // ---- PBO(CSCV) ----
   console.log(`\n=== [MT-5] 과적합 확률 PBO(CSCV, 기간 ${MT_CSCV_S}등분 연속 덩어리, IS = ${MT_CSCV_S / 2}개 조합, 성과 = 일간 샤프; PBO = IS 1등의 OOS 순위가 중앙값 아래인 비율) ===`);
   const lastAll = D[D.length - 1];
   const sets: { nm: string; pick: Line[] }[] = [];
-  const std = all.filter((s) => s.from === MT_CSCV_STD_FROM && s.dates[s.dates.length - 1] === lastAll);
-  sets.push({ nm: `A 표준 틀(연속 평가 ${MT_CSCV_STD_FROM}~, 전 시험)`, pick: std }, { nm: "A-코어(같은 기간, 코어 구조만)", pick: std.filter((s) => isCore(s.id)) });
-  const latest = all.reduce((m, s) => (s.dates[0] > m ? s.dates[0] : m), "");
-  sets.push({ nm: `B 모든 재생성 시험(공통 ${latest}~)`, pick: all }, { nm: "B-코어(공통 기간, 코어 구조만)", pick: all.filter((s) => isCore(s.id)) });
+  const toEnd = all.filter((s) => s.dates[s.dates.length - 1] === lastAll);
+  const std = toEnd.filter((s) => s.dates[0] <= MT_CSCV_STD_FROM);
+  sets.push({ nm: `A 표준 틀(${MT_CSCV_STD_FROM} 이전부터 계산된 시험, 공통 ${MT_CSCV_STD_FROM}~)`, pick: std }, { nm: "A-코어(같은 기간, 코어 구조만)", pick: std.filter((s) => isCore(s.id)) });
+  const latest = toEnd.reduce((m, s) => (s.dates[0] > m ? s.dates[0] : m), "");
+  sets.push({ nm: `B 끝까지 계산된 모든 재생성 시험(공통 ${latest}~)`, pick: toEnd }, { nm: "B-코어(공통 기간, 코어 구조만)", pick: toEnd.filter((s) => isCore(s.id)) });
+  console.log(`(끝 날짜 ${lastAll}까지 계산되지 않은 계열 ${all.length - toEnd.length}개는 PBO에서 뺌: ${all.filter((s) => !toEnd.includes(s)).map((s) => `${s.id}(${s.trial}) ~${s.dates[s.dates.length - 1]}`).join(", ") || "없음"})`);
   console.log("| 묶음 | 기준 | 전략 수 | 일수(덩어리 약) | PBO | 중앙값 동률 | IS 1등의 OOS 평균 백분위 | OOS 샤프 < 0 | IS 1등 연 샤프 평균 → OOS | 기울기(OOS~IS) | IS 1등 상위(비율) |\n|---|---|---|---|---|---|---|---|---|---|---|");
   for (const S of sets) {
-    const from = S.pick.reduce((m, s) => (s.dates[0] > m ? s.dates[0] : m), ""), days = D.filter((d) => d >= from && d <= lastAll);
-    const cols = S.pick.map((s) => all.findIndex((x) => x.id === s.id));
+    const from = S.pick.reduce((m, s) => (s.dates[0] > m ? s.dates[0] : m), MT_CSCV_STD_FROM), days = D.filter((d) => d >= from && d <= lastAll);
+    const cols = S.pick.map((s) => all.findIndex((x) => kOf(x) === kOf(s)));
     for (const exc of [false, true]) {
       const M = days.map((d) => { const t = di.get(d) as number, b = bm.get(d) ?? Number.NaN; return Float64Array.from(cols.map((c) => A[c][t] - (exc ? b : 0))); }).filter((r) => r.every((v) => Number.isFinite(v)));
       const o = cscvPbo(M, MT_CSCV_S);

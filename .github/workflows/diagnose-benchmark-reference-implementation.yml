@@ -61,6 +61,9 @@ jobs:
     env:
       # 연도별 Parquet 가격 파일을 실행마다 다시 받지 않도록 디스크 캐시를 쓴다(lib/parquetDiskCache.ts).
       PARQUET_CACHE_DIR: ${{ github.workspace }}/.parquet-cache
+      # 다중 검정 보정 연구(정보용, 2026-12-14 사용자 지시): pilot=mt이면 scripts/researchGates.ts의 evaluate가 관문 판정 대신
+      # 시험과 같은 명세의 일간 수익 계열만 이 폴더에 적는다(정의·데이터 변경 없음, 시험 번호 없음). 아래 "다중 검정 계열 올리기"가 Storage에 한 사본으로 올린다.
+      MT_CAPTURE_DIR: ${{ inputs.pilot == 'mt' && format('{0}/.mt', github.workspace) || '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -1914,6 +1917,14 @@ jobs:
         run: npx tsx --conditions=react-server scripts/research-r-allcap.ts
         env:
           NODE_OPTIONS: --max-old-space-size=12288
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: 다중 검정 계열 올리기 (pilot=mt일 때만, 성공한 실행만, Storage research/mt/v1 한 사본, 가드 700 MiB, 아티팩트 아님)
+        if: ${{ success() && inputs.pilot == 'mt' }}
+        run: npx tsx --conditions=react-server scripts/mt-upload.ts
+        env:
+          MT_TAG: ${{ format('{0}-{1}-{2}-{3}', github.run_id, inputs.which, inputs.only, inputs.ids) }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 

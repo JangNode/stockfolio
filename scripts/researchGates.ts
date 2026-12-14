@@ -2,6 +2,7 @@
  * [임시 연구 — 병합 금지] 연구 A·B 공용 게이트 판정·보고(실행 파일 아님). 게이트 A~H 정의는 docs/research/f-daily-trend-prereg.md 구현 세부 9,
  * r-allcap-fundamentals-prereg.md 단계 2의 정의를 그대로 옮겼다(완화 없음). 사전 등록: a-pref-spread-prereg.md, b-lowvol-quality-prereg.md.
  */
+import { appendFileSync, mkdirSync } from "node:fs";
 import type { SimRun, SimTrade } from "@/lib/slotSim";
 import { F_A_EXCESS_PP, F_C_MAX_CAGR_DROP, F_C_MAX_MDD_WORSEN, F_E_TOP_TRADES, F_F_MIN_PCTILE, KSS_R3_DRAWS, KSS_R3_SEED, KSS32_SEEDS_WON, KSS31_PRACTICAL_FROM, R_ORDER_RATIO_FLAG } from "@/lib/kodexSectorSatConfig";
 import { SAT_MDD_EPS } from "@/lib/satelliteV1Config";
@@ -40,7 +41,25 @@ export function makeWindows(h: Harness, evalFromIdx: number, trainLabel = "학�
 const retOf = (t: SimTrade): number => t.proceeds / t.spend - 1;
 const pnlOf = (t: SimTrade): number => (t.proceeds - t.spend) / t.vAtEntry;
 
+// ---- 다중 검정 보정 연구(정보용, 2026-12-14 사용자 지시) 계열 저장 ----
+// MT_CAPTURE_DIR이 있으면 evaluate는 관문 판정을 하지 않고, 시험과 같은 명세(spec.run({ lag: 1, detail: true }) = 관문 판정의 기본 실행)의
+// 평가 구간 일간 수익(%) 계열만 그 폴더의 series.jsonl에 한 줄씩 적는다. 정의·데이터·시드는 그대로이며 판정·번호에 쓰지 않는다.
+const MT_DIR = (process.env.MT_CAPTURE_DIR ?? "").trim();
+let mtBhDone = false;
+const mtLine = (o: Record<string, unknown>): void => { mkdirSync(MT_DIR, { recursive: true }); appendFileSync(`${MT_DIR}/series.jsonl`, `${JSON.stringify(o)}\n`); };
+export const mtCaptureOn = (): boolean => MT_DIR !== "";
+function mtCapture(h: Harness, W: Windows, spec: CandSpec): Verdict {
+  const o = spec.run({ lag: 1, detail: true }), from = W.FULL.from, st = h.st(o, W.FULL);
+  if (!mtBhDone) { mtLine({ id: "069500", trial: 0, from: h.bhP.dates[0], dates: h.bhP.dates, ret: h.bhP.ret }); mtBhDone = true; }
+  const dates: string[] = [], ret: number[] = [];
+  o.dates.forEach((d, i) => { if (d >= from && d <= h.dataEnd) { dates.push(d); ret.push(o.ret[i]); } });
+  mtLine({ id: spec.id, trial: spec.trial, from, cagr: st.cagr, mdd: st.mdd, sharpe: st.sharpe, dates, ret });
+  console.log(`[MT] ${spec.id} (시험 ${spec.trial}) 계열 저장: ${dates.length}일 ${dates[0] ?? "-"}~${dates[dates.length - 1] ?? "-"} | 연속 CAGR ${f2(st.cagr)} / MDD ${f2(st.mdd)} | 샤프 ${f2(st.sharpe)}`);
+  return { id: spec.id, trial: spec.trial, gates: {}, ref: { A: false }, pass: false, fail: ["계열 저장(판정 안 함)"], run: o, full: { cagr: st.cagr, mdd: st.mdd } };
+}
+
 export function evaluate(h: Harness, W: Windows, spec: CandSpec): Verdict {
+  if (MT_DIR) return mtCapture(h, W, spec);
   const { CAL, nCal } = h;
   const { NW, FULL, ALL } = W;
   const eps = SAT_MDD_EPS;
@@ -184,6 +203,7 @@ export function yearlyTable(h: Harness, W: Windows, runs: { id: string; run: Sim
 }
 
 export function summaryReport(verdicts: Verdict[], doneTrials: number[], opts?: { prior?: number; note?: (id: string) => string; contamNote?: string }): void {
+  if (MT_DIR) { console.log(`\n[MT] 계열 저장 모드: 요약 판정 생략(${verdicts.length}개 계열)`); return; }
   console.log(`\n=== 요약 ===\n| 후보(시험) | A 또는 A_B | (참고 A) | B | C | D | E | F | G | H | 결과 | 탈락 사유 |\n|---|---|---|---|---|---|---|---|---|---|---|---|`);
   for (const v of verdicts) {
     const g = (k: string): string => (v.gates[k] === undefined || v.gates[k] === null ? "-" : ox(v.gates[k] as boolean));

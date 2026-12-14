@@ -99,32 +99,69 @@ function silhouette(E: Float64Array[], lab: Int32Array, k: number): number[] {
   }
   return s;
 }
-/** ONC 기본 단계: 상관 행렬(NaN은 0으로) → 거리 행렬 D → 행 특징 k-평균 → 실루엣 품질 최대 k. */
-export function oncClusters(corr: number[][], o: { maxK: number; inits: number; maxIter: number; seed: number }): { k: number; labels: number[]; quality: number; byK: { k: number; q: number }[] } {
-  const n = corr.length, rng = mulberry(o.seed);
-  const X = corr.map((row) => Float64Array.from(row.map((r) => Math.sqrt(Math.max(0, 0.5 * (1 - (Number.isFinite(r) ? r : 0)))))));
+interface OncOpt { maxK: number; inits: number; maxIter: number; seed: number }
+interface OncRes { k: number; labels: number[]; silh: number[]; quality: number; byK: { k: number; q: number }[] }
+const featOf = (corr: number[][]): { X: Float64Array[]; E: Float64Array[] } => {
+  const n = corr.length, X = corr.map((row) => Float64Array.from(row.map((r) => Math.sqrt(Math.max(0, 0.5 * (1 - (Number.isFinite(r) ? r : 0)))))));
   const E = X.map((u) => Float64Array.from(X.map((v) => { let s = 0; for (let j = 0; j < n; j++) { const e = u[j] - v[j]; s += e * e; } return Math.sqrt(s); })));
-  let best = { k: 1, labels: new Array<number>(n).fill(0), quality: Number.NEGATIVE_INFINITY };
-  const byK: { k: number; q: number }[] = [];
-  const maxK = Math.min(o.maxK, Math.floor(n / 2));
+  return { X, E };
+};
+const relabel = (lab: ArrayLike<number>): number[] => { const rel = new Map<number, number>(); return Array.from(lab, (x) => (rel.has(x) ? rel.get(x) as number : (rel.set(x, rel.size), rel.size - 1))); };
+const qOf = (s: number[]): number => { const n = s.length, m = s.reduce((u, v) => u + v, 0) / n, sd = Math.sqrt(s.reduce((u, v) => u + (v - m) ** 2, 0) / n); return sd > 0 ? m / sd : m > 0 ? Number.POSITIVE_INFINITY : 0; };
+/** ONC 기본 단계: 상관 행렬(NaN은 0으로) → 거리 행렬 D = √((1 − ρ)/2) → 행 특징 k-평균 → 실루엣 평균 ÷ 표준편차가 가장 큰 k. */
+function oncBase(corr: number[][], o: OncOpt, rng: () => number): OncRes {
+  const n = corr.length;
+  if (n < 3) return { k: 1, labels: new Array<number>(n).fill(0), silh: new Array<number>(n).fill(0), quality: 0, byK: [] };
+  const { X, E } = featOf(corr);
+  let best: OncRes = { k: 1, labels: new Array<number>(n).fill(0), silh: new Array<number>(n).fill(0), quality: Number.NEGATIVE_INFINITY, byK: [] };
+  const byK: { k: number; q: number }[] = [], maxK = Math.min(o.maxK, n - 1);
   for (let k = 2; k <= maxK; k++) {
     let bq = Number.NEGATIVE_INFINITY;
     for (let t = 0; t < o.inits; t++) {
       const lab = kmeans(X, k, rng, o.maxIter), used = new Set(lab).size;
       if (used < 2) continue;
-      const s = silhouette(E, lab, k), m = s.reduce((u, v) => u + v, 0) / n, sd = Math.sqrt(s.reduce((u, v) => u + (v - m) ** 2, 0) / n), q = sd > 0 ? m / sd : Number.NEGATIVE_INFINITY;
+      const rl = relabel(lab), s = silhouette(E, Int32Array.from(rl), used), q = qOf(s);
       if (q > bq) bq = q;
-      if (q > best.quality) { const rel = new Map<number, number>(); best = { k: used, labels: [...lab].map((x) => (rel.has(x) ? rel.get(x) as number : (rel.set(x, rel.size), rel.size - 1))), quality: q }; }
+      if (q > best.quality) best = { k: used, labels: rl, silh: s, quality: q, byK: [] };
     }
     byK.push({ k, q: bq });
   }
   return { ...best, byK };
 }
-/** 평균 연결 계층 군집을 상관 임계값 rho에서 자른 군집 수(군집 사이 평균 상관이 rho 미만이 될 때까지 합침). NaN 상관은 0. */
-export function hierClusterCount(corr: number[][], rho: number): number {
+/** 군집별 실루엣 t값(평균 ÷ 표준편차). */
+const clusterT = (labels: number[], silh: number[]): Map<number, number> => {
+  const g = new Map<number, number[]>(); labels.forEach((l, i) => (g.get(l) ?? g.set(l, []).get(l) as number[]).push(silh[i]));
+  return new Map([...g.entries()].map(([l, s]) => [l, qOf(s)]));
+};
+/** ONC 전체(López de Prado·Lewis 2019 clusterKMeansTop): 기본 단계 뒤, 군집 t값이 평균보다 낮은 군집들만 모아 다시 ONC를 돌리고, 새 군집 t값 평균이 나아질 때만 바꾼다. */
+function oncTop(corr: number[][], o: OncOpt, rng: () => number): OncRes {
+  const base = oncBase(corr, o, rng);
+  if (base.k < 2) return base;
+  const ts = clusterT(base.labels, base.silh), fin = [...ts.values()].filter((x) => Number.isFinite(x));
+  const tMean = fin.length ? fin.reduce((u, v) => u + v, 0) / fin.length : 0;
+  const redo = [...ts.entries()].filter(([, t]) => t < tMean).map(([l]) => l);
+  if (redo.length <= 1) return base;
+  const keys = base.labels.map((l, i) => (redo.includes(l) ? i : -1)).filter((i) => i >= 0);
+  const sub = keys.map((i) => keys.map((j) => corr[i][j]));
+  const r2 = oncTop(sub, { ...o, maxK: Math.min(o.maxK, sub.length - 1) }, rng);
+  const lab = base.labels.map((l) => (redo.includes(l) ? -1 : l));
+  const off = Math.max(...base.labels) + 1;
+  keys.forEach((i, j) => { lab[i] = off + r2.labels[j]; });
+  const rl = relabel(lab), k = new Set(rl).size, { E } = featOf(corr), s = silhouette(E, Int32Array.from(rl), k);
+  const tsN = clusterT(rl, s), finN = [...tsN.values()].filter((x) => Number.isFinite(x));
+  const newMean = finN.length ? finN.reduce((u, v) => u + v, 0) / finN.length : 0, redoMean = redo.map((l) => ts.get(l) as number).reduce((u, v) => u + v, 0) / redo.length;
+  if (newMean <= redoMean) return base;
+  return { k, labels: rl, silh: s, quality: qOf(s), byK: base.byK };
+}
+/** ONC(재귀 포함). byK는 최상위 기본 단계의 k별 최고 품질. */
+export function oncClusters(corr: number[][], o: OncOpt): { k: number; labels: number[]; quality: number; byK: { k: number; q: number }[]; baseK: number } {
+  const rng = mulberry(o.seed), base = oncBase(corr, o, mulberry(o.seed)), top = oncTop(corr, o, rng);
+  return { k: top.k, labels: top.labels, quality: top.quality, byK: base.byK, baseK: base.k };
+}
+/** 평균 연결 계층 군집을 상관 임계값 rho에서 자른 결과(군집 사이 평균 상관이 rho 미만이 될 때까지 합침). NaN 상관은 0. */
+export function hierClusters(corr: number[][], rho: number): { k: number; labels: number[] } {
   const n = corr.length, members: number[][] = Array.from({ length: n }, (_, i) => [i]), alive = new Array<boolean>(n).fill(true);
-  const S = corr.map((row) => row.map((r) => (Number.isFinite(r) ? r : 0)));
-  const sim: number[][] = S.map((row) => [...row]);
+  const sim: number[][] = corr.map((row) => row.map((r) => (Number.isFinite(r) ? r : 0)));
   for (;;) {
     let bi = -1, bj = -1, bs = Number.NEGATIVE_INFINITY;
     for (let i = 0; i < n; i++) if (alive[i]) for (let j = i + 1; j < n; j++) if (alive[j] && sim[i][j] > bs) { bs = sim[i][j]; bi = i; bj = j; }
@@ -133,7 +170,9 @@ export function hierClusterCount(corr: number[][], rho: number): number {
     for (let k = 0; k < n; k++) if (alive[k] && k !== bi && k !== bj) { const v = (sim[bi][k] * ni + sim[bj][k] * nj) / (ni + nj); sim[bi][k] = v; sim[k][bi] = v; }
     members[bi] = [...members[bi], ...members[bj]]; alive[bj] = false;
   }
-  return alive.filter(Boolean).length;
+  const labels = new Array<number>(n).fill(0); let k = 0;
+  for (let i = 0; i < n; i++) if (alive[i]) { for (const m of members[i]) labels[m] = k; k++; }
+  return { k, labels };
 }
 
 // ---------------------------------------------------------------- CSCV·PBO

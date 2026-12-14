@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { nBucket, downloadBuf, MiB } from "@/lib/nBookStore";
-import { srStat, psr, expectedMaxSr, variance, oncClusters, hierClusterCount, cscvPbo, type SrStat } from "@/lib/multipleTesting";
+import { srStat, psr, expectedMaxSr, variance, oncClusters, hierClusters, cscvPbo, type SrStat } from "@/lib/multipleTesting";
 import { MT_STORE_PREFIX, MT_TOTAL_TRIALS, MT_CANDIDATES, MT_DSR_SIGNIFICANT, MT_EULER_GAMMA, MT_DAYS_PER_YEAR, MT_ONC_MAX_K, MT_ONC_INITS, MT_ONC_MAX_ITER, MT_ONC_SEED, MT_HIER_RHO, MT_CSCV_S, MT_CSCV_STD_FROM } from "@/lib/multipleTestingConfig";
 
 interface Line { id: string; trial: number; from: string; cagr?: number; mdd?: number; sharpe?: number; dates: string[]; ret: number[] }
@@ -76,58 +76,70 @@ async function main(): Promise<void> {
   // ---- 상관·군집 ----
   const D = [...new Set(all.flatMap((s) => s.dates))].sort(), di = new Map(D.map((d, i) => [d, i]));
   const A = all.map((s) => { const a = new Float64Array(D.length).fill(Number.NaN); s.dates.forEach((d, i) => { a[di.get(d) as number] = s.ret[i]; }); return a; });
-  const n = all.length, corr: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(1));
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    const x = A[i], y = A[j]; let c = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
-    for (let t = 0; t < D.length; t++) { const u = x[t], v = y[t]; if (u === u && v === v) { c++; sx += u; sy += v; sxx += u * u; syy += v * v; sxy += u * v; } }
-    const vx = c * sxx - sx * sx, vy = c * syy - sy * sy, r = c >= 120 && vx > 0 && vy > 0 ? (c * sxy - sx * sy) / Math.sqrt(vx * vy) : Number.NaN;
-    corr[i][j] = r; corr[j][i] = r;
-  }
-  const flat: number[] = []; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (Number.isFinite(corr[i][j])) flat.push(corr[i][j]);
-  flat.sort((a, b) => a - b);
-  const q = (p: number): number => flat[Math.min(flat.length - 1, Math.floor(p * flat.length))];
-  const onc = oncClusters(corr, { maxK: MT_ONC_MAX_K, inits: MT_ONC_INITS, maxIter: MT_ONC_MAX_ITER, seed: MT_ONC_SEED });
-  const hier = MT_HIER_RHO.map((r) => ({ r, k: hierClusterCount(corr, r) }));
-  const kCap = onc.k, kExt = Math.round((onc.k * MT_TOTAL_TRIALS) / n);
-  console.log(`\n=== [MT-3] 일간 상관 군집(독립 시험 수 추정) ===\n쌍 상관 ${flat.length}개: 최소 ${f2(flat[0])} · 10% ${f2(q(0.1))} · 중앙값 ${f2(q(0.5))} · 90% ${f2(q(0.9))} · 최대 ${f2(flat[flat.length - 1])}`);
-  console.log(`ONC(기본 단계, k = 2~${Math.min(MT_ONC_MAX_K, Math.floor(n / 2))}, 초기값 ${MT_ONC_INITS}회, 시드 ${MT_ONC_SEED}): **${kCap}개 군집**(품질 ${f2(onc.quality)}) | k별 최고 품질 상위 5: ${[...onc.byK].sort((a, b) => b.q - a.q).slice(0, 5).map((x) => `k=${x.k} ${f2(x.q)}`).join(", ")}`);
-  console.log(`평균 연결 계층 군집(군집 사이 평균 상관이 임계값 미만이 될 때까지 합침): ${hier.map((x) => `ρ ${x.r} → ${x.k}개`).join(" · ")}`);
-  console.log(`재생성 ${n}개 기준 독립 시험 수 N̂ = ${kCap} → 536 전체로 같은 비율 환산 N̂ = ${kCap} × 536 ÷ ${n} ≈ ${kExt}`);
-  const groups = new Map<number, number[]>(); onc.labels.forEach((g, i) => (groups.get(g) ?? groups.set(g, []).get(g) as number[]).push(i));
-  const gl = [...groups.values()].sort((a, b) => b.length - a.length);
-  console.log("| 군집 | 크기 | 코어 비율 | 구성(시험 번호·ID) |\n|---|---|---|---|");
-  gl.forEach((g, k) => console.log(`| ${k + 1} | ${g.length} | ${pc(g.filter((i) => isCore(all[i].id)).length / g.length)} | ${g.map((i) => `${all[i].trial} ${all[i].id}`).join(", ")} |`));
-  // 군집 대표 계열: 날짜마다 있는 구성원의 동일 비중 평균 → 군집 샤프 분산
-  const clusterSr = (exc: boolean): number[] => gl.map((g) => {
+  const AX = A.map((a) => Float64Array.from(a, (v, t) => v - (bm.get(D[t]) ?? Number.NaN)));
+  const n = all.length;
+  const corrOf = (M: Float64Array[]): number[][] => {
+    const c2: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(1));
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const x = M[i], y = M[j]; let c = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+      for (let t = 0; t < D.length; t++) { const u = x[t], v = y[t]; if (u === u && v === v) { c++; sx += u; sy += v; sxx += u * u; syy += v * v; sxy += u * v; } }
+      const vx = c * sxx - sx * sx, vy = c * syy - sy * sy, r = c >= 120 && vx > 0 && vy > 0 ? (c * sxy - sx * sy) / Math.sqrt(vx * vy) : Number.NaN;
+      c2[i][j] = r; c2[j][i] = r;
+    }
+    return c2;
+  };
+  const quant = (c2: number[][]): string => {
+    const flat: number[] = []; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (Number.isFinite(c2[i][j])) flat.push(c2[i][j]);
+    flat.sort((a, b) => a - b); const q = (p: number): number => flat[Math.min(flat.length - 1, Math.floor(p * flat.length))];
+    return `쌍 ${flat.length}개: 최소 ${f2(flat[0])} · 10% ${f2(q(0.1))} · 중앙값 ${f2(q(0.5))} · 90% ${f2(q(0.9))} · 최대 ${f2(flat[flat.length - 1])}`;
+  };
+  const corr = corrOf(A), corrX = corrOf(AX);
+  const groupsOf = (labels: number[]): number[][] => { const g = new Map<number, number[]>(); labels.forEach((l, i) => (g.get(l) ?? g.set(l, []).get(l) as number[]).push(i)); return [...g.values()].sort((a, b) => b.length - a.length); };
+  /** 군집 대표 계열: 날짜마다 있는 구성원의 동일 비중 평균(초과는 그 평균 − 069500) → 군집 샤프들의 분산. */
+  const clusterV = (gl: number[][], exc: boolean): number => (gl.length < 2 ? 0 : variance(gl.map((g) => {
     const out: number[] = [];
     for (let t = 0; t < D.length; t++) { let s = 0, c = 0; for (const i of g) { const v = A[i][t]; if (v === v) { s += v; c++; } } if (c > 0) { const b = bm.get(D[t]); if (!exc) out.push(s / c); else if (b !== undefined) out.push(s / c - b); } }
     return srStat(out).sr;
-  });
-  const cs = clusterSr(false), csEx = clusterSr(true), Vcl = variance(cs), VclEx = variance(csEx);
-  console.log(`군집 대표 계열(구성원 동일 비중) 일간 샤프 분산: 원수익 ${Vcl.toExponential(3)}(연 표준편차 ${f2(Math.sqrt(Vcl * MT_DAYS_PER_YEAR))}) · 초과 ${VclEx.toExponential(3)}(연 ${f2(Math.sqrt(VclEx * MT_DAYS_PER_YEAR))})`);
+  })));
+  interface Clu { nm: string; k: number; kExt: number; gl: number[][]; V: number; Vx: number }
+  const mkClu = (nm: string, labels: number[]): Clu => { const gl = groupsOf(labels); return { nm, k: gl.length, kExt: Math.max(2, Math.round((gl.length * MT_TOTAL_TRIALS) / n)), gl, V: clusterV(gl, false), Vx: clusterV(gl, true) }; };
+  const opt = { maxK: MT_ONC_MAX_K, inits: MT_ONC_INITS, maxIter: MT_ONC_MAX_ITER, seed: MT_ONC_SEED };
+  const oncR = oncClusters(corr, opt), oncX = oncClusters(corrX, opt);
+  const hierR = MT_HIER_RHO.map((r) => ({ r, ...hierClusters(corr, r) })), hierX = MT_HIER_RHO.map((r) => ({ r, ...hierClusters(corrX, r) }));
+  const cR = mkClu("ONC 원수익 상관", oncR.labels), cX = mkClu("ONC 초과수익 상관", oncX.labels), cH = mkClu(`계층 ρ ${MT_HIER_RHO[0]} 원수익 상관`, hierR[0].labels);
+  console.log(`\n=== [MT-3] 일간 상관 군집(독립 시험 수 추정; 재생성 ${n}개, 536 환산 = k × 536 ÷ ${n}) ===`);
+  console.log(`원수익 일간 상관 ${quant(corr)}\n069500 초과수익 일간 상관 ${quant(corrX)}`);
+  for (const [nm, o, c] of [["원수익", oncR, cR], ["초과수익", oncX, cX]] as const) console.log(`ONC(${nm} 상관, k = 2~${Math.min(MT_ONC_MAX_K, n - 1)}, 초기값 ${MT_ONC_INITS}회, 시드 ${MT_ONC_SEED}): 기본 단계 ${o.baseK}개 → 재귀 재군집 뒤 **${o.k}개**(실루엣 품질 ${f2(o.quality)}) → 536 환산 ${c.kExt} | 기본 단계 k별 최고 품질 상위 5: ${[...o.byK].sort((a, b) => b.q - a.q).slice(0, 5).map((x) => `k=${x.k} ${f2(x.q)}`).join(", ")}`);
+  console.log(`평균 연결 계층 군집(군집 사이 평균 상관이 ρ 미만이 될 때까지 합침): 원수익 ${hierR.map((x) => `ρ ${x.r} → ${x.k}개`).join(" · ")} | 초과수익 ${hierX.map((x) => `ρ ${x.r} → ${x.k}개`).join(" · ")}`);
+  for (const c of [cR, cX, cH]) console.log(`[${c.nm}] 군집 ${c.k}개(536 환산 ${c.kExt}) · 군집 대표 계열 일간 샤프 분산: 원수익 ${c.V.toExponential(3)}(연 표준편차 ${f2(Math.sqrt(c.V * MT_DAYS_PER_YEAR))}) · 초과 ${c.Vx.toExponential(3)}(연 ${f2(Math.sqrt(c.Vx * MT_DAYS_PER_YEAR))})`);
+  for (const c of [cR, cX]) {
+    console.log(`\n[${c.nm}] 군집 구성\n| 군집 | 크기 | 코어 비율 | 구성(시험 번호·ID) |\n|---|---|---|---|`);
+    c.gl.forEach((g, k) => console.log(`| ${k + 1} | ${g.length} | ${pc(g.filter((i) => isCore(all[i].id)).length / g.length)} | ${g.map((i) => `${all[i].trial} ${all[i].id}`).join(", ")} |`));
+  }
 
   // ---- DSR ----
   const sr0 = (N: number, V: number): number => expectedMaxSr(N, V, MT_EULER_GAMMA);
   const cfg: { nm: string; N: number; V: number; Vx: number }[] = [
-    { nm: `N=${MT_TOTAL_TRIALS}(전체), V=전 시험`, N: MT_TOTAL_TRIALS, V: Vall, Vx: VallEx },
-    { nm: `N=${kExt}(군집 환산), V=군집`, N: kExt, V: Vcl, Vx: VclEx },
-    { nm: `N=${kCap}(재생성분 군집), V=군집`, N: kCap, V: Vcl, Vx: VclEx },
+    { nm: `N=${MT_TOTAL_TRIALS} 전체·V 전 시험`, N: MT_TOTAL_TRIALS, V: Vall, Vx: VallEx },
+    ...[cR, cX, cH].map((c) => ({ nm: `N=${c.kExt} ${c.nm}`, N: c.kExt, V: c.V, Vx: c.Vx })),
   ];
-  console.log(`\n=== [MT-4] 디플레이티드 샤프 비율(DSR, Bailey·López de Prado 2014; 유의 기준 ≥ ${MT_DSR_SIGNIFICANT}) ===`);
+  console.log(`\n=== [MT-4] 디플레이티드 샤프 비율(DSR, Bailey·López de Prado 2014; 유의 기준 ≥ ${MT_DSR_SIGNIFICANT}; 군집 N은 그 군집 대표 계열의 샤프 분산 V를 함께 씀) ===`);
   for (const c of cfg) console.log(`기대 최대 샤프 SR0 [${c.nm}]: 원수익 연 ${f2(sr0(c.N, c.V) * Math.sqrt(MT_DAYS_PER_YEAR))} · 초과 연 ${f2(sr0(c.N, c.Vx) * Math.sqrt(MT_DAYS_PER_YEAR))}`);
+  const xOf = (s: Line, exc: boolean): SrStat => (st.get(kOf(s)) as { raw: SrStat; ex: SrStat })[exc ? "ex" : "raw"];
   const dsrRow = (s: Line, exc: boolean): string => {
-    const x = (st.get(kOf(s)) as { raw: SrStat; ex: SrStat })[exc ? "ex" : "raw"];
-    const v = cfg.map((c) => psr(x, sr0(c.N, exc ? c.Vx : c.V)));
+    const x = xOf(s, exc), v = cfg.map((c) => psr(x, sr0(c.N, exc ? c.Vx : c.V)));
     return `| ${s.id}(${s.trial}) | ${s.from} | ${x.T} | ${f2(ann(x))} | ${f2(x.skew)} | ${f2(x.kurt)} | ${f3(psr(x, 0))} | ${v.map((d) => `${f3(d)}${d >= MT_DSR_SIGNIFICANT ? " ✓" : ""}`).join(" | ")} |`;
   };
   for (const exc of [false, true]) {
     console.log(`\n${exc ? "069500 초과수익 기준" : "원수익 기준"}\n| 후보(시험) | 시작 | 일수 | 연 샤프 | 왜도 | 첨도 | PSR(0) | ${cfg.map((c) => `DSR ${c.nm}`).join(" | ")} |\n|---|---|---|---|---|---|---|${cfg.map(() => "---").join("|")}|`);
     for (const id of MT_CANDIDATES) { const s = [...all].reverse().find((x) => x.id === id); console.log(s ? dsrRow(s, exc) : `| ${id} | (계열 없음) |`); }
   }
-  for (const exc of [false, true]) {
-    const sig = all.filter((s) => { const x = (st.get(kOf(s)) as { raw: SrStat; ex: SrStat })[exc ? "ex" : "raw"]; return psr(x, sr0(kExt, exc ? VclEx : Vcl)) >= MT_DSR_SIGNIFICANT; });
-    console.log(`전체 ${n}개 중 DSR[N=${kExt}] ≥ ${MT_DSR_SIGNIFICANT}(${exc ? "초과" : "원수익"}): ${sig.length}개${sig.length ? ` — ${sig.map((s) => `${s.id}(${s.trial})`).join(", ")}` : ""} | DSR[N=${MT_TOTAL_TRIALS}] ≥ ${MT_DSR_SIGNIFICANT}: ${all.filter((s) => psr((st.get(kOf(s)) as { raw: SrStat; ex: SrStat })[exc ? "ex" : "raw"], sr0(MT_TOTAL_TRIALS, exc ? VallEx : Vall)) >= MT_DSR_SIGNIFICANT).map((s) => `${s.id}(${s.trial})`).join(", ") || "없음"}`);
+  for (const exc of [false, true]) for (const c of cfg) {
+    const sig = all.filter((s) => psr(xOf(s, exc), sr0(c.N, exc ? c.Vx : c.V)) >= MT_DSR_SIGNIFICANT);
+    console.log(`전체 ${n}개 중 DSR[${c.nm}] ≥ ${MT_DSR_SIGNIFICANT}(${exc ? "초과" : "원수익"}): ${sig.length}개${sig.length ? ` — ${sig.map((s) => `${s.id}(${s.trial})`).join(", ")}` : ""}`);
   }
+  // 상위 초과 샤프 15개(후보 여부와 관계없이)
+  console.log(`\n초과 연 샤프 상위 15(전 시험): ${[...all].sort((a, b) => xOf(b, true).sr - xOf(a, true).sr).slice(0, 15).map((s) => `${s.id}(${s.trial}) ${f2(ann(xOf(s, true)))}`).join(", ")}`);
 
   // ---- PBO(CSCV) ----
   console.log(`\n=== [MT-5] 과적합 확률 PBO(CSCV, 기간 ${MT_CSCV_S}등분 연속 덩어리, IS = ${MT_CSCV_S / 2}개 조합, 성과 = 일간 샤프; PBO = IS 1등의 OOS 순위가 중앙값 아래인 비율) ===`);

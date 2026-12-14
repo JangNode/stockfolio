@@ -1,8 +1,11 @@
 /**
  * [임시 연구 — 병합 금지] 자동 회차 19 자료 점검·보강 수집(사용자 승인 2026-12-11·12-13, PROTOCOL §9-3 한도). 문서: docs/research/r19-data-probe.md.
  * R19_MODE=fields: 보유 DART 수집본(회차 9 자기주식·직원, 회차 10 소액주주·직원) 칸과 사업연도별 채움(외부 호출 0).
- * R19_MODE=collect: 사업연도 2013~2014 보강 — 2014-01~2015-12 월말 K200P(PIT)에 든 회사의 소액주주(사업)·직원(사업)·자기주식(1분기·반기·3분기·사업) 현황.
- *   연구용 키 DART_API_KEY_3 → _2(키당 하루 16,000 = 한도 20,000의 80%), 회차 40,000 이내. 저장 research/r19/{mrhl,emp,treasury}_early.parquet(응답 모든 칸).
+ * R19_MODE=collect(2026-12-14 회차 19 예외 진행 SHB1·LBR1):
+ *   ① 사업연도 2013~2014 보강 — 2014-01~2015-12 월말 K200P(PIT)에 든 회사의 소액주주(사업)·직원(사업) 현황 → research/r19/{mrhl,emp}_early.parquet(응답 모든 칸).
+ *   ② 별도(OFS) 매출 — 2014-01~2026-10 월말 K200P에 든 회사의 단일회사 주요계정(fnlttSinglAcnt, 사업보고서) 사업연도 2013~2025 → research/r19/acnt.parquet.
+ *      직원 현황(급여 총액)은 그 법인 직원만이라 LBR1 분모도 별도 매출로 맞춘다(한 번 호출에 연결·별도 행이 함께 온다).
+ *   연구용 키 DART_API_KEY_3 → _2(키당 하루 16,000 = 한도 20,000의 80%), 회차 40,000 이내.
  * R19_MODE=check: 보강본 요약·생존 편향(외부 호출 0). 연구 DB 쓰기 0, 키 값 출력 없음.
  */
 import AdmZip from "adm-zip";
@@ -41,7 +44,8 @@ async function fields(): Promise<void> {
 interface Done { corps: string[]; calls: Record<string, number>; total: number; runs: number }
 async function collect(): Promise<void> {
   const t0 = Date.now(), h = await loadHarness(), { kAt } = await loadK200P(h);
-  const univ = new Set<string>(); for (const d of h.monthEnds) if (d >= "2014-01-01" && d <= "2015-12-31") for (const s of kAt(d)) univ.add(s.code);
+  const early = new Set<string>(), univ = new Set<string>();
+  for (const d of h.monthEnds) { if (d >= "2014-01-01" && d <= "2015-12-31") for (const s of kAt(d)) early.add(s.code); if (d >= "2014-01-01") for (const s of kAt(d)) univ.add(s.code); }
   const corpRows = await selectAll<Record<string, unknown>>("dart_corp_codes", (f, t) => supabaseAdmin.from("dart_corp_codes").select("stock_code, corp_code").range(f, t));
   const corpOf = new Map(corpRows.map((r) => [String(r.stock_code), String(r.corp_code)]));
   const keyOf = (i: number): string => process.env[KEYS[i]] ?? "";
@@ -53,8 +57,8 @@ async function collect(): Promise<void> {
   if (miss.length) { const zr = await fetch(`${DART}/corpCode.xml?crtfc_key=${keyOf(0)}`); used.set(KEYS[0], (used.get(KEYS[0]) ?? 0) + 1); done.total++; const z = new AdmZip(Buffer.from(await zr.arrayBuffer())); let xml = ""; for (const e of z.getEntries()) xml += e.getData().toString("utf-8"); for (const m of xml.matchAll(/<corp_code>(\d+)<\/corp_code>\s*<corp_name>[^<]*<\/corp_name>\s*(?:<corp_eng_name>[^<]*<\/corp_eng_name>\s*)?<stock_code>([^<]*)<\/stock_code>/g)) if (m[2].trim() && !corpOf.has(m[2].trim())) corpOf.set(m[2].trim(), m[1]); }
   const list = [...univ].sort(), noCorp = list.filter((c) => !corpOf.has(c));
   const gone = list.filter((c) => (h.byCode.get(c)?.last ?? "") < h.dataEnd);
-  console.log(`2014-01~2015-12 월말 K200P ${list.length}개사(소멸 ${gone.length}), 고유번호 없음 ${noCorp.length}(${noCorp.join(",")}) | 완료 ${done.corps.length} | 회차 누적 ${done.total}/${ROUND_CAP} | 오늘 키 사용 ${[...used].map(([k, v]) => `${k.slice(-1)}:${v}`).join(" ")}`);
-  const out = { mrhl: await rd(`${PREFIX}/mrhl_early.parquet`), emp: await rd(`${PREFIX}/emp_early.parquet`), treasury: await rd(`${PREFIX}/treasury_early.parquet`) } as Record<string, Row[]>;
+  console.log(`2014-01~2026-10 월말 K200P ${list.length}개사(소멸 ${gone.length}, 2014~2015 보강 대상 ${early.size}), 고유번호 없음 ${noCorp.length}(${noCorp.join(",")}) | 완료 ${done.corps.length} | 회차 누적 ${done.total}/${ROUND_CAP} | 오늘 키 사용 ${[...used].map(([k, v]) => `${k.slice(-1)}:${v}`).join(" ")}`);
+  const out = { mrhl_early: await rd(`${PREFIX}/mrhl_early.parquet`), emp_early: await rd(`${PREFIX}/emp_early.parquet`), acnt: await rd(`${PREFIX}/acnt.parquet`) } as Record<string, Row[]>;
   const doneSet = new Set(done.corps);
   let stop = "전체 처리 완료", n = 0;
   const call = async (path: string): Promise<{ status: string; list: Record<string, unknown>[] } | null> => {
@@ -69,7 +73,7 @@ async function collect(): Promise<void> {
     return null;
   };
   const flush = async (): Promise<void> => {
-    for (const k of Object.keys(out)) { const cols: ColDef[] = [...new Set(out[k].flatMap((r) => Object.keys(r)))].map((name) => ({ name, type: "STRING" as const })); if (out[k].length) await uploadBuf(`${PREFIX}/${k}_early.parquet`, encodeTable(cols, out[k].map((r) => Object.fromEntries(cols.map((c) => [c.name, String(r[c.name] ?? "")]))))); }
+    for (const k of Object.keys(out)) { const cols: ColDef[] = [...new Set(out[k].flatMap((r) => Object.keys(r)))].map((name) => ({ name, type: "STRING" as const })); if (out[k].length) await uploadBuf(`${PREFIX}/${k}.parquet`, encodeTable(cols, out[k].map((r) => Object.fromEntries(cols.map((c) => [c.name, String(r[c.name] ?? "")]))))); }
     done.corps = [...doneSet]; for (const [k, v] of used) done.calls[`${today}|${k}`] = v;
     await uploadBuf(`${PREFIX}/_progress.json`, Buffer.from(JSON.stringify(done)));
   };
@@ -77,8 +81,8 @@ async function collect(): Promise<void> {
     if (doneSet.has(code) || !corpOf.has(code)) continue;
     if ((Date.now() - t0) / 60_000 > 240) { stop = "실행 시간 240분"; break; }
     const corp = corpOf.get(code) as string;
-    for (const fy of [2013, 2014]) {
-      const jobs: [string, string, string][] = [["mrhl", "mrhlSttus", "11011"], ["emp", "empSttus", "11011"], ...["11013", "11012", "11014", "11011"].map((rc) => ["treasury", "tesstkAcqsDspsSttus", rc] as [string, string, string])];
+    for (let fy = 2013; fy <= 2025; fy++) {
+      const jobs: [string, string, string][] = [...(fy <= 2014 && early.has(code) ? [["mrhl_early", "mrhlSttus", "11011"], ["emp_early", "empSttus", "11011"]] as [string, string, string][] : []), ["acnt", "fnlttSinglAcnt", "11011"]];
       for (const [k, api, rc] of jobs) {
         const j = await call(`${api}.json?corp_code=${corp}&bsns_year=${fy}&reprt_code=${rc}`);
         if (!j) break outer;
@@ -93,19 +97,20 @@ async function collect(): Promise<void> {
   const before = await storageUsage();
   await flush();
   const after = await storageUsage();
-  console.log(`\n=== 보강 수집 결과 === 이번 호출 ${n} | 회차 누적 ${done.total}/${ROUND_CAP} | 완료 ${doneSet.size}/${list.length - noCorp.length} | 정지 사유 ${stop} | 행 소액 ${out.mrhl.length}·직원 ${out.emp.length}·자기주식 ${out.treasury.length} | Storage ${(before.total / MiB).toFixed(2)} → ${(after.total / MiB).toFixed(2)} MiB | ${storageLine()} | 키 비출력`);
+  console.log(`\n=== 보강 수집 결과 === 이번 호출 ${n} | 회차 누적 ${done.total}/${ROUND_CAP} | 완료 ${doneSet.size}/${list.length - noCorp.length} | 정지 사유 ${stop} | 행 소액(2013~14) ${out.mrhl_early.length}·직원(2013~14) ${out.emp_early.length}·주요계정 ${out.acnt.length} | Storage ${(before.total / MiB).toFixed(2)} → ${(after.total / MiB).toFixed(2)} MiB | ${storageLine()} | 키 비출력`);
 }
 
 async function check(): Promise<void> {
   const h = await loadHarness(), { kAt } = await loadK200P(h);
-  const univ = new Set<string>(); for (const d of h.monthEnds) if (d >= "2014-01-01" && d <= "2015-12-31") for (const s of kAt(d)) univ.add(s.code);
+  const univ = new Set<string>(); for (const d of h.monthEnds) if (d >= "2014-01-01") for (const s of kAt(d)) univ.add(s.code);
   const gone = [...univ].filter((c) => (h.byCode.get(c)?.last ?? "") < h.dataEnd);
-  for (const k of ["mrhl", "emp", "treasury"]) {
-    const rows = await rd(`${PREFIX}/${k}_early.parquet`), ok = new Set(rows.filter((r) => r.status === "000").map((r) => String(r.stock_code)));
+  for (const k of ["mrhl_early", "emp_early", "acnt"]) {
+    const rows = await rd(`${PREFIX}/${k}.parquet`), ok = new Set(rows.filter((r) => r.status === "000").map((r) => String(r.stock_code)));
     const st = new Map<string, number>(); for (const r of rows) st.set(`${r.bsns_year}:${r.status}`, (st.get(`${r.bsns_year}:${r.status}`) ?? 0) + 1);
     console.log(`${k}_early: ${rows.length}행, status 000 종목 ${ok.size}/${univ.size}(소멸 ${gone.filter((c) => ok.has(c)).length}/${gone.length}) | 사업연도:상태 행 ${[...st].sort().map(([a, b]) => `${a} ${b}`).join(" · ")}`);
-    if (k === "mrhl") { const f = rows.filter((r) => r.status === "000"); console.log(`  소액주주 수 숫자 ${f.filter((r) => Number.isFinite(num(r.shrholdr_co))).length}/${f.length}`); }
-    if (k === "emp") { const f = rows.filter((r) => r.status === "000"); console.log(`  급여 총액 숫자 ${f.filter((r) => Number.isFinite(num(r.fyer_salary_totamt))).length}/${f.length}`); }
+    if (k === "acnt") { const f = rows.filter((r) => r.status === "000"); const nm = new Map<string, number>(); for (const r of f) if (String(r.fs_div) === "OFS") nm.set(String(r.account_nm), (nm.get(String(r.account_nm)) ?? 0) + 1); console.log(`  별도(OFS) 계정 이름 상위: ${[...nm].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([a, b]) => `${a} ${b}`).join(" · ")} | 칸 ${Object.keys(f[0] ?? {}).join(",")}`); }
+    if (k === "mrhl_early") { const f = rows.filter((r) => r.status === "000"); console.log(`  소액주주 수 숫자 ${f.filter((r) => Number.isFinite(num(r.shrholdr_co))).length}/${f.length}`); }
+    if (k === "emp_early") { const f = rows.filter((r) => r.status === "000"); console.log(`  급여 총액 숫자 ${f.filter((r) => Number.isFinite(num(r.fyer_salary_totamt))).length}/${f.length}`); }
   }
   console.log(`\n${storageLine()} | 외부 호출 0`);
 }

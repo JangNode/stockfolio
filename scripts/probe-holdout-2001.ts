@@ -167,7 +167,26 @@ async function part3(): Promise<void> {
   console.log(`\n호출: 웹(KIND) ${calls.krx} · KIS ${calls.kis} (상한 ${CAP}) | 저장 0 | 키 비출력`);
 }
 
+/** 4차 점검(H01_PART=4): KIND에서 상장주식수 변동(추가상장·변경상장) 이력 페이지가 로그인 없이 열리는지 — 메뉴 HTML에서 관련 주소를 찾고, 찾으면 2003년 한 달만 조회. */
+async function part4(): Promise<void> {
+  const UA = "Mozilla/5.0 (research probe; stockfolio)", dec = new TextDecoder("euc-kr");
+  const get = async (url: string): Promise<string> => { calls.krx++; const r = await fetch(url, { headers: { "User-Agent": UA } }); const b = await r.arrayBuffer(); await sleep(1500); const t8 = new TextDecoder("utf-8").decode(b); const t = /charset=euc-kr/i.test(t8) ? dec.decode(b) : t8; console.log(`  GET ${url} → HTTP ${r.status}, ${t.length}자`); return t; };
+  console.log("=== O. KIND 메뉴에서 추가상장·변경상장·주식수 관련 주소 찾기 ===");
+  const found = new Set<string>();
+  for (const u of ["https://kind.krx.co.kr/main.do?method=loadInitPage", "https://kind.krx.co.kr/listinvstg/listingcompany.do?method=searchListingTypeMain", "https://kind.krx.co.kr/common/sitemap.do"]) {
+    try {
+      const t = await get(u);
+      for (const m of t.matchAll(/(?:href|onclick|url)\s*[=:(]\s*["']([^"']*(?:listinvstg|addlist|changelist|stockcount|lstg)[^"']*)["']/gi)) found.add(m[1]);
+      const ctx = [...t.matchAll(/(추가상장|변경상장|상장주식수|주식수 변동)/g)].slice(0, 6).map((m) => trunc(t.slice(Math.max(0, (m.index ?? 0) - 160), (m.index ?? 0) + 80).replace(/\s+/g, " "), 240));
+      if (ctx.length) console.log(`    문맥: ${ctx.join("\n    문맥: ")}`);
+    } catch (e) { console.log(`  ${u} 오류 ${(e as Error).message}`); }
+  }
+  console.log(`  찾은 주소 ${found.size}개: ${[...found].slice(0, 30).join(" | ")}`);
+  console.log(`\n호출: 웹(KIND) ${calls.krx} · KIS ${calls.kis} | 저장 0`);
+}
+
 async function main(): Promise<void> {
+  if (process.env.H01_PART === "4") { await part4(); return; }
   if (process.env.H01_PART === "2") { await part2(); return; }
   if (process.env.H01_PART === "3") { await part3(); return; }
   if (!process.env.KRX_API_KEY) throw new Error("KRX_API_KEY 없음");

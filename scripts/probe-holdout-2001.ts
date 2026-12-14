@@ -110,8 +110,66 @@ async function part2(): Promise<void> {
   console.log(`\n호출: 웹(KIND) ${calls.krx} · KIS ${calls.kis} (상한 ${CAP}) | 저장 0 | 키 비출력`);
 }
 
+/** 3차 점검(H01_PART=3): 점-시점 시가총액(상장주식수 이력)을 얻을 경로. KIS 주식기본조회(CTPF1002R)의 상장·폐지일·상장주수(상장폐지 표본 포함),
+ *  KIS 수정주가 vs 원주가 비(권리 이벤트 계수), KIS 예탁원정보(유상·무상증자·액면교체·감자·합병) 과거 깊이, KIND 신규상장(이전상장 포함) 목록. 이름은 EUC-KR로 읽는다. */
+async function part3(): Promise<void> {
+  const UA = "Mozilla/5.0 (research probe; stockfolio)", dec = new TextDecoder("euc-kr");
+  const kindPost = async (url: string, params: Record<string, string>, referer: string): Promise<string> => {
+    calls.krx++; const r = await fetch(url, { method: "POST", body: new URLSearchParams(params), headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", Referer: referer } });
+    const t = dec.decode(await r.arrayBuffer()); await sleep(1500); console.log(`  KIND ${url.split("/").pop()} HTTP ${r.status}, ${t.length}자`); return t;
+  };
+  const rowsOf = (t: string): string[][] => t.split(/<tr[ >]/i).slice(1).map((x) => x.replace(/<[^>]+>/g, "|").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").split("|").map((y) => y.trim()).filter(Boolean));
+  console.log("=== J. KIND 상장폐지 현황(유가증권 2000~2010) 이름 디코딩·열 구성 ===");
+  const del: string[][] = [];
+  for (let page = 1; page <= 3; page++) {
+    const t = await kindPost("https://kind.krx.co.kr/investwarn/delcompany.do", { method: "searchDelCompanySub", currentPageSize: "100", pageIndex: String(page), orderMode: "1", orderStat: "D", searchMode: "", searchCodeType: "", searchCorpName: "", repIsuSrtCd: "", marketType: "1", fromDate: "2000-01-01", toDate: "2010-12-31", forward: "delcompany_down", paxreq: "", outsideCode: "" }, "https://kind.krx.co.kr/investwarn/delcompany.do?method=searchDelCompanyMain");
+    const rs = rowsOf(t); if (page === 1) console.log(`  머리행 ${JSON.stringify(rs[0])}\n  첫 3행 ${JSON.stringify(rs.slice(1, 4))}`);
+    del.push(...rs.slice(1)); if (rs.length < 50) break;
+  }
+  const why = new Map<string, number>(); for (const r of del) { const w = (r[4] ?? "").replace(/\(.*$/, "").slice(0, 14); why.set(w, (why.get(w) ?? 0) + 1); }
+  console.log(`  ${del.length}행 | 사유 상위: ${[...why.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([w, n]) => `${w} ${n}`).join(" · ")}`);
+  console.log("\n=== K. KIND 신규상장(유가증권 2000~2010, 이전상장·재상장 포함 여부) ===");
+  {
+    const t = await kindPost("https://kind.krx.co.kr/listinvstg/listingcompany.do", { method: "searchListingTypeSub", currentPageSize: "100", pageIndex: "1", orderMode: "1", orderStat: "D", forward: "listingtype_down", marketType: "1", searchCorpName: "", fromDate: "2000-01-01", toDate: "2010-12-31", listTypeArrStr: "", choicTypeArrStr: "", country: "", industry: "", repMajAgntComp: "", designAdvserComp: "" }, "https://kind.krx.co.kr/listinvstg/listingcompany.do?method=searchListingTypeMain");
+    const rs = rowsOf(t); console.log(`  ${rs.length}행 | 머리행 ${JSON.stringify(rs[0])} | 첫 3행 ${JSON.stringify(rs.slice(1, 4))}`);
+  }
+  // 표본: 연도별 2개씩
+  const pick: { code: string; nm: string; d: string }[] = [];
+  const byY = new Map<string, string[][]>(); for (const r of del) { const d = r.find((c) => /^\d{4}-\d{2}-\d{2}$/.test(c)) ?? ""; const y = d.slice(0, 4); if (y) (byY.get(y) ?? byY.set(y, []).get(y) as string[][]).push(r); }
+  for (const y of [...byY.keys()].sort()) for (const r of (byY.get(y) as string[][]).slice(0, 2)) { const code = r.find((c) => /^\d{6}$/.test(c)); const d = r.find((c) => /^\d{4}-\d{2}-\d{2}$/.test(c)); if (code && d) pick.push({ code, nm: r[1] ?? "?", d }); }
+  console.log("\n=== L. KIS 주식기본조회(CTPF1002R, search-stock-info) — 상장일·폐지일·상장주수 ===");
+  for (const x of [...pick.slice(0, 14), { code: "005930", nm: "삼성전자", d: "-" }, { code: "000660", nm: "SK하이닉스", d: "-" }]) {
+    const j = await kis("search-stock-info", "CTPF1002R", { PRDT_TYPE_CD: "300", PDNO: x.code });
+    const o = (j?.output as Row | undefined) ?? {};
+    const keep = ["prdt_abrv_name", "scts_mket_lstg_dt", "scts_mket_lstg_abol_dt", "kosdaq_mket_lstg_dt", "kosdaq_mket_lstg_abol_dt", "lstg_stqt", "lstg_cptl_amt", "cpta", "papr", "issu_pric", "stck_kind_cd", "std_idst_clsf_cd_name", "mket_id_cd", "excg_dvsn_cd", "lstg_abol_dt"];
+    console.log(`  ${x.code} ${x.nm}(폐지 ${x.d}): ${Object.keys(o).length ? keep.filter((k) => k in o).map((k) => `${k}=${o[k]}`).join(", ") : `응답 없음 ${trunc(String(j?.msg1 ?? ""), 80)}`}`);
+  }
+  if (pick[0]) { const j = await kis("search-stock-info", "CTPF1002R", { PRDT_TYPE_CD: "300", PDNO: pick[0].code }); console.log(`  (전체 필드 이름) ${Object.keys((j?.output as Row | undefined) ?? {}).join(",")}`); }
+  console.log("\n=== M. KIS 수정주가 vs 원주가(같은 기간 두 번 조회) — 권리 이벤트 계수 ===");
+  for (const [code, s0, e0] of [["000660", "20010101", "20010530"], ["005490", "20030101", "20030530"], [pick[3]?.code ?? "009790", "20030101", "20030530"]] as const) {
+    const q = async (adj: string): Promise<Row[]> => (((await kis("inquire-daily-itemchartprice", "FHKST03010100", { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_DATE_1: s0, FID_INPUT_DATE_2: e0, FID_PERIOD_DIV_CODE: "D", FID_ORG_ADJ_PRC: adj }))?.output2 as Row[] | undefined) ?? []).filter((r) => r.stck_bsop_date);
+    const a = await q("0"), b = await q("1"), mb = new Map(b.map((r) => [r.stck_bsop_date, num(r.stck_clpr)]));
+    const ratios = a.map((r) => ({ d: r.stck_bsop_date, k: num(r.stck_clpr) / (mb.get(r.stck_bsop_date) ?? NaN), f: r.flng_cls_code, p: r.prtt_rate, m: r.mod_yn })).filter((x) => Number.isFinite(x.k));
+    const uniq = [...new Set(ratios.map((x) => x.k.toFixed(6)))];
+    const ev = a.filter((r) => r.flng_cls_code !== "00" || r.mod_yn === "Y" || r.revl_issu_reas);
+    console.log(`  ${code} ${s0}~${e0}: 수정 ${a.length}행·원 ${b.length}행, 수정/원 비 고유값 ${uniq.slice(0, 6).join(",")} | 락·수정 표시 행 ${ev.slice(0, 5).map((r) => `${r.stck_bsop_date} 락${r.flng_cls_code} 비율${r.prtt_rate} 수정${r.mod_yn} ${r.revl_issu_reas}`).join(" / ") || "없음"}`);
+  }
+  console.log("\n=== N. KIS 예탁원정보 과거 깊이(유상·무상증자·액면교체·감자·합병분할, 2003·2008) ===");
+  const ksd: [string, string, string][] = [["paidin-capin", "HHKDB669100C0", "유상증자"], ["bonus-issue", "HHKDB669101C0", "무상증자"], ["rev-split", "HHKDB669105C0", "액면교체"], ["cap-dcrs", "HHKDB669106C0", "자본감소"], ["merger-split", "HHKDB669104C0", "합병·분할"]];
+  for (const [p, tr, lb] of ksd) for (const [f, t] of [["20030101", "20031231"], ["20080101", "20081231"], ["20240101", "20240131"]]) {
+    guard(); calls.kis++;
+    try {
+      const j = await kisGetForResearch(`/uapi/domestic-stock/v1/ksdinfo/${p}`, tr, { CTS: "", GB1: "1", F_DT: f, T_DT: t, SHT_CD: "", ...(p === "merger-split" ? {} : {}) }); await sleep(700);
+      const o = (j.output1 as Row[] | undefined) ?? (j.output as Row[] | undefined) ?? [];
+      console.log(`  ${lb}(${tr}) ${f}~${t}: ${Array.isArray(o) ? o.length : 0}행${Array.isArray(o) && o[0] ? ` | 필드 ${Object.keys(o[0]).join(",")} | 첫 행 ${trunc(JSON.stringify(o[0]), 220)}` : ` | ${trunc(String(j.msg1 ?? ""), 100)}`}`);
+    } catch (e) { console.log(`  ${lb}(${tr}) ${f}~${t}: 오류 ${trunc((e as Error).message, 160)}`); await sleep(700); }
+  }
+  console.log(`\n호출: 웹(KIND) ${calls.krx} · KIS ${calls.kis} (상한 ${CAP}) | 저장 0 | 키 비출력`);
+}
+
 async function main(): Promise<void> {
   if (process.env.H01_PART === "2") { await part2(); return; }
+  if (process.env.H01_PART === "3") { await part3(); return; }
   if (!process.env.KRX_API_KEY) throw new Error("KRX_API_KEY 없음");
   // ---- A. KRX 과거 깊이 ----
   console.log("=== A. KRX Open API 유가증권 일별매매정보(sto/stk_bydd_trd) 과거 깊이 ===");

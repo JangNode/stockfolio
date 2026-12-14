@@ -11,7 +11,7 @@ export const AX19_IDS = ["SHB1", "LBR1"] as const;
 const N: [string, Partial<AxP>][] = [["종목 수 20", { n: 20 }], ["종목 수 40", { n: 40 }]];
 const AGE: [string, Partial<AxP>][] = [["maxAge 300", { a: 300 }], ["maxAge 500", { a: 500 }]];
 /** 시작일(첫 신호 월말): r19data의 "월말 K200P 계산 가능 ≥ 60%가 이후 유지되는 첫 월말"(회차 9·10과 같은 규칙)로 시험 전에 고정한다. */
-export const R19_START = { SHB1: "2016-04-29", LBR1: "2014-04-30" } as const;
+export const R19_START = { SHB1: "2018-06-29", LBR1: "2016-05-31" } as const; // r19data run 49197221422(성과 미계산): 계산 가능 ≥ 60%가 이후 유지되는 첫 월말
 export const AX19_HYPS: Record<string, AxHyp> = {
   // H1 소액주주 수 변화(보유자 폭): 접수일 < 신호일·접수 후 a일 이내인 최신 사업보고서 소액주주 수 ÷ 전년 사업보고서 소액주주 수 − 1 높은 순.
   SHB1: { id: "SHB1", name: "소액주주 수 변화(보유자 폭)", trial: 533, asc: false, startSignal: R19_START.SHB1, P0: { n: 30, keepRank: 60, a: 400, minA: 0, b: 0, minB: 0 }, nbs: [...N, ...AGE] },

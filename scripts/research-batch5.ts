@@ -10673,6 +10673,9 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     for (const id of all) {
       const HY = axHypOf(id);
       await axPrep(HY);
+      // 적재 순서 보정: axPrep4는 회차 12 자료를 처음 읽을 때만 IRV1용 자본 표(loadEqTables)를 읽는다. 원 시험은 가설마다 따로 실행했으므로
+      // 같은 프로세스에서 IRM1·USL1 뒤에 오는 IRV1(·IRV1을 구성으로 쓰는 회차 13 묶음)에도 같은 표를 읽어 둔다(멱등, 정의 변경 없음).
+      if (HY.id === "IRV1" || (AX13_IDS as readonly string[]).includes(HY.id)) await loadEqTables();
       const mx1 = mkAX(HY, HY.id, HY.P0, HY.nbs), cN = startOf(mx1, false), Wx = axWindows(cN), from = Wx.FULL.from;
       if ((HY.startSignal === AX_STD_START_SIGNAL && cN !== startOf(RM1, false)) || CAL[cN] !== HY.startSignal || from !== CAL[cN + 1]) throw new Error(`${HY.id} 첫 신호일 ${CAL[cN]}·수익률 집계 시작 ${from} ≠ 사전등록(${HY.startSignal}) — 중단`);
       const sigSet = new Set(monthEndIdx.filter((c) => c > cN).map((c) => CAL[c]));

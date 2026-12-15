@@ -1447,6 +1447,18 @@ jobs:
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
           ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
 
+      - name: 과거 구간 검증 상장주식수 재구성 자료 수집 (which=vequity, only=h01ksd|h01ctpf, ids=YYYYMMDD:YYYYMMDD; KIS 예탁원 정보·KIND 상장폐지·KIS 기본조회, Storage research/h01 한 사본, 연구 DB 쓰기 0)
+        id: h01_collect
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && (inputs.only == 'h01ksd' || inputs.only == 'h01ctpf') }}
+        run: npx tsx --conditions=react-server scripts/collect-h01.ts
+        env:
+          H01_MODE: ${{ inputs.only == 'h01ksd' && 'ksd' || 'ctpf' }}
+          H01_RANGE: ${{ inputs.ids }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+
       - name: 과거 구간(2001~2010) 검증 가능성 점검 (which=vequity, only=h01probe; KRX Open API·KIS 과거 깊이·상장폐지 종목 기록, 호출 500건 이내, 저장 없음)
         id: h01_probe
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && startsWith(inputs.only, 'h01probe') }}

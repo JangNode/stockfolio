@@ -21,12 +21,28 @@ const num = (x: string | undefined): number => Number(String(x ?? "").replace(/,
 const isCommon = (k: string | undefined): boolean => { const x = String(k ?? "").trim(); return x === "" || x === "01" || x.includes("보통"); };
 
 /** gate 문서 §3 규칙으로 예탁원 행을 이벤트로 바꾼다. skip은 사유별 개수. */
-export function ksdEvents(data: Record<string, Row[]>): { ev: Ev[]; skip: Map<string, number>; kinds: Map<string, number> } {
+/** 해석 선택(gate §4·§6): mergerIssuer = 합병·주식교환 신주 발행 회사 열(sht_cd 또는 5자리 cust_cd + "0"), splitParentMul = 회사분할·분할합병 존속(분할) 회사 주식수 × merge_rate. */
+export interface KsdOpt { mergerIssuer: "sht" | "cust"; splitParentMul: boolean }
+export const KSD_OPT_PREREG: KsdOpt = { mergerIssuer: "sht", splitParentMul: false };
+/** 관문 대조에 쓰는 해석(holdout-2001-gate.md §6에 기록). */
+export const KSD_OPT_GATE: KsdOpt = KSD_OPT_PREREG;
+export function ksdEvents(data: Record<string, Row[]>, opt: KsdOpt = KSD_OPT_PREREG): { ev: Ev[]; skip: Map<string, number>; kinds: Map<string, number> } {
   const ev: Ev[] = [], skip = new Map<string, number>(), kinds = new Map<string, number>();
   const sk = (k: string): void => { skip.set(k, (skip.get(k) ?? 0) + 1); };
   for (const r of data["paidin-capin"] ?? []) { kinds.set(`유상 ${r.stk_kind}`, (kinds.get(`유상 ${r.stk_kind}`) ?? 0) + 1); if (!isCommon(r.stk_kind)) { sk("유상: 보통주 아님"); continue; } const d = isoOf(r.list_date); if (!d) { sk("유상: 상장일 없음"); continue; } ev.push({ code: r.sht_cd, date: d, op: "add", v: num(r.issue_stk_qty), kind: "유상증자", raw: r }); }
   for (const r of data["bonus-issue"] ?? []) { kinds.set(`무상 ${r.stk_kind}`, (kinds.get(`무상 ${r.stk_kind}`) ?? 0) + 1); if (!isCommon(r.stk_kind)) { sk("무상: 보통주 아님"); continue; } const d = isoOf(r.list_date); if (!d) { sk("무상: 상장일 없음"); continue; } ev.push({ code: r.sht_cd, date: d, op: "add", v: num(r.issue_stk_qty), kind: "무상증자", raw: r }); }
-  for (const r of data["merger-split"] ?? []) { const t = String(r.merge_type ?? ""); kinds.set(`합병분할 ${t}`, (kinds.get(`합병분할 ${t}`) ?? 0) + 1); if (!/합병|주식교환/.test(t) || /분할합병/.test(t)) { sk(`합병분할: 주식수 변화 없음으로 둔 유형(${t})`); continue; } const d = isoOf(r.list_dt); if (!d) { sk("합병: 상장일 없음"); continue; } ev.push({ code: r.sht_cd, date: d, op: "add", v: num(r.issue_stk_qty), kind: `합병(${t})`, raw: r }); }
+  for (const r of data["merger-split"] ?? []) {
+    const t = String(r.merge_type ?? ""), d = isoOf(r.list_dt); kinds.set(`합병분할 ${t}`, (kinds.get(`합병분할 ${t}`) ?? 0) + 1);
+    if (/분할/.test(t)) { // 회사분할·분할합병: 분할 회사(sht_cd) 주식수 × merge_rate(해석 선택), 그 밖은 변화 없음
+      if (!opt.splitParentMul) { sk(`합병분할: 주식수 변화 없음으로 둔 유형(${t})`); continue; }
+      if (!d) { sk("분할: 상장일 없음"); continue; }
+      const mr = num(r.merge_rate); ev.push({ code: r.sht_cd, date: d, op: "mul", v: mr > 0 ? mr : Number.NaN, kind: `분할(${t})`, raw: r }); continue;
+    }
+    if (!/합병|주식교환/.test(t)) { sk(`합병분할: 주식수 변화 없음으로 둔 유형(${t})`); continue; }
+    if (!d) { sk("합병: 상장일 없음"); continue; }
+    const issuer = opt.mergerIssuer === "sht" ? r.sht_cd : /^\d{5}$/.test(String(r.cust_cd ?? "")) ? `${r.cust_cd}0` : String(r.cust_cd ?? "");
+    ev.push({ code: issuer, date: d, op: "add", v: num(r.issue_stk_qty), kind: `합병(${t})`, raw: r });
+  }
   for (const r of data["cap-dcrs"] ?? []) { kinds.set(`감자 ${r.stk_kind} ${r.comp_way}`, (kinds.get(`감자 ${r.stk_kind} ${r.comp_way}`) ?? 0) + 1); if (!isCommon(r.stk_kind)) { sk("감자: 보통주 아님"); continue; } const d = isoOf(r.list_dt); if (!d) { sk("감자: 상장일 없음"); continue; } const rt = num(r.reduce_cap_rate); ev.push({ code: r.sht_cd, date: d, op: "mul", v: String(r.comp_way).includes("나누") ? (rt > 0 ? 1 / rt : Number.NaN) : rt, kind: "자본감소", raw: r }); }
   for (const r of data["rev-split"] ?? []) { const d = isoOf(r.list_dt); if (!d) { sk("액면: 상장일 없음"); continue; } const bf = num(r.inter_bf_face_amt), af = num(r.inter_af_face_amt); ev.push({ code: r.sht_cd, date: d, op: "mul", v: bf > 0 && af > 0 ? bf / af : Number.NaN, kind: "액면교체", raw: r }); }
   return { ev, skip, kinds };
@@ -45,13 +61,22 @@ export async function h01Gate(mode: "h01check" | "h01gate", h: Harness, k: K): P
   const ksd = await loadJson<{ data: Record<string, Row[]> }>("ksd_20090701_20170331.json");
   const { ev, skip, kinds } = ksdEvents(ksd.data);
   console.log(`예탁원 이벤트 ${ev.length}개 | 건너뜀: ${[...skip.entries()].map(([a, n]) => `${a} ${n}`).join(" · ")}\n주식 종류·유형 분포: ${[...kinds.entries()].sort((a, b) => b[1] - a[1]).map(([a, n]) => `${a} ${n}`).join(" · ")}`);
-  const byCodeEv = new Map<string, Ev[]>(); for (const e of ev) (byCodeEv.get(e.code) ?? byCodeEv.set(e.code, []).get(e.code) as Ev[]).push(e);
+  void ev;
   const nm = (code: string): string => k.nameOf.get(code) ?? code;
 
+  const evOf = (opt: KsdOpt): Map<string, Ev[]> => { const m = new Map<string, Ev[]>(); for (const e of ksdEvents(ksd.data, opt).ev) (m.get(e.code) ?? m.set(e.code, []).get(e.code) as Ev[]).push(e); return m; };
   if (mode === "h01check") {
+    for (const [lab, opt] of [["사전등록 해석", KSD_OPT_PREREG], ["후보 해석(합병 발행 회사 = cust_cd, 분할 회사 × merge_rate)", { mergerIssuer: "cust", splitParentMul: true } as KsdOpt]] as const) {
+      const evs = ksdEvents(ksd.data, opt).ev;
+      checkRun(lab, evs);
+    }
+    return;
+  }
+  function checkRun(lab: string, evList: Ev[]): void {
     // ---- 이벤트 해석 점검(gate §4): 효력일 전후 실제 주식수 변화 vs 규칙 ----
     console.log(`\n=== [H01-CHECK] 이벤트 해석 점검(2010-01-05~2017-01-31 효력, 가격 스냅샷 종목; 일치 = 규칙 예측 ÷ 실제 변화 후 − 1 이 ±${H01_EVENT_MATCH_TOL * 100}% 안) — 관문 수치 없음 ===`);
-    const groups = new Map<string, Ev[]>(); for (const e of ev) if (e.date >= "2010-01-05" && e.date <= "2017-01-31") (groups.get(`${e.code}|${e.date}`) ?? groups.set(`${e.code}|${e.date}`, []).get(`${e.code}|${e.date}`) as Ev[]).push(e);
+    console.log(`\n--- ${lab} ---`);
+    const groups = new Map<string, Ev[]>(); for (const e of evList) if (e.date >= "2010-01-05" && e.date <= "2017-01-31") (groups.get(`${e.code}|${e.date}`) ?? groups.set(`${e.code}|${e.date}`, []).get(`${e.code}|${e.date}`) as Ev[]).push(e);
     type St = { n: number; ok: number; noRow: number; alt: Map<string, number>; bad: string[] };
     const stat = new Map<string, St>();
     for (const [key, g] of groups) {
@@ -70,6 +95,7 @@ export async function h01Gate(mode: "h01check" | "h01gate", h: Harness, k: K): P
         if (e.kind === "유상증자" || e.kind === "무상증자") alts.push(["후 = tot_issue_stk_qty", num(r.tot_issue_stk_qty)], ["후 = tot + issue", num(r.tot_issue_stk_qty) + num(r.issue_stk_qty)]);
         if (e.kind.startsWith("합병")) alts.push(["후 = tot_issue_stk_qty", num(r.tot_issue_stk_qty)], ["후 = 전 × merge_rate", before * num(r.merge_rate)]);
         if (e.kind === "액면교체") alts.push(["후 = 전 × 후액면 ÷ 전액면", before / e.v]);
+        if (e.kind.startsWith("분할")) alts.push(["분할 후 = 전 × (1 − merge_rate)", before * (1 - num(r.merge_rate))], ["분할 후 = 전 (변화 없음)", before]);
         for (const [an, av] of alts) if (Math.abs(av / actual - 1) <= H01_EVENT_MATCH_TOL) st.alt.set(an, (st.alt.get(an) ?? 0) + 1);
       }
     }
@@ -79,11 +105,12 @@ export async function h01Gate(mode: "h01check" | "h01gate", h: Harness, k: K): P
     // 합병분할 유형별 실제 주식수 변화(주식수 변화 없음으로 둔 유형 확인)
     const msRows = ksd.data["merger-split"] ?? [], mt = new Map<string, { n: number; chg: number }>();
     for (const r of msRows) { const s = h.byCode.get(r.sht_cd), d = isoOf(r.list_dt); if (!s || !d || d < "2010-01-05" || d > "2017-01-31") continue; const p = lastIdxBefore(s, d); if (p < 0 || p + 1 >= s.dates.length) continue; const b = shTrue(s, p); let a = shTrue(s, p + 1); for (let j = 0; j < H01_EVENT_LOOKAHEAD_ROWS && p + 1 + j < s.dates.length; j++) { const x = shTrue(s, p + 1 + j); if (Math.abs(x / b - 1) > 1e-4) { a = x; break; } } const e = mt.get(r.merge_type) ?? { n: 0, chg: 0 }; e.n++; if (Math.abs(a / b - 1) > H01_EVENT_MATCH_TOL) e.chg++; mt.set(r.merge_type, e); }
-    console.log(`합병분할 유형별 효력일 전후 실제 주식수 변화(±${H01_EVENT_MATCH_TOL * 100}% 넘음): ${[...mt.entries()].map(([t, e]) => `${t} ${e.chg}/${e.n}`).join(" · ")}`);
-    return;
+    console.log(`합병분할 유형별 효력일 전후 실제 주식수 변화(±${H01_EVENT_MATCH_TOL * 100}% 넘음, sht_cd 기준): ${[...mt.entries()].map(([t, e]) => `${t} ${e.chg}/${e.n}`).join(" · ")}`);
   }
+  if (mode !== "h01gate") return;
 
-  // ---- 관문 대조(gate §1·§2·§5) ----
+  // ---- 관문 대조(gate §1·§2·§5) — 이벤트 해석은 §6 점검 기록의 KSD_OPT_GATE ----
+  const byCodeEv = evOf(KSD_OPT_GATE);
   const ct = await loadJson<{ kind: { code: string; name: string; date: string; reason: string }[]; ctpf: Record<string, Row> }>("ctpf_20100101_20161231.json");
   const kindBy = new Map<string, { date: string }[]>(); for (const x of ct.kind) (kindBy.get(x.code) ?? kindBy.set(x.code, []).get(x.code) as { date: string }[]).push(x);
   interface Anc { shares: number; date: string; src: "alive" | "delisted" }

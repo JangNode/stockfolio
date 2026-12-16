@@ -158,7 +158,7 @@ jobs:
           fi
 
       - name: N 단계 1 DART 수집 (Storage Parquet만 쓰기)
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which != 'fip1cops' && inputs.which != 'kis' && inputs.which != 'feas2' && inputs.which != 'feas3' && inputs.which != 'verify' && inputs.which != 'test' && inputs.which != 'q' && inputs.which != 'q2fill' && inputs.which != 'q2' && inputs.which != 'rprobe' && inputs.which != 'rfin' && inputs.which != 'rverify' && inputs.which != 'mm' && inputs.which != 'apre' && inputs.which != 'pname' && inputs.which != 'a' && inputs.which != 'b' && inputs.which != 'c' && inputs.which != 'l' && inputs.which != 'ls' && inputs.which != 'lm' && inputs.which != 'rg' && inputs.which != 'snap' && inputs.which != 'le' && inputs.which != 'lv' && inputs.which != 'am' && inputs.which != 'lw' && inputs.which != 'mdd' && inputs.which != 'aux' && inputs.which != 'lc' && inputs.which != 'pead1' && inputs.which != 'pead2' && inputs.which != 'pead3' && inputs.which != 'prelim' && inputs.which != 'prelim2' && inputs.which != 'psub' && inputs.which != 'pe4sub' && inputs.which != 'pcol' && inputs.which != 'pead7' && inputs.which != 'pclean' && inputs.which != 'pinv' && inputs.which != 'pflow' && inputs.which != 'fr4' && inputs.which != 'pdoc' && inputs.which != 'vohlc' && inputs.which != 'vtv' && inputs.which != 'wfrprep' && inputs.which != 'wfr' && inputs.which != 'wfrsim' && inputs.which != 'kssverify' && inputs.which != 'ksspre' && inputs.which != 'kssreg' && inputs.which != 'lowprep' && inputs.which != 'lowturn' && inputs.which != 'alloc' && inputs.which != 'recycle' && inputs.which != 'riskdiag' && inputs.which != 'ivalloc' && inputs.which != 'semidiag' && inputs.which != 'csat' && inputs.which != 'csdelay' && inputs.which != 'dsat' && inputs.which != 'ds4' && inputs.which != 'ds4fwd' && inputs.which != 'ds56' && inputs.which != 'pre17' && inputs.which != 'ds6fu' && inputs.which != 'vkscan' && inputs.which != 'vkconf' && inputs.which != 'ds7' && inputs.which != 'ds6fwd' && inputs.which != 'ds89' && inputs.which != 'ds6reg' && inputs.which != 'ds1011' && inputs.which != 'ds12' && inputs.which != 'batch1' && inputs.which != 'batch2' && inputs.which != 'batch3' && inputs.which != 'batch4' && inputs.which != 'b5data' && inputs.which != 'batch5' && inputs.which != 'fwdprobe' && inputs.which != 'feas4' && inputs.which != 'fwdfrgn' && inputs.which != 'fwdmin' && inputs.which != 'scan4a' && inputs.which != 'scan4as' && inputs.which != 'scan5' && inputs.which != 'scan5s' && inputs.which != 'scan5x' && inputs.which != 'scan5c' && inputs.which != 'macro' && inputs.which != 'vkcol' && inputs.which != 'kssstatus' && inputs.which != 'vflow' && inputs.which != 'vgt' && inputs.which != 'r' && inputs.which != 'vequity' }}
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which != 'kis' && inputs.which != 'feas2' && inputs.which != 'feas3' && inputs.which != 'verify' && inputs.which != 'test' && inputs.which != 'q' && inputs.which != 'q2fill' && inputs.which != 'q2' && inputs.which != 'rprobe' && inputs.which != 'rfin' && inputs.which != 'rverify' && inputs.which != 'mm' && inputs.which != 'apre' && inputs.which != 'pname' && inputs.which != 'a' && inputs.which != 'b' && inputs.which != 'c' && inputs.which != 'l' && inputs.which != 'ls' && inputs.which != 'lm' && inputs.which != 'rg' && inputs.which != 'snap' && inputs.which != 'le' && inputs.which != 'lv' && inputs.which != 'am' && inputs.which != 'lw' && inputs.which != 'mdd' && inputs.which != 'aux' && inputs.which != 'lc' && inputs.which != 'pead1' && inputs.which != 'pead2' && inputs.which != 'pead3' && inputs.which != 'prelim' && inputs.which != 'prelim2' && inputs.which != 'psub' && inputs.which != 'pe4sub' && inputs.which != 'pcol' && inputs.which != 'pead7' && inputs.which != 'pclean' && inputs.which != 'pinv' && inputs.which != 'pflow' && inputs.which != 'fr4' && inputs.which != 'pdoc' && inputs.which != 'vohlc' && inputs.which != 'vtv' && inputs.which != 'wfrprep' && inputs.which != 'wfr' && inputs.which != 'wfrsim' && inputs.which != 'kssverify' && inputs.which != 'ksspre' && inputs.which != 'kssreg' && inputs.which != 'lowprep' && inputs.which != 'lowturn' && inputs.which != 'alloc' && inputs.which != 'recycle' && inputs.which != 'riskdiag' && inputs.which != 'ivalloc' && inputs.which != 'semidiag' && inputs.which != 'csat' && inputs.which != 'csdelay' && inputs.which != 'dsat' && inputs.which != 'ds4' && inputs.which != 'ds4fwd' && inputs.which != 'ds56' && inputs.which != 'pre17' && inputs.which != 'ds6fu' && inputs.which != 'vkscan' && inputs.which != 'vkconf' && inputs.which != 'ds7' && inputs.which != 'ds6fwd' && inputs.which != 'ds89' && inputs.which != 'ds6reg' && inputs.which != 'ds1011' && inputs.which != 'ds12' && inputs.which != 'batch1' && inputs.which != 'batch2' && inputs.which != 'batch3' && inputs.which != 'batch4' && inputs.which != 'b5data' && inputs.which != 'batch5' && inputs.which != 'fwdprobe' && inputs.which != 'feas4' && inputs.which != 'fwdfrgn' && inputs.which != 'fwdmin' && inputs.which != 'scan4a' && inputs.which != 'scan4as' && inputs.which != 'scan5' && inputs.which != 'scan5s' && inputs.which != 'scan5x' && inputs.which != 'scan5c' && inputs.which != 'macro' && inputs.which != 'vkcol' && inputs.which != 'kssstatus' && inputs.which != 'vflow' && inputs.which != 'vgt' && inputs.which != 'r' && inputs.which != 'vequity' }}
         run: npx tsx --conditions=react-server scripts/collect-n-dart.ts
         env:
           NODE_OPTIONS: --max-old-space-size=12288
@@ -1931,32 +1931,6 @@ jobs:
             docs/research/fip1c-forward-holdings.csv
           retention-days: 90
 
-      # [임시] 운영 FIP1C 배치(PR 브랜치 claude/explain-what-was-made-58rph8) 병합 전 대조(2026-12-16 사용자 지시): 운영 브랜치 코드를 ops/에 받아
-      # 대조 모드(FIP1C_VERIFY_DATES, DB·Storage 쓰기 0)로 세 월말을 계산한다. 연구 쪽 재현값은 which=ds6fwd only=2026-09-30(테스트 모드) 실행 로그의 RS_SIG·RS_HOLD 줄.
-      # KRX 호출은 월말 KOSPI 목록 2회(2026-10-30·11-30), KST 14:00~15:40 금지. 대조가 끝나면 이 단계는 정리한다.
-      - name: Checkout 운영 FIP1C 브랜치 (대조용)
-        if: ${{ inputs.which == 'fip1cops' }}
-        uses: actions/checkout@v4
-        with:
-          ref: claude/explain-what-was-made-58rph8
-          path: ops
-
-      - name: 운영 FIP1C 대조 모드 (DB·Storage 쓰기 0, KRX 2회)
-        if: ${{ inputs.which == 'fip1cops' }}
-        working-directory: ops
-        run: |
-          h=$(TZ=Asia/Seoul date +%H%M)
-          if [ "$h" -ge 1400 ] && [ "$h" -lt 1540 ]; then echo "KST 14:00~15:40에는 실행하지 않는다"; exit 1; fi
-          git log --oneline -1
-          npm ci --no-audit --no-fund
-          npx tsx --conditions=react-server scripts/fip1c-signal.ts
-        env:
-          NODE_OPTIONS: --max-old-space-size=12288
-          FIP1C_VERIFY_DATES: ${{ inputs.only }}
-          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-
       - name: 연구 진단 MDD 해부 (시험 아님, 읽기 전용, 고정 스냅샷, 외부 요청 0건)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'mdd' }}
         run: npx tsx --conditions=react-server scripts/diagnose-mdd-anatomy.ts
@@ -2022,7 +1996,7 @@ jobs:
           if [ -f .parquet-cache/.dirty ]; then echo "dirty=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Save Parquet cache
-        if: ${{ always() && steps.parquet_cache_state.outputs.dirty == 'true' && inputs.which != 'fip1cops' && inputs.which != 'ds6fwd' && inputs.which != 'ds89' && inputs.which != 'ds6reg' && inputs.which != 'ds1011' && inputs.which != 'ds12' && inputs.which != 'batch1' && inputs.which != 'batch2' && inputs.which != 'batch3' && inputs.which != 'scan4a' && inputs.which != 'scan4as' }}
+        if: ${{ always() && steps.parquet_cache_state.outputs.dirty == 'true' && inputs.which != 'ds6fwd' && inputs.which != 'ds89' && inputs.which != 'ds6reg' && inputs.which != 'ds1011' && inputs.which != 'ds12' && inputs.which != 'batch1' && inputs.which != 'batch2' && inputs.which != 'batch3' && inputs.which != 'scan4a' && inputs.which != 'scan4as' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:

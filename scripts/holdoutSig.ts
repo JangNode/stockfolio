@@ -38,7 +38,7 @@ function setAvgTv(h: Harness, tvOf: (s: S, i: number) => number): void {
 }
 
 /** 수집 자료로 2000~2010 하네스·유니버스 정보를 만든다(사전등록 §1~§3). */
-async function loadHoldout(): Promise<{ h: Harness; k: K200PInfo; items: Item[]; k200: Ser; volZero: number; lastRaw: Map<string, string> }> {
+async function loadHoldout(): Promise<{ h: Harness; k: K200PInfo; items: Item[]; k200: Ser; volZero: number; lastRaw: Map<string, string>; rawDates: Map<string, string[]> }> {
   const lb = await downloadBuf(`${HSIG_PREFIX}/list.json`), ib = await downloadBuf(`${HSIG_PREFIX}/idx.json`);
   if (!lb || !ib) throw new Error("list.json·idx.json 없음");
   const items = (JSON.parse(Buffer.from(lb).toString("utf8")) as { items: Item[] }).items;
@@ -51,11 +51,11 @@ async function loadHoldout(): Promise<{ h: Harness; k: K200PInfo; items: Item[];
   if (pxNames.length < nChunks) throw new Error(`시세 묶음 ${pxNames.length}/${nChunks} — 수집 미완료`);
   const CAL = idx.k200.map((r) => iso(String(r[0]))), calIdx = new Map(CAL.map((d, i) => [d, i])), nCal = CAL.length, dataEnd = CAL[nCal - 1];
   const monthEnds: string[] = []; for (let k = 0; k + 1 < nCal; k++) if (CAL[k].slice(0, 7) !== CAL[k + 1].slice(0, 7)) monthEnds.push(CAL[k]);
-  let volZero = 0; const lastRaw = new Map<string, string>();
+  let volZero = 0; const lastRaw = new Map<string, string>(), rawDates = new Map<string, string[]>();
   const stocks: S[] = [];
   for (const it of items) {
     const rows = (px[it.code] ?? []).map((r) => ({ d: iso(String(r[0])), c: Number(r[1]), v: Number(r[2]) })).filter((r) => calIdx.has(r.d) && r.c > 0);
-    if (rows.length) lastRaw.set(it.code, rows[rows.length - 1].d);
+    if (rows.length) { lastRaw.set(it.code, rows[rows.length - 1].d); rawDates.set(it.code, rows.map((r) => r.d)); }
     const kept = rows.filter((r) => { if (r.v > 0) return true; volZero++; return false; });
     if (!kept.length) continue;
     const close = Float64Array.from(kept.map((r) => r.c)), vol = Float64Array.from(kept.map((r) => r.v)), dates = kept.map((r) => r.d);
@@ -99,7 +99,7 @@ async function loadHoldout(): Promise<{ h: Harness; k: K200PInfo; items: Item[];
   }
   const k: K200PInfo = { kAt: () => [], nameOf, indOf: new Map(), excluded, membAt: (d) => { const md = mmFor(d); return md !== undefined ? memb.get(md) : undefined; }, mmDates };
   setAvgTv(h, (s, i) => s.close[i] * s.vol[i]);
-  return { h, k, items, k200: { dates: kd, ret: kr }, volZero, lastRaw };
+  return { h, k, items, k200: { dates: kd, ret: kr }, volZero, lastRaw, rawDates };
 }
 
 /** researchHarness.loadHarness와 같은 통계 함수(그대로 옮김). */
@@ -148,12 +148,14 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
     const x = extra as NonNullable<typeof extra>;
     // §8-1 생존 편향
     const del = x.items.filter((it) => it.kindDate);
-    const gapOf = (it: Item): { last: string; gap: number } => { const s = h.byCode.get(it.code); const kd = it.kindDate as string; const ds = s ? s.dates.filter((d) => d <= kd) : []; const last = ds[ds.length - 1] ?? ""; const gap = last ? CAL.filter((d) => d > last && d < kd).length : Number.POSITIVE_INFINITY; return { last, gap }; };
+    // 사전등록 §1: "KIS 마지막 시세 행" = 수집 직후 원 응답 행(거래량 0 행 포함, §2 처리 전). 거래량 > 0 행 기준도 함께 보인다(정보용).
+    const gapOf = (it: Item, raw = true): { last: string; gap: number } => { const kd = it.kindDate as string; const ds = raw ? (x.rawDates.get(it.code) ?? []).filter((d) => d <= kd) : (h.byCode.get(it.code)?.dates ?? []).filter((d) => d <= kd); const last = ds[ds.length - 1] ?? ""; const gap = last ? CAL.filter((d) => d > last && d < kd).length : Number.POSITIVE_INFINITY; return { last, gap }; };
     const byY = new Map<string, Item[]>(); for (const it of [...del].sort((a, b) => (a.code < b.code ? -1 : 1))) { const y = (it.kindDate as string).slice(0, 4); (byY.get(y) ?? byY.set(y, []).get(y) as Item[]).push(it); }
     const sample: Item[] = []; for (let r = 0; sample.length < HSIG_SURV_SAMPLE && r < 10; r++) for (const y of [...byY.keys()].sort()) { const a = byY.get(y) as Item[]; if (a[r] && sample.length < HSIG_SURV_SAMPLE) sample.push(a[r]); }
-    console.log(`\n[§8-1] 생존 편향 점검 — 표본 ${sample.length}개(폐지 연도별 고르게, 코드 순)\n| 코드 | 이름 | KIND 폐지일 | 마지막 시세 행 | 그 사이 거래일 | 판정(≤ ${HSIG_SURV_MAX_GAP_DAYS}) |\n|---|---|---|---|---|---|`);
-    let ok = 0; for (const it of sample) { const g = gapOf(it); const pass = g.gap <= HSIG_SURV_MAX_GAP_DAYS; if (pass) ok++; console.log(`| ${it.code} | ${it.kindName ?? it.name} | ${it.kindDate} | ${g.last || "-"} | ${Number.isFinite(g.gap) ? g.gap : "-"} | ${pass ? "O" : "X"} |`); }
-    const allG = del.map(gapOf), withPx = allG.filter((g) => g.last).length, near = allG.filter((g) => g.gap <= HSIG_SURV_MAX_GAP_DAYS).length;
+    console.log(`\n[§8-1] 생존 편향 점검 — 표본 ${sample.length}개(폐지 연도별 고르게, 코드 순; 기준 = 원 응답 마지막 행, 괄호는 거래량 > 0 마지막 행)\n| 코드 | 이름 | KIND 폐지일 | 마지막 시세 행(원 응답) | 그 사이 거래일 | 판정(≤ ${HSIG_SURV_MAX_GAP_DAYS}) | 거래량 > 0 마지막 행(사이 거래일) |\n|---|---|---|---|---|---|---|`);
+    let ok = 0, okV = 0; for (const it of sample) { const g = gapOf(it), gv = gapOf(it, false); const pass = g.gap <= HSIG_SURV_MAX_GAP_DAYS; if (pass) ok++; if (gv.gap <= HSIG_SURV_MAX_GAP_DAYS) okV++; console.log(`| ${it.code} | ${it.kindName ?? it.name} | ${it.kindDate} | ${g.last || "-"} | ${Number.isFinite(g.gap) ? g.gap : "-"} | ${pass ? "O" : "X"} | ${gv.last || "-"}(${Number.isFinite(gv.gap) ? gv.gap : "-"}) |`); }
+    console.log(`(정보용) 거래량 > 0 행 기준 표본 통과 ${okV}/${sample.length}`);
+    const allG = del.map((it) => gapOf(it)), withPx = allG.filter((g) => g.last).length, near = allG.filter((g) => g.gap <= HSIG_SURV_MAX_GAP_DAYS).length;
     console.log(`표본 통과 ${ok}/${sample.length}(기준 ≥ ${HSIG_SURV_MIN_OK}) → ${ok >= HSIG_SURV_MIN_OK ? "통과" : "실패 — 멈춤"} | 전체 폐지 보통주 ${del.length}개 중 시세 있음 ${withPx}(${f2((withPx / del.length) * 100)}%), 폐지 전 ${HSIG_SURV_MAX_GAP_DAYS}거래일 안까지 있음 ${near}(${f2((near / del.length) * 100)}%)`);
     // §8-2 자료 집계
     console.log(`\n[§8-2] 자료: 목록 ${x.items.length}종목 중 시세 있음 ${h.stocks.length}, 폐지 종목 중 시세 있음 ${withPx}, 거래량 0 행(버림) ${x.volZero}, 0% 처리 ${nZero}, 제외(스팩·리츠·명시) ${k.excluded.size}: ${[...k.excluded].slice(0, 12).map((c) => `${c} ${k.nameOf.get(c)}`).join(", ")}`);

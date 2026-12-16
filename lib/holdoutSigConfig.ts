@@ -40,3 +40,7 @@ export const HSIG_RECALC_TOL = 1e-9;
 export const HSIG_UNIV_RECALC_MONTHS = 5;
 /** 사전 점검 기록(사전등록 §10, 결과 전): 이름의 "리츠"가 회사 상표 "메리츠"(Meritz)의 일부인 영업회사는 리츠가 아니므로 이름 기반 리츠 제외에서 뺀다. */
 export const HSIG_NOT_REIT_CODES = ["000060", "008560", "012420"] as const;
+/** 검증 2차(holdout-sig2-prereg.md): 1999-07~2010-12 예탁원 기업 행위 기록(collect-h01 ksd, run 49712702099). */
+export const HSIG2_KSD_FILE = "research/h01/ksd_19990701_20101231.json";
+/** 정보용 대표 사례(1차 진단 run 49709084215의 정지 뒤 재개 큰 움직임 상위 12) — 정정 규칙에 걸리는지만 본다. */
+export const HSIG2_PROBE_CODES = ["001490", "005600", "017300", "012250", "005560", "032710", "001980", "000080", "016970", "001600", "025840", "002540"] as const;

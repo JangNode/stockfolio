@@ -18,8 +18,9 @@ import { B5_RM_P0, B5_RM_NB } from "@/lib/batch5Config";
 import { AX2_HYPS } from "@/lib/autoRound2Config";
 import {
   HSIG_PREFIX, HSIG_UNIV_N, HSIG_TV_WINDOW, HSIG_DELIST_MATCH_DAYS, HSIG_SPAC_NAME_RE, HSIG_REIT_NAME_RE, HSIG_SPLICE_LAST_K200, HSIG_W1_TO, HSIG_W2_FROM,
-  HSIG_DRAWS, HSIG_SEED, HSIG_PCT_MIN, HSIG_NOT_REIT_CODES, HSIG_SURV_SAMPLE, HSIG_SURV_MIN_OK, HSIG_SURV_MAX_GAP_DAYS, HSIG_RECALC_MONTHS, HSIG_RECALC_TOL, HSIG_UNIV_RECALC_MONTHS,
+  HSIG_DRAWS, HSIG_SEED, HSIG_PCT_MIN, HSIG_NOT_REIT_CODES, HSIG2_PROBE_CODES, HSIG_SURV_SAMPLE, HSIG_SURV_MIN_OK, HSIG_SURV_MAX_GAP_DAYS, HSIG_RECALC_MONTHS, HSIG_RECALC_TOL, HSIG_UNIV_RECALC_MONTHS,
 } from "@/lib/holdoutSigConfig";
+import { loadCaDates, flagGap, applyGap, capSeries, type GapFlag } from "./holdoutSig2";
 import { f2, avg, mulberry32, zeroSuspects, dayDiff, MS_DAY, type Harness, type S, type Ser, type Win } from "./researchHarness";
 
 interface Item { code: string; name: string; src: string[]; kindDate?: string; kindName?: string; kisName?: string; kisLstg?: string; kisAbol?: string }
@@ -135,7 +136,16 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
   let h: Harness, k: K200PInfo, extra: Awaited<ReturnType<typeof loadHoldout>> | null = null;
   if (holdout) { extra = await loadHoldout(); h = extra.h; k = extra.k; }
   else { h = hMain; k = kMain; setAvgTv(h, (s, i) => s.raw[i] * s.vol[i]); }
-  const nZero = holdout || process.env.ZERO_SUSPECT === "1" ? zeroSuspects(h, k.excluded) : 0;
+  let nZero = 0;
+  if (mode === "hsig2tab" || mode === "hsig2run") {
+    // 검증 2차(holdout-sig2-prereg.md): 기존 의심 종목-일 0% 처리 대신, 정지 뒤 재개일까지 포함한 정정 규칙(기업 행위 기록 없을 때만 0%)
+    const ca = await loadCaDates(), flags = flagGap(h, k.excluded, ca.by);
+    if (mode === "hsig2tab") { await tab2(h, k, flags, ca.n, (extra as NonNullable<typeof extra>).k200); return; }
+    nZero = applyGap(h, flags);
+    const nb = capSeries(h.bhP.ret, h.bhP.dates); h.bhP.dates.forEach((d, i) => h.bhRet.set(d, h.bhP.ret[i] / 100));
+    const nk = capSeries((extra as NonNullable<typeof extra>).k200.ret, (extra as NonNullable<typeof extra>).k200.dates);
+    console.log(`검증 2차 정정: 걸린 종목-일 ${flags.length} 중 기업 행위 기록 없음 → 0% 처리 ${nZero} · 기록 있음 → 유지 ${flags.length - nZero} | 벤치마크 0% 처리: 시장 요인(코스피200→069500) ${nb} · 코스피200 지수 ${nk}`);
+  } else nZero = holdout || process.env.ZERO_SUSPECT === "1" ? zeroSuspects(h, k.excluded) : 0;
   const { CAL } = h;
   const runStart = holdout ? (CAL.find((d) => d >= "2001-01-01") as string) : undefined;
   const E = makeDs13Engine(h, k, holdout ? { runStart, windows: [["구간 1", CAL[CAL.indexOf(runStart as string) + 1], HSIG_W1_TO], ["구간 2", HSIG_W2_FROM, "9999-12-31"]] } : {});
@@ -277,4 +287,29 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
   if (holdout) console.log(`\n=== [HSIG] 주 판정 요약 ===\n${verdict.join("\n")}`);
   else console.log(`\n(기존 K200P 판본 참고: FIP1 9.22 / 53.85 · RM1 7.82 / 68.57 — 시험 365·294 재생성 값, 다중 검정 보정 연구)`);
   console.log(`\n외부 요청 0 | 시험 번호 없음(확인 검증, 누적 536에 더하지 않음)`);
+}
+
+/** 검증 2차 정정 규칙 집계(정정 전, 성과 미계산): 걸리는 종목-일 수·분류·대표 사례. */
+async function tab2(h: Harness, k: K200PInfo, flags: GapFlag[], caN: Record<string, number>, k200: Ser): Promise<void> {
+  const CAL = h.CAL, runStart = CAL.find((d) => d >= "2001-01-01") as string;
+  const E = makeDs13Engine(h, k, { runStart, windows: [["구간 1", CAL[CAL.indexOf(runStart) + 1], HSIG_W1_TO], ["구간 2", HSIG_W2_FROM, "9999-12-31"]] });
+  const inU = new Set<string>(); for (const c of E.monthEndIdx.filter((x) => x >= 253)) for (const st of E.rank200(c).list) inU.add(st.code);
+  const nm = (c: string): string => k.nameOf.get(c) ?? c;
+  console.log(`\n=== [HSIG2-TAB] 검증 2차 정정 규칙 집계(정정 전 수정 종가, 성과 미계산) — 가격제한폭 2000~2010 ±15%(+허용 0.5%p), 예외 = 상장 첫 수익률·소멸 직전 7행·제외 종목 ===`);
+  console.log(`예탁원 기업 행위 날짜 기록: ${Object.entries(caN).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([a, n]) => `${a} ${n}`).join(" · ")}`);
+  const row = (lab: string, f: GapFlag[]): string => { const z = f.filter((x) => !x.ca), kept = f.filter((x) => x.ca); const b = (a: GapFlag[], lo: number, hi: number): number => a.filter((x) => Math.abs(x.r) > lo && Math.abs(x.r) <= hi).length; return `| ${lab} | ${f.length} | **${z.length}** | ${kept.length} | ${b(z, 0, 0.3)} · ${b(z, 0.3, 1)} · ${b(z, 1, 1e9)} | ${b(kept, 0, 0.3)} · ${b(kept, 0.3, 1)} · ${b(kept, 1, 1e9)} |`; };
+  console.log("| 대상 | 걸린 종목-일 | 0% 처리(기록 없음) | 유지(기록 있음) | 0% 처리 |r| 15.5~30% · 30~100% · 100% 초과 | 유지 |r| 같은 구간 |\n|---|---|---|---|---|---|");
+  console.log(row("전 종목, 연속 거래일", flags.filter((x) => x.gap < 2)));
+  console.log(row("전 종목, 정지 뒤 재개일(2거래일 이상 공백)", flags.filter((x) => x.gap >= 2)));
+  console.log(row("유니버스에 든 적 있는 종목 전체", flags.filter((x) => inU.has(x.code))));
+  console.log(row("그중 정지 뒤 재개일", flags.filter((x) => inU.has(x.code) && x.gap >= 2)));
+  const big = flags.filter((x) => inU.has(x.code) && x.gap >= 2 && Math.abs(x.r) > 0.5);
+  console.log(`1차 진단과 같은 범위(유니버스 종목, 정지 뒤 재개, |수익률| > 50%): ${big.length}건 → 0% 처리 ${big.filter((x) => !x.ca).length} · 유지 ${big.filter((x) => x.ca).length}`);
+  const top = (a: GapFlag[], n: number): string => [...a].sort((p, q) => Math.abs(q.r) - Math.abs(p.r)).slice(0, n).map((x) => `${nm(x.code)}(${x.code}) ${x.prev}→${x.date} ${(x.r * 100).toFixed(1)}%${x.ca ? ` [${x.ca}]` : ""}`).join(", ");
+  console.log(`\n대표 사례 — 0% 처리(기록 없음) 큰 순: ${top(flags.filter((x) => !x.ca && inU.has(x.code)), 12)}`);
+  console.log(`대표 사례 — 유지(기록 있음) 큰 순: ${top(flags.filter((x) => x.ca && inU.has(x.code)), 12)}`);
+  console.log(`\n1차 진단 상위 12 사례의 처리: ${HSIG2_PROBE_CODES.map((c) => { const f = flags.filter((x) => x.code === c).sort((p, q) => Math.abs(q.r) - Math.abs(p.r))[0]; return f ? `${nm(c)} ${f.date} ${(f.r * 100).toFixed(0)}% → ${f.ca ? `유지[${f.ca}]` : "0%"}` : `${nm(c)} (걸림 없음)`; }).join(" | ")}`);
+  const bk = k200.ret.filter((r, i) => Math.abs(r / 100) > 0.155 && k200.dates[i] <= "2015-06-14").length, bm = h.bhP.ret.filter((r) => Math.abs(r / 100) > 0.155).length;
+  console.log(`벤치마크: 코스피200 지수 일간 |수익률| > 15.5% ${bk}일 · 시장 요인(코스피200→069500) ${bm}일 | 기존 연속 거래일 규칙(1차) 0% 처리 526건과 비교: 이번 규칙의 연속 거래일 0% 처리 ${flags.filter((x) => x.gap < 2 && !x.ca).length}건`);
+  console.log(`\n외부 요청 0 | 정정 후 성과 미계산`);
 }

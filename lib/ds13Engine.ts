@@ -115,8 +115,9 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo, opts: { runStart?: 
   // ================= LV1 (LE2 + 변동성 목표화) =================
   {
     const LE2 = LE_CANDS.LE2, cd = LV_CANDS.LV1;
-    const cS = CAL.findIndex((d) => d >= L_EVAL_AFTER);
-    if (cS < 0) throw new Error(`${L_EVAL_AFTER} 이후 거래일 없음`);
+    const lvFrom = opts.runStart ?? L_EVAL_AFTER; // 다른 달력(opts.runStart)에서는 LV1 평가 시작도 그 날짜로(위성 검증에서는 LV1을 쓰지 않음)
+    const cS = CAL.findIndex((d) => d >= lvFrom);
+    if (cS < 0) throw new Error(`${lvFrom} 이후 거래일 없음`);
     const legRets = (s: S, i: number): number[] => LE_LEGS.map((lg) => {
       if (i < lg.lookback) return NaN;
       const a = s.close[i - lg.skip], b = s.close[i - lg.lookback];

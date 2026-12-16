@@ -110,6 +110,11 @@ export async function fip1cPhase(a: Fip1cArgs): Promise<void> {
     ? `FIP1C 포워드 ${logRows[0][0]}~${last[0]}(${logRows.length}거래일): 누적 % FIP1C ${last[7]} / RM1SC ${last[8]} / DS13L ${last[9]} / DS13M ${last[10]} / DS6 ${last[11]} / 069500 ${last[12]} | 최저 낙폭 % FIP1C ${mdd.F.toFixed(2)} / RM1SC ${mdd.R.toFixed(2)} / DS13L ${mdd.L.toFixed(2)} / DS13M ${mdd.M.toFixed(2)} / DS6 ${mdd.D.toFixed(2)} / 069500 ${mdd.B.toFixed(2)} | 6개월 미만이면 판정 없음(fip1c-forward-freeze.md §3)`
     : `FIP1C 포워드: 기록 구간 0거래일(${START} 이후 모든 계열이 있는 거래일 없음)`;
   console.log(`${summary}\n월말 후보 기록: 기존 그룹 ${sg.olds}개 + 신규 ${sg.added}개, 달라진 그룹 ${sg.changed}개${sg.changed ? " — 경고: 소급 수정하지 않고 기존 기록을 유지했다" : ""} | 체결일 보유 기록: 기존 ${hd.olds}개 + 신규 ${hd.added}개, 달라진 그룹 ${hd.changed}개${hd.changed ? " — 경고: 소급 수정하지 않고 기존 기록을 유지했다" : ""} | 이전 로그와 일수익이 달라진 행 ${nChanged}개 | 로그 ${FIP1CF_LOG_CSV} ${logRows.length}행 | 소요 ${((Date.now() - T) / 1000).toFixed(0)}초`);
-  if (a.outDir) for (const f of [FIP1CF_LOG_CSV, FIP1CF_SIGNALS_CSV, FIP1CF_HOLDINGS_CSV]) { const t = (await fs.readFile(P(f), "utf8")).split("\n"); console.log(`\n[테스트 모드 출력] ${path.basename(f)} (${t.length - 1}줄, 앞 8줄 + 마지막 3줄)\n${[...t.slice(0, 8), ...(t.length > 12 ? ["..."] : []), ...t.slice(Math.max(8, t.length - 4))].join("\n")}`); }
+  // 테스트 모드: 일별 로그는 앞뒤만, 월말 후보·체결일 보유는 운영 FIP1C 배치 대조용으로 전부 찍는다(행마다 접두어, 수익·가격 없음).
+  if (a.outDir) for (const f of [FIP1CF_LOG_CSV, FIP1CF_SIGNALS_CSV, FIP1CF_HOLDINGS_CSV]) {
+    const t = (await fs.readFile(P(f), "utf8")).split("\n");
+    if (f === FIP1CF_LOG_CSV) console.log(`\n[테스트 모드 출력] ${path.basename(f)} (${t.length - 1}줄, 앞 8줄 + 마지막 3줄)\n${[...t.slice(0, 8), ...(t.length > 12 ? ["..."] : []), ...t.slice(Math.max(8, t.length - 4))].join("\n")}`);
+    else console.log(`\n[테스트 모드 출력] ${path.basename(f)} (${t.length - 1}줄, 전부)\n${t.filter((l) => l.trim()).map((l) => `RS_${f === FIP1CF_SIGNALS_CSV ? "SIG" : "HOLD"},${l}`).join("\n")}`);
+  }
   if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, `### FIP1C 포워드 관찰\n\n${summary}\n`);
 }

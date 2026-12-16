@@ -17,7 +17,7 @@
  *   tsx --conditions=react-server scripts/fip1c-signal.ts
  * 필요 환경변수: KRX_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. 권장: PARQUET_CACHE_DIR, NODE_OPTIONS=--max-old-space-size=12288
  */
-import { computeFip1cSignal, coreHoldingsAt, prepareFip1c, type Fip1cData, type Fip1cSignal } from "@/lib/fip1cEngine";
+import { computeFip1cSignal, coreHoldingsAt, prepareFip1c, signalCloseField, type Fip1cData, type Fip1cSignal } from "@/lib/fip1cEngine";
 import {
   assertDbGuard,
   fetchKrxKospiCodes,
@@ -42,18 +42,18 @@ import { FIP1C_CANDIDATE_DEPTH, FIP1C_CORE_WEIGHT, FIP1C_FIP1_N } from "@/lib/fi
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const todayKst = (): string => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
 
-function toRow(sig: Fip1cSignal, nameOf: (code: string) => string, closeOf: (code: string) => number | null, execDate: string | null, nextSignalDate: string | null, dataEnd: string): Fip1cSignalRow {
+function toRow(sig: Fip1cSignal, nameOf: (code: string) => string, closeOf: (code: string) => { close: number; date: string } | null, execDate: string | null, nextSignalDate: string | null, dataEnd: string): Fip1cSignalRow {
   const prevFip1 = new Set(sig.prev?.targets ?? []), prevCore = new Set((sig.prev?.coreTargets ?? []).map((w) => w.code));
   const rankOf = new Map(sig.candidates.map((c) => [c.code, c] as const));
   const sleeveW = 1 / FIP1C_FIP1_N;
   const coreRows: Fip1cTargetRow[] = sig.core.targets
     .slice()
     .sort((a, b) => b.weightInCore - a.weightInCore)
-    .map((w) => ({ sleeve: "core", code: w.code, name: nameOf(w.code), weight: w.weightInCore * FIP1C_CORE_WEIGHT, weight_in_sleeve: w.weightInCore, close: closeOf(w.code), is_new: sig.prev !== null && !prevCore.has(w.code) }));
+    .map((w) => ({ sleeve: "core", code: w.code, name: nameOf(w.code), weight: w.weightInCore * FIP1C_CORE_WEIGHT, weight_in_sleeve: w.weightInCore, ...signalCloseField(closeOf(w.code), sig.signalDate), is_new: sig.prev !== null && !prevCore.has(w.code) }));
   const fipRows: Fip1cTargetRow[] = sig.targets
     .map((code) => rankOf.get(code)!)
     .sort((a, b) => a.rank - b.rank)
-    .map((c) => ({ sleeve: "fip1", code: c.code, name: nameOf(c.code), weight: sleeveW * (1 - FIP1C_CORE_WEIGHT), weight_in_sleeve: sleeveW, close: closeOf(c.code), rank: c.rank, score: c.score, kept: sig.kept.includes(c.code), is_new: sig.prev !== null && !prevFip1.has(c.code) }));
+    .map((c) => ({ sleeve: "fip1", code: c.code, name: nameOf(c.code), weight: sleeveW * (1 - FIP1C_CORE_WEIGHT), weight_in_sleeve: sleeveW, ...signalCloseField(closeOf(c.code), sig.signalDate), rank: c.rank, score: c.score, kept: sig.kept.includes(c.code), is_new: sig.prev !== null && !prevFip1.has(c.code) }));
   const curFip1 = new Set(sig.targets), curCore = new Set(sig.core.targets.map((w) => w.code));
   const added = [...coreRows, ...fipRows].filter((r) => r.is_new).map((r) => ({ sleeve: r.sleeve, code: r.code, name: r.name }));
   const removed = [
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
   // ---- 가격·제외 규칙 ----
   const T0 = Date.now();
   const loaded = await loadFip1cData(snapshots);
-  const { data, nameOf, rawCloseOn, dataEnd } = loaded;
+  const { data, nameOf, rawCloseAsOf, dataEnd } = loaded;
   console.log(`가격: 종목 ${data.stocks.length}개, 거래일 ${data.cal.length}일 ${data.cal[0]}~${dataEnd} | 제외 규칙 ${data.excluded.size}종목 | 월말 KOSPI 목록 ${stored.length}개(${stored[0].date}~${stored[stored.length - 1].date}, 수집 파일 ~${fileEnd}) | ${((Date.now() - T0) / 1000).toFixed(0)}초`);
   if (signalDates.length === 0) {
     if (dataEnd.slice(0, 7) === today.slice(0, 7)) { console.log(`가격 데이터 마지막 거래일 ${dataEnd}이 이번 달이라 첫 거래일로 볼 수 없다 — 끝낸다.`); return; }
@@ -173,7 +173,7 @@ async function main(): Promise<void> {
         if (exec) for (const x of coreHoldingsAt(pv, exec).sort((a, b) => b.weightInCore - a.weightInCore)) console.log(`FIP1C_HOLD${tag},${d},${exec},core,${x.code},${(x.weightInCore * 100).toFixed(3)},${(x.weightInCore * FIP1C_CORE_WEIGHT * 100).toFixed(3)}`);
         for (const x of sig.core.targets) console.log(`FIP1C_CORE_AT_SIGNAL${tag},${d},${x.code},${(x.weightInCore * 100).toFixed(3)},pending=${sig.core.pending ? `${sig.core.pending.sells.join("+")}->${sig.core.pending.buys.join("+")}` : "-"}`);
         console.log(`FIP1C_META${tag},${d},첫 신호일 ${sig.firstSignalDate},K200P ${sig.k200Count},신호값 계산 ${sig.validCount},유지 ${sig.kept.length},직전 ${sig.prev?.signalDate ?? "-"},편입 ${sig.targets.filter((c) => !(sig.prev?.targets ?? []).includes(c)).length},${((Date.now() - T) / 1000).toFixed(1)}초`);
-        if (!tag) console.log(`FIP1C_ROW_BYTES,${d},${JSON.stringify(toRow(sig, name, (code) => rawCloseOn(code, d), exec ?? null, null, dataEnd)).length}`);
+        if (!tag) console.log(`FIP1C_ROW_BYTES,${d},${JSON.stringify(toRow(sig, name, (code) => rawCloseAsOf(code, d), exec ?? null, null, dataEnd)).length}`);
       }
     }
     console.log(`\nDB 크기 ${((await getDbBytes()) / 1024 ** 2).toFixed(1)} MiB(가드 0.4 GB) | 대조 끝 — DB·Storage 쓰기 0, KRX 호출 ${needed.length}회`);
@@ -185,9 +185,12 @@ async function main(): Promise<void> {
   const sig = computeFip1cSignal(p, d);
   const execDate = await getNextOpenDay(d);
   const nextSignalDate = await getNextSignalDate(d);
-  const row = toRow(sig, name, (code) => rawCloseOn(code, d), execDate, nextSignalDate, dataEnd);
+  const row = toRow(sig, name, (code) => rawCloseAsOf(code, d), execDate, nextSignalDate, dataEnd);
+  // 신호일에 행이 없는 목표 종목(거래정지 등)은 직전 원 종가로 수량을 계산하고 행에 그 날짜를 남긴다(화면에 "종가 없음(직전 종가 사용)").
+  const staleClose = row.targets.filter((r) => r.close_date);
+  if (staleClose.length) console.warn(`경고: 신호일 ${d} 종가 없음 — 직전 종가 사용: ${staleClose.map((r) => `${r.name}(${r.code}) ${r.close_date} ${r.close}원`).join(", ")}`);
   const missingClose = row.targets.filter((r) => r.close === null).map((r) => r.code);
-  if (missingClose.length) throw new Error(`목표 종목 신호일 종가 없음: ${missingClose.join(",")}`);
+  if (missingClose.length) throw new Error(`목표 종목 신호일 이전 종가가 하나도 없음: ${missingClose.join(",")}`);
   const dbBytes = await getDbBytes();
   assertDbGuard(dbBytes);
   await insertKospiMonthEnds(fetched);

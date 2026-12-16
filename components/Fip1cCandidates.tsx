@@ -145,7 +145,14 @@ export default function Fip1cCandidates() {
                           {r.is_new && <span className="ml-1 rounded-full bg-rise-soft px-1.5 py-0.5 text-[10px] text-rise">신규</span>}
                         </td>
                         <td className="py-1.5 pr-3 tabular-nums text-ink">{pct(r.weight, 3)}</td>
-                        <td className="py-1.5 pr-3 tabular-nums text-ink">{r.close ? won(r.close) : "-"}</td>
+                        <td className="py-1.5 pr-3 tabular-nums text-ink">
+                          {r.close ? won(r.close) : "-"}
+                          {r.close_date && (
+                            <span className="ml-1 whitespace-nowrap rounded-full bg-est-soft px-1.5 py-0.5 text-[10px] text-est">
+                              종가 없음(직전 종가 사용, {r.close_date})
+                            </span>
+                          )}
+                        </td>
                         {amount > 0 && <td className="py-1.5 pr-3 tabular-nums text-ink">{r.shares.toLocaleString("ko-KR")}주</td>}
                         {amount > 0 && <td className="py-1.5 tabular-nums text-ink-muted">{won(r.cost)}</td>}
                       </tr>
@@ -155,7 +162,8 @@ export default function Fip1cCandidates() {
               </div>
 
               <p className="mt-3 text-[11px] leading-relaxed text-ink-faint">
-                수량 = 계좌 금액 × 목표 비중 ÷ 신호일 종가, 1주 단위 반올림(반올림 때문에 합계가 계좌 금액을 조금 넘을 수 있음). 체결은 체결 예정일 종가라 실제 금액은
+                수량 = 계좌 금액 × 목표 비중 ÷ 신호일 종가, 1주 단위 반올림(반올림 때문에 합계가 계좌 금액을 조금 넘을 수 있음). 신호일에 종가가 없는
+                종목(거래정지 등)은 직전 종가로 계산한다. 체결은 체결 예정일 종가라 실제 금액은
                 달라진다. 코어 비중은 신호일 종가 기준 보유 비중(교체 예정이면 교체 후 시총 비율). 계산 {latest.computed_at?.slice(0, 16).replace("T", " ")} UTC · 가격
                 자료 ~{latest.data_end} · K200P {latest.k200_count}종목 중 신호값 {latest.valid_count}종목.
               </p>

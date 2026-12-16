@@ -18,7 +18,7 @@ import { B5_RM_P0, B5_RM_NB } from "@/lib/batch5Config";
 import { AX2_HYPS } from "@/lib/autoRound2Config";
 import {
   HSIG_PREFIX, HSIG_UNIV_N, HSIG_TV_WINDOW, HSIG_DELIST_MATCH_DAYS, HSIG_SPAC_NAME_RE, HSIG_REIT_NAME_RE, HSIG_SPLICE_LAST_K200, HSIG_W1_TO, HSIG_W2_FROM,
-  HSIG_DRAWS, HSIG_SEED, HSIG_PCT_MIN, HSIG_SURV_SAMPLE, HSIG_SURV_MIN_OK, HSIG_SURV_MAX_GAP_DAYS, HSIG_RECALC_MONTHS, HSIG_RECALC_TOL, HSIG_UNIV_RECALC_MONTHS,
+  HSIG_DRAWS, HSIG_SEED, HSIG_PCT_MIN, HSIG_NOT_REIT_CODES, HSIG_SURV_SAMPLE, HSIG_SURV_MIN_OK, HSIG_SURV_MAX_GAP_DAYS, HSIG_RECALC_MONTHS, HSIG_RECALC_TOL, HSIG_UNIV_RECALC_MONTHS,
 } from "@/lib/holdoutSigConfig";
 import { f2, avg, mulberry32, zeroSuspects, dayDiff, MS_DAY, type Harness, type S, type Ser, type Win } from "./researchHarness";
 
@@ -95,7 +95,8 @@ async function loadHoldout(): Promise<{ h: Harness; k: K200PInfo; items: Item[];
   for (const it of items) {
     const names = [it.name, it.kindName, it.kisName].filter(Boolean) as string[];
     nameOf.set(it.code, names[0] ?? it.code);
-    if (!it.code.endsWith("0") || names.some((n) => HSIG_SPAC_NAME_RE.test(n) || HSIG_REIT_NAME_RE.test(n)) || (SAT_REIT_EXPLICIT_CODES as readonly string[]).includes(it.code)) excluded.add(it.code);
+    const reitName = !(HSIG_NOT_REIT_CODES as readonly string[]).includes(it.code) && names.some((n) => HSIG_REIT_NAME_RE.test(n));
+    if (!it.code.endsWith("0") || names.some((n) => HSIG_SPAC_NAME_RE.test(n)) || reitName || (SAT_REIT_EXPLICIT_CODES as readonly string[]).includes(it.code)) excluded.add(it.code);
   }
   const k: K200PInfo = { kAt: () => [], nameOf, indOf: new Map(), excluded, membAt: (d) => { const md = mmFor(d); return md !== undefined ? memb.get(md) : undefined; }, mmDates };
   setAvgTv(h, (s, i) => s.close[i] * s.vol[i]);
@@ -158,7 +159,7 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
     const allG = del.map((it) => gapOf(it)), withPx = allG.filter((g) => g.last).length, near = allG.filter((g) => g.gap <= HSIG_SURV_MAX_GAP_DAYS).length;
     console.log(`표본 통과 ${ok}/${sample.length}(기준 ≥ ${HSIG_SURV_MIN_OK}) → ${ok >= HSIG_SURV_MIN_OK ? "통과" : "실패 — 멈춤"} | 전체 폐지 보통주 ${del.length}개 중 시세 있음 ${withPx}(${f2((withPx / del.length) * 100)}%), 폐지 전 ${HSIG_SURV_MAX_GAP_DAYS}거래일 안까지 있음 ${near}(${f2((near / del.length) * 100)}%)`);
     // §8-2 자료 집계
-    console.log(`\n[§8-2] 자료: 목록 ${x.items.length}종목 중 시세 있음 ${h.stocks.length}, 폐지 종목 중 시세 있음 ${withPx}, 거래량 0 행(버림) ${x.volZero}, 0% 처리 ${nZero}, 제외(스팩·리츠·명시) ${k.excluded.size}: ${[...k.excluded].slice(0, 12).map((c) => `${c} ${k.nameOf.get(c)}`).join(", ")}`);
+    console.log(`\n[§8-2] 자료: 목록 ${x.items.length}종목 중 시세 있음 ${h.stocks.length}, 폐지 종목 중 시세 있음 ${withPx}, 거래량 0 행(버림) ${x.volZero}, 0% 처리 ${nZero}, 제외(스팩·리츠·명시) ${k.excluded.size}: ${[...k.excluded].map((c) => { const it = x.items.find((z) => z.code === c); return `${c} ${[it?.name, it?.kindName, it?.kisName].filter(Boolean).join("/")}`; }).join(", ")}`);
     // §8-3 유니버스
     const sigMes = E.monthEndIdx.filter((c) => c >= 253);
     const sizes = sigMes.map((c) => E.rank200(c).list.length), delSet = new Set(del.map((it) => it.code));

@@ -38,3 +38,5 @@ export const HSIG_PCT_MIN = 95;
 export const HSIG_RECALC_MONTHS = 20;
 export const HSIG_RECALC_TOL = 1e-9;
 export const HSIG_UNIV_RECALC_MONTHS = 5;
+/** 사전 점검 기록(사전등록 §10, 결과 전): 이름의 "리츠"가 회사 상표 "메리츠"(Meritz)의 일부인 영업회사는 리츠가 아니므로 이름 기반 리츠 제외에서 뺀다. */
+export const HSIG_NOT_REIT_CODES = ["000060", "008560", "012420"] as const;

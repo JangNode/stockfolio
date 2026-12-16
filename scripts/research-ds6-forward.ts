@@ -20,7 +20,7 @@ import { rankEnsemble, outsiderEnsembleRank, type EnsembleRanking } from "@/lib/
 import { alignCloses, equalWeightSigma, volMultiplier } from "@/lib/le2VolTarget";
 import { P17_RUN_START, P17_END, P17_CAND } from "@/lib/ds6Pre2017Config";
 import { CS_SWAP_CONFIRM_DAYS, CS_RANK_DEPTH, CS_MOVE_COST } from "@/lib/coreSatelliteConfig";
-import { BENCH_AUX_BLOCK_FROM_KST_MIN, BENCH_AUX_BLOCK_TO_KST_MIN, BENCH_AUX_KRX_GAP_MS } from "@/lib/benchmarkAuxConfig";
+import { BENCH_AUX_FILE, BENCH_AUX_BLOCK_FROM_KST_MIN, BENCH_AUX_BLOCK_TO_KST_MIN, BENCH_AUX_KRX_GAP_MS } from "@/lib/benchmarkAuxConfig";
 import { DS6F_FIXED_DATE, DS6F_DEF_COMMITS, DS6F_REC_A, DS6F_REC_FULL, DS6F_KRX_CAP, DS6F_KRX_BASE, DS6F_DOWNLOAD_YEARS, DS6F_LOG_CSV, DS6F_WORK_DIR, DS6F_VERIFY_FILE, DS6F_SUMMARY_FILE, DS6F_CSV_HEADER, DS6F_PREFIX_INFO_TOL_PP, DS6F_PARTIAL_DAY_RATIO } from "@/lib/ds6ForwardConfig";
 import { loadHarness, loadK200P, verifySnapshotManifest, storageLine, selectAll, dbRead, SNAP_END, f2, PRICE_CORRECTION_ON, type S, type Win } from "./researchHarness";
 import { ds13Phase } from "./ds13ForwardRecord";
@@ -110,6 +110,13 @@ async function main(): Promise<void> {
   };
 
   const h = await loadHarness(FORWARD ? { extendBench } : undefined);
+  // 테스트 모드만: 시작 기준일이 보조 파일 끝보다 이르면 그 사이 069500 종가는 보조 파일(위에서 SHA-256 대조) 값으로 채운다. 기록 파일(docs/research)에는 쓰지 않는다.
+  if (TEST_START) {
+    const aux = JSON.parse(await fs.readFile(BENCH_AUX_FILE, "utf8")) as { rows: [string, number, number][] };
+    let n = 0;
+    for (const [d, px] of aux.rows) if (d > TEST_START && !closes.has(d)) { closes.set(d, { px, src: "aux", fresh: false }); n++; }
+    console.log(`테스트 모드: 시작 기준일(${TEST_START}) 뒤 보조 파일 종가 ${n}일을 확인용으로 채움`);
+  }
   const { CAL, nCal, byCode } = h;
   const k200p = await loadK200P(h);
   const { excluded, membAt, nameOf, mmDates } = k200p;

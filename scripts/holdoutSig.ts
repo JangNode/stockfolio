@@ -21,6 +21,7 @@ import {
   HSIG_DRAWS, HSIG_SEED, HSIG_PCT_MIN, HSIG_NOT_REIT_CODES, HSIG2_PROBE_CODES, HSIG_SURV_SAMPLE, HSIG_SURV_MIN_OK, HSIG_SURV_MAX_GAP_DAYS, HSIG_RECALC_MONTHS, HSIG_RECALC_TOL, HSIG_UNIV_RECALC_MONTHS,
 } from "@/lib/holdoutSigConfig";
 import { loadCaDates, flagGap, applyGap, capSeries, type GapFlag } from "./holdoutSig2";
+import { fip1MechChars } from "./fip1Mech";
 import { f2, avg, mulberry32, zeroSuspects, dayDiff, MS_DAY, type Harness, type S, type Ser, type Win } from "./researchHarness";
 
 interface Item { code: string; name: string; src: string[]; kindDate?: string; kindName?: string; kisName?: string; kisLstg?: string; kisAbol?: string }
@@ -137,7 +138,7 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
   if (holdout) { extra = await loadHoldout(); h = extra.h; k = extra.k; }
   else { h = hMain; k = kMain; setAvgTv(h, (s, i) => s.raw[i] * s.vol[i]); }
   let nZero = 0;
-  if (mode === "hsig2tab" || mode === "hsig2run") {
+  if (mode === "hsig2tab" || mode === "hsig2run" || mode === "hsigchar") {
     // 검증 2차(holdout-sig2-prereg.md): 기존 의심 종목-일 0% 처리 대신, 정지 뒤 재개일까지 포함한 정정 규칙(기업 행위 기록 없을 때만 0%)
     const ca = await loadCaDates(), flags = flagGap(h, k.excluded, ca.by);
     if (mode === "hsig2tab") { await tab2(h, k, flags, ca.n, (extra as NonNullable<typeof extra>).k200); return; }
@@ -149,6 +150,12 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
   const { CAL } = h;
   const runStart = holdout ? (CAL.find((d) => d >= "2001-01-01") as string) : undefined;
   const E = makeDs13Engine(h, k, holdout ? { runStart, windows: [["구간 1", CAL[CAL.indexOf(runStart as string) + 1], HSIG_W1_TO], ["구간 2", HSIG_W2_FROM, "9999-12-31"]] } : {});
+  if (mode === "hsigchar") {
+    // FIP1 원리 분석(정보용, 2026-12-16): 2001~2010 같은 특성 비교, 검증 2차 정정 기준(hsig2run과 같은 0% 처리). scripts/fip1Mech.ts.
+    fip1MechChars({ h, k, E, label: "2001~2010(검증 2차 정정 기준, 유니버스 = 60일 평균 거래대금 상위 200)", windows: [["2001~2005", "2001-01-01", HSIG_W1_TO], ["2006~2010", HSIG_W2_FROM, "2010-12-31"]], mcapOk: false });
+    console.log(`\n외부 요청 0 | 시험 번호 없음(정보용)`);
+    return;
+  }
   const sigs: { id: string; def: Strat<any>; P0: any; nbs: [string, Record<string, number>][] }[] = [ // eslint-disable-line @typescript-eslint/no-explicit-any
     { id: "FIP1", def: E.FIP1, P0: FIP1_P0, nbs: AX2_HYPS.FIP1.nbs as [string, Record<string, number>][] },
     { id: "RM1", def: E.RM1, P0: B5_RM_P0, nbs: B5_RM_NB as [string, Record<string, number>][] },

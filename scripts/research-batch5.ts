@@ -97,6 +97,7 @@ import { MT_AX_IDS } from "@/lib/multipleTestingConfig";
 import { H01_PROXY_TEST_FROM, H01_PROXY_TEST_TO, H01_PROXY_ANCHORS, H01_PROXY_HORIZON_BREAKS } from "@/lib/holdout2001Config";
 import { h01Gate } from "./holdout2001Gate";
 import { hsigRun } from "./holdoutSig";
+import { fip1MechChars, fip1MechRegress, fip1MechSpec, type MechCtx } from "./fip1Mech";
 import { PIT_MIN_AVG_TRADING_VALUE_WON } from "@/lib/strategyBacktestSummaryConfig";
 import { evaluate, summaryReport, mtCaptureOn, type CandSpec, type Verdict, type Windows } from "./researchGates";
 
@@ -107,7 +108,7 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "fmech"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
   if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx|ax)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo" || MODE === "axinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
@@ -158,7 +159,7 @@ async function main(): Promise<void> {
     return;
   }
   if (MODE === "h01check" || MODE === "h01gate") { await h01Gate(MODE, h, k200pInfo); return; }
-  if (MODE === "hsigpre" || MODE === "hsigrun" || MODE === "hsigmain" || MODE === "hsiginfo" || MODE === "hsig2tab" || MODE === "hsig2run") { await hsigRun(MODE, h, k200pInfo); return; }
+  if (MODE === "hsigpre" || MODE === "hsigrun" || MODE === "hsigmain" || MODE === "hsiginfo" || MODE === "hsig2tab" || MODE === "hsig2run" || MODE === "hsigchar") { await hsigRun(MODE, h, k200pInfo); return; }
   if (ZERO_SUSPECT_ON) zeroSuspects(h, excluded);
   const E = makeDs13Engine(h, k200pInfo);
   const { cPE, NW, FULL, W, env, label, randLV1, mcapNear, lv1Of, zeroSl, coreOf, coreReplSet, combineCS, DS6D, build, rank200, al, nRows, rowAt, bL, filterMult, retFill, medianOf, sdOf, monthEndIdx, isQuarterEnd, pickKeep, equalW, rmSorted, rmScore, RM1, mvCov, mvStats, MV1, sigDays, startOf, runS, sliceSl, slFromRun, combine2, combineN, d13Of, mkRMS, rmsLog, rm1scOf, makeStopper } = E;
@@ -1421,6 +1422,20 @@ async function main(): Promise<void> {
     if (!(e.eq > 0)) return { pbr: Number.NaN, why: "neg" };
     return { pbr: (s.mcapRow[i] * 1e8) / e.eq, why: "ok" };
   };
+  // FIP1 원리 분석(정보용, 시험 번호 없음, 2026-12-16 사용자 지시): 특성 비교·수익 분해·투기성 회피. scripts/fip1Mech.ts.
+  if (MODE === "fmech") {
+    await loadEqTables();
+    const cr = await (async () => { const b = await cachedBytes(`${R18_FILES.credit}.${R18_DATA_VERSION}`, () => downloadBuf(R18_FILES.credit)); if (!b) throw new Error(`${R18_FILES.credit} 없음`); return buildR18(await decodeTable(b), [], [], []).cr; })();
+    const short = new Map<string, { sv: Float64Array; tv: Float64Array }>();
+    { const pth = nPath(FR5_FILL_FILE), b = await cachedBytes(pth, () => downloadBuf(pth)); if (!b) throw new Error(`${pth} 없음`); for (const r of await decodeTable(b)) { const k = h.calIdx.get(String(r.trade_date)); if (k === undefined) continue; const code = String(r.stock_code); let z = short.get(code); if (!z) { z = { sv: new Float64Array(nCal).fill(Number.NaN), tv: new Float64Array(nCal).fill(Number.NaN) }; short.set(code, z); } const sv = Number(r.ssts_tr_pbmn), tv = Number(r.acml_tr_pbmn); if (Number.isFinite(sv) && Number.isFinite(tv)) { z.sv[k] = sv; z.tv[k] = tv; } } }
+    console.log(`FMECH 자료: 신용잔고 종목 ${cr.size} · 공매도 종목 ${short.size} · 자본 종목 ${eqBy.size}`);
+    const ctx: MechCtx = { h, k: k200pInfo, E, label: "2011~2026(시험 데이터 표준: K200P 17건 보정 + 의심 종목-일 0%)", windows: [["2011~2016", "2011-01-01", "2016-12-31"], ["2017~2021", "2017-01-01", "2021-12-31"], ["2022~2026", "2022-01-01", "2026-12-31"]], mcapOk: true, pbrAt: (c, s) => { const z = pbrAt(c, s, VB1_P0.maxAge); return z.why === "ok" ? z.pbr : Number.NaN; }, short, credit: cr };
+    const tg = fip1MechChars(ctx);
+    await fip1MechRegress(ctx);
+    fip1MechSpec(ctx, [["연속 2011-02~2026-10", { from: "2011-02-01", to: "2026-10-26" }], ["2011~2016", { from: "2011-02-01", to: "2016-12-29" }], ["2017~2021", { from: "2017-01-02", to: "2021-12-30" }], ["2022~2026", { from: "2022-01-03", to: "2026-10-26" }]], tg);
+    console.log(`\n${storageLine()} | 외부 요청 0 | 시험 번호 없음(정보용)`);
+    return;
+  }
   const vbMemo = new Map<string, string[]>();
   /** BS1 적격 종목 중 PBR이 있는 종목을 점수 오름차순(낮을수록 좋음)으로. wB = 0이면 PBR 순위만, 아니면 (wB × BS1 점수 + wP × PBR 백분위) ÷ (wB + wP). */
   const vbSorted = (c: number, P: VbP): string[] => {

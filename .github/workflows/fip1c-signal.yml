@@ -1,0 +1,60 @@
+name: FIP1C 전략 후보 월간 신호
+
+# 매월 첫 거래일 오전에 전월 마지막 거래일 종가 기준 FIP1C(코어 40% + FIP1 60%) 목표를 계산해
+# fip1c_signals에 한 행을 쓴다(scripts/fip1c-signal.ts). 스크리닝 화면 "FIP1C 전략 후보" 카드가 이 행을 읽는다.
+# 검증 중인 후보(포워드 관찰 중)이며 매매 권유가 아니다. 운영 문서: docs/ops/fip1c-screening.md
+#
+# 예약: Supabase pg_cron 'trigger-fip1c-signal'이 평일 11:10 KST(02:10 UTC)에 workflow_dispatch를 부르고,
+# 첫 거래일이 아니면 SQL(fip1c_should_dispatch)이 먼저 거른다(supabase/migrations/20261216120000_create_fip1c_tables.sql).
+# 11:10인 이유: 신호일 종가는 KRX Open API 자료로 만든 연도별 Parquet에서 읽는데, 그 갱신(시장 국면 배치, 10:00 KST)이 끝난 뒤여야 한다.
+# 체결은 신호 다음 거래일(= 이 실행일) 종가라 몇 시간 밀리면 안 돼 GitHub schedule 대신 pg_cron을 쓴다(SKILLS.md).
+# 외부 호출은 KRX Open API(월말 KOSPI 목록, 월 1회)만 — KIS 호출 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      signal_date:
+        description: "신호일(YYYY-MM-DD, 월 마지막 거래일). 비우면 오늘이 첫 거래일인지 보고 직전 거래일로 계산. 실패한 달을 다시 계산할 때만 쓴다(이미 있는 행은 덮어쓰지 않음)."
+        type: string
+        default: ""
+
+concurrency:
+  group: fip1c-signal
+  cancel-in-progress: false
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PARQUET_CACHE_DIR: ${{ github.workspace }}/.parquet-cache
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 연도별 Parquet(2010~올해)를 매번 다 받지 않도록 다른 배치가 저장한 캐시를 복원만 한다(바뀐 연도 파일만 다시 받음, 저장하지 않음).
+      - name: Restore Parquet cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: .parquet-cache
+          key: parquet-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            parquet-v1-${{ runner.os }}-
+
+      - name: Compute FIP1C monthly signal
+        run: npm run fip1c:signal
+        env:
+          NODE_OPTIONS: --max-old-space-size=12288
+          FIP1C_SIGNAL_DATE: ${{ inputs.signal_date }}
+          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

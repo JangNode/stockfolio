@@ -66,7 +66,7 @@ function featOf(x: MechCtx, s: S, c: number, f: Feat): number {
     case "ret12": { const j = rowLe(h, s, c - M.retDays); return j !== undefined && s.close[j] > 0 ? (s.close[i] / s.close[j] - 1) * 100 : Number.NaN; }
     case "turn": {
       let n = 0, sum = 0;
-      for (let k = Math.max(c - M.turnDays + 1, 0); k <= c; k++) { const t = s.idx.get(h.CAL[k]); n++; if (t !== undefined) sum += s.tv[t]; }
+      for (let k = Math.max(c - M.turnDays + 1, 0); k <= c; k++) { const t = s.idx.get(h.CAL[k]); n++; if (t !== undefined) sum += s.tv[t] > 0 ? s.tv[t] : s.raw[t] * s.vol[t]; } // 2015~2022 기존 행은 trading_value가 0 — lib/pitUniverse.ts tradingValueWon과 같이 원주가×거래량으로 대체
       const tv = sum / Math.max(n, 1);
       return x.mcapOk ? (s.mcapRow[i] > 0 ? (tv / (s.mcapRow[i] * 1e8)) * 100 : Number.NaN) : tv / 1e8; // 2001~2010: 60일 평균 거래대금(억원)
     }

@@ -123,6 +123,26 @@ export function fip1cShares(amountWon: number, weight: number, close: number | n
   return Math.round((amountWon * weight) / close);
 }
 
+/**
+ * 화면 수량 계산용 신호일 원 종가. 그날 행이 없으면(거래정지 등) 그날 이전의 마지막 원 종가를 쓰고 그 날짜를 함께 돌려준다.
+ * dates는 오름차순. 종가가 0 이하·NaN인 행은 건너뛴다. 그날 이전에 쓸 수 있는 종가가 하나도 없으면 null.
+ */
+export function closeOnOrBefore(dates: readonly string[], raw: ArrayLike<number>, date: string): { close: number; date: string } | null {
+  let lo = 0, hi = dates.length - 1, at = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (dates[mid] <= date) { at = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  for (let i = at; i >= 0; i--) if (raw[i] > 0) return { close: raw[i], date: dates[i] };
+  return null;
+}
+
+/** 신호 행의 종가 칸: 신호일 종가면 close만, 직전 종가를 썼으면 그 날짜(close_date)도 남긴다(화면 "종가 없음(직전 종가 사용)" 표시). */
+export function signalCloseField(found: { close: number; date: string } | null, signalDate: string): { close: number | null; close_date?: string } {
+  if (!found) return { close: null };
+  return found.date === signalDate ? { close: found.close } : { close: found.close, close_date: found.date };
+}
+
 export function prepareFip1c(data: Fip1cData): Fip1cPrepared {
   const stocks: St[] = data.stocks
     .map((s) => ({ ...s, idx: new Map(s.dates.map((d, i) => [d, i] as [string, number])) }))

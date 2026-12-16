@@ -8,7 +8,7 @@ import { computeEffectiveBuyPrice, computeEffectiveSellPrice } from "@/lib/trans
 import { SLIPPAGE_PCT_PER_SIDE } from "@/lib/transactionCostConfig";
 import { isKssExcluded } from "@/lib/kodexSectorSatellite";
 import { REGIME_BACKFILL_MEMBERSHIP_BUCKET, REGIME_BACKFILL_MEMBERSHIP_PATH } from "@/lib/marketRegimeConfig";
-import type { Fip1cData, Fip1cSeries } from "@/lib/fip1cEngine";
+import { closeOnOrBefore, type Fip1cData, type Fip1cSeries } from "@/lib/fip1cEngine";
 import {
   FIP1C_CALENDAR_FROM,
   FIP1C_CALENDAR_SEARCH_DAYS,
@@ -58,8 +58,8 @@ function applyReturnOverride(rows: StockDailyPriceRow[], date: string, ret: numb
 export interface Fip1cLoaded {
   data: Fip1cData;
   nameOf: Map<string, string>;
-  /** 종목·날짜별 원 종가(화면 수량 계산용). */
-  rawCloseOn: (code: string, date: string) => number | null;
+  /** 종목·날짜별 원 종가(화면 수량 계산용). 그날 행이 없으면 직전 원 종가와 그 날짜(closeOnOrBefore). */
+  rawCloseAsOf: (code: string, date: string) => { close: number; date: string } | null;
   dataEnd: string;
 }
 
@@ -75,7 +75,7 @@ export async function loadFip1cData(kospiSnapshots: Fip1cData["kospiSnapshots"])
   const series = await loadAllStockSeriesFromParquet(FIP1C_DATA_START_YEAR, new Date().getUTCFullYear());
   const stocks: Fip1cSeries[] = [];
   const calSet = new Set<string>();
-  const rawByCode = new Map<string, { idx: Map<string, number>; raw: Float64Array }>();
+  const rawByCode = new Map<string, { dates: string[]; raw: Float64Array }>();
   for (const [code, rows] of series) {
     series.delete(code);
     if (!rows.length) continue;
@@ -94,7 +94,7 @@ export async function loadFip1cData(kospiSnapshots: Fip1cData["kospiSnapshots"])
       vol: Float64Array.from(rows.map((r) => r.volume)),
     };
     stocks.push(s);
-    rawByCode.set(code, { idx: new Map(s.dates.map((d, i) => [d, i] as [string, number])), raw: s.raw });
+    rawByCode.set(code, { dates: s.dates, raw: s.raw });
   }
   const cal = [...calSet].sort();
   const dataEnd = cal[cal.length - 1];
@@ -121,11 +121,11 @@ export async function loadFip1cData(kospiSnapshots: Fip1cData["kospiSnapshots"])
     sellRate: (d) => 1 - computeEffectiveSellPrice(1, d, "KR"),
     baseSlip: SLIPPAGE_PCT_PER_SIDE,
   };
-  const rawCloseOn = (code: string, date: string): number | null => {
-    const x = rawByCode.get(code), i = x?.idx.get(date);
-    return x && i !== undefined ? x.raw[i] : null;
+  const rawCloseAsOf = (code: string, date: string): { close: number; date: string } | null => {
+    const x = rawByCode.get(code);
+    return x ? closeOnOrBefore(x.dates, x.raw, date) : null;
   };
-  return { data, nameOf, rawCloseOn, dataEnd };
+  return { data, nameOf, rawCloseAsOf, dataEnd };
 }
 
 // ---------------- 월말 KOSPI 목록 ----------------
@@ -233,8 +233,10 @@ export interface Fip1cTargetRow {
   weight: number;
   /** 하위 계좌 안 비중(0~1). */
   weight_in_sleeve: number;
-  /** 신호일 원 종가(원). 화면 매수 수량 계산 기준. */
+  /** 신호일 원 종가(원). 화면 매수 수량 계산 기준. 신호일 행이 없으면(거래정지 등) 직전 원 종가. */
   close: number | null;
+  /** 신호일 종가가 없어 직전 종가를 썼을 때만: 그 종가의 날짜. 화면에 "종가 없음(직전 종가 사용)"으로 표시한다. */
+  close_date?: string;
   /** FIP1: 신호 순위·신호값, 기존 보유에서 유지됐는지. */
   rank?: number;
   score?: number;

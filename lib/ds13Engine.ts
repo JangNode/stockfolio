@@ -73,14 +73,16 @@ export type LvOpts = { lag: number; smooth?: number; replace?: Set<string>; /** 
 export type RmsHook = (c: number, info: { held: ReadonlySet<string>; peak: ReadonlyMap<string, number>; stopped: ReadonlySet<string>; sel: ReadonlySet<string> | null; table: Map<string, number> }) => void;
 export interface CombineNOut { run: SimRun; moved: number[]; cost: number[]; contribDaily: number[][]; wEnd: number[][] }
 
-export function makeDs13Engine(h: Harness, k200p: K200PInfo) {
+/** opts(선택): 2001~2010 위성 신호 확인 검증(holdout-sig-prereg.md)처럼 다른 달력에서 쓸 때만 초기 배분일·하위 구간을 바꾼다. 없으면 기존과 같다. */
+export function makeDs13Engine(h: Harness, k200p: K200PInfo, opts: { runStart?: string; windows?: readonly (readonly [string, string, string])[] } = {}) {
   const { CAL, nCal, byCode } = h;
   const { excluded, membAt, nameOf } = k200p;
   // ---- 평가 구간: 초기 배분 2011-01-03 종가(LV1 250거래일 워밍업 뒤 첫 거래일), 수익 집계 2011-01-04~데이터 끝(2026-10-26) 연속, 하위 구간 3개 ----
-  const cPE = CAL.findIndex((d) => d >= DS89_RUN_START);
-  if (cPE < 0 || CAL[cPE] !== DS89_RUN_START) throw new Error(`${DS89_RUN_START}이 거래일 달력에 없음`);
+  const RUN_START = opts.runStart ?? DS89_RUN_START;
+  const cPE = CAL.findIndex((d) => d >= RUN_START);
+  if (cPE < 0 || CAL[cPE] !== RUN_START) throw new Error(`${RUN_START}이 거래일 달력에 없음`);
   const cutC = cPE + 1;
-  const NW: [string, Win][] = DS89_WINDOWS.map(([n, f, t]) => [n, { from: f, to: t }]);
+  const NW: [string, Win][] = (opts.windows ?? DS89_WINDOWS).map(([n, f, t]) => [n, { from: f, to: t }]);
   const FULL: Win = { from: CAL[cutC], to: "9999-12-31" };
   if (NW[0][1].from !== FULL.from) throw new Error(`구간 1 시작 ${NW[0][1].from}이 연속 평가 시작 ${FULL.from}과 다르다`);
   const W: Windows = { NW, FULL, ALL: [...NW, ["연속 전체 2011-01~2026-10", FULL]], noEx26: true, contamNote: "경고(오염): 이 구간 전체(2011~2026)는 DS6·DS4·LV1 등 선행 연구에서 이미 반복해 본 데이터다. DS8·DS9은 DS6 결과를 본 뒤 만든 변형(선택 편향)이라 순수 검증이 아니다." };

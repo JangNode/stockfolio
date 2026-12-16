@@ -1,0 +1,251 @@
+/**
+ * [임시 연구 — 병합 금지] 2001~2010 위성 신호(FIP1·RM1) 확인 검증 — 사전등록 docs/research/holdout-sig-prereg.md(커밋 2fc6829).
+ * research-batch5.ts의 only=hsigpre|hsigrun|hsigmain에서 부른다. 외부 API 호출 0(Storage research/hsig 읽기만), 연구 DB 쓰기 0.
+ * hsigpre: 사전 점검(§8, 성과 미계산) / hsigrun: 2001~2010 확인 검증 1회(§6·§7) / hsigmain: 2011~2026 같은 방식(거래대금 상위 200, 정보용 §7).
+ */
+import { gunzipSync } from "node:zlib";
+import { downloadBuf, nBucket } from "@/lib/nBookStore";
+import { makeDs13Engine, type K200PInfo } from "@/lib/ds13Engine";
+import { rebalSim, type RebalRun } from "@/lib/rebalSim";
+import type { Strat } from "@/lib/ds13Engine";
+import { computeCumulativeAndMdd, computeCagrPct } from "@/lib/strategyBacktestSummary";
+import { computeEffectiveBuyPrice, computeEffectiveSellPrice } from "@/lib/transactionCost";
+import { ETF_TRADING_DAYS_PER_YEAR } from "@/lib/etfAllocationConfig";
+import { FLOW_TILT_ENDED_GRACE_DAYS } from "@/lib/foreignFlowTiltConfig";
+import { SAT_REIT_EXPLICIT_CODES } from "@/lib/satelliteV1Config";
+import { FIP1_P0 } from "@/lib/fip1cForwardConfig";
+import { B5_RM_P0, B5_RM_NB } from "@/lib/batch5Config";
+import { AX2_HYPS } from "@/lib/autoRound2Config";
+import {
+  HSIG_PREFIX, HSIG_UNIV_N, HSIG_TV_WINDOW, HSIG_DELIST_MATCH_DAYS, HSIG_SPAC_NAME_RE, HSIG_REIT_NAME_RE, HSIG_SPLICE_LAST_K200, HSIG_W1_TO, HSIG_W2_FROM,
+  HSIG_DRAWS, HSIG_SEED, HSIG_PCT_MIN, HSIG_SURV_SAMPLE, HSIG_SURV_MIN_OK, HSIG_SURV_MAX_GAP_DAYS, HSIG_RECALC_MONTHS, HSIG_RECALC_TOL, HSIG_UNIV_RECALC_MONTHS,
+} from "@/lib/holdoutSigConfig";
+import { f2, avg, mulberry32, zeroSuspects, dayDiff, MS_DAY, type Harness, type S, type Ser, type Win } from "./researchHarness";
+
+interface Item { code: string; name: string; src: string[]; kindDate?: string; kindName?: string; kisName?: string; kisLstg?: string; kisAbol?: string }
+const iso = (d: string): string => (/^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : d);
+
+/** 60거래일 평균 거래대금(행 없는 날 0) — 달력 기준. tvOf(s, i) = 그 행의 거래대금. */
+function setAvgTv(h: Harness, tvOf: (s: S, i: number) => number): void {
+  for (const s of h.stocks) {
+    const byCal = new Float64Array(h.nCal);
+    s.dates.forEach((d, i) => { const c = h.calIdx.get(d); if (c !== undefined) byCal[c] = tvOf(s, i); });
+    const P = new Float64Array(h.nCal + 1); for (let c = 0; c < h.nCal; c++) P[c + 1] = P[c] + byCal[c];
+    const a = new Float64Array(s.dates.length);
+    s.dates.forEach((d, i) => { const c = h.calIdx.get(d) as number; a[i] = c >= HSIG_TV_WINDOW - 1 ? (P[c + 1] - P[c + 1 - HSIG_TV_WINDOW]) / HSIG_TV_WINDOW : Number.NaN; });
+    s.mcapRow = a; s.avgTvRow = a; // 엔진 rank200 순위 값 = 60거래일 평균 거래대금(사전등록 §3)
+  }
+}
+
+/** 수집 자료로 2000~2010 하네스·유니버스 정보를 만든다(사전등록 §1~§3). */
+async function loadHoldout(): Promise<{ h: Harness; k: K200PInfo; items: Item[]; k200: Ser; volZero: number; lastRaw: Map<string, string> }> {
+  const lb = await downloadBuf(`${HSIG_PREFIX}/list.json`), ib = await downloadBuf(`${HSIG_PREFIX}/idx.json`);
+  if (!lb || !ib) throw new Error("list.json·idx.json 없음");
+  const items = (JSON.parse(Buffer.from(lb).toString("utf8")) as { items: Item[] }).items;
+  const idx = JSON.parse(Buffer.from(ib).toString("utf8")) as { k200: [string, number][]; etf: [string, number, number][] };
+  const { data: files } = await nBucket().list(HSIG_PREFIX, { limit: 1000 });
+  const pxNames = (files ?? []).map((f) => f.name).filter((n) => /^px_\d+\.json\.gz$/.test(n)).sort();
+  const px: Record<string, (string | number)[][]> = {};
+  for (const n of pxNames) { const b = await downloadBuf(`${HSIG_PREFIX}/${n}`); if (b) Object.assign(px, JSON.parse(gunzipSync(Buffer.from(b)).toString("utf8"))); }
+  const nChunks = Math.ceil(items.length / 100);
+  if (pxNames.length < nChunks) throw new Error(`시세 묶음 ${pxNames.length}/${nChunks} — 수집 미완료`);
+  const CAL = idx.k200.map((r) => iso(String(r[0]))), calIdx = new Map(CAL.map((d, i) => [d, i])), nCal = CAL.length, dataEnd = CAL[nCal - 1];
+  const monthEnds: string[] = []; for (let k = 0; k + 1 < nCal; k++) if (CAL[k].slice(0, 7) !== CAL[k + 1].slice(0, 7)) monthEnds.push(CAL[k]);
+  let volZero = 0; const lastRaw = new Map<string, string>();
+  const stocks: S[] = [];
+  for (const it of items) {
+    const rows = (px[it.code] ?? []).map((r) => ({ d: iso(String(r[0])), c: Number(r[1]), v: Number(r[2]) })).filter((r) => calIdx.has(r.d) && r.c > 0);
+    if (rows.length) lastRaw.set(it.code, rows[rows.length - 1].d);
+    const kept = rows.filter((r) => { if (r.v > 0) return true; volZero++; return false; });
+    if (!kept.length) continue;
+    const close = Float64Array.from(kept.map((r) => r.c)), vol = Float64Array.from(kept.map((r) => r.v)), dates = kept.map((r) => r.d);
+    stocks.push({ code: it.code, dates, idx: new Map(dates.map((d, i) => [d, i])), close, raw: Float64Array.from(close), mcapRow: new Float64Array(dates.length), avgTvRow: new Float64Array(dates.length), vol, last: dates[dates.length - 1], open: Float64Array.from(close), high: Float64Array.from(close), low: Float64Array.from(close), tv: Float64Array.from(kept.map((r) => r.c * r.v)) });
+  }
+  stocks.sort((a, b) => (a.code < b.code ? -1 : 1));
+  const byCode = new Map(stocks.map((s) => [s.code, s]));
+  // 벤치마크·RM1 시장 요인(§4): 2002-10-14까지 코스피200, 2002-10-15부터 069500 원주가
+  const k200 = new Map(idx.k200.map((r) => [iso(String(r[0])), Number(r[1])])), etf = new Map(idx.etf.map((r) => [iso(String(r[0])), Number(r[1])]));
+  const bd: string[] = [], br: number[] = [], kd: string[] = [], kr: number[] = [];
+  for (let c = 1; c < nCal; c++) {
+    const d = CAL[c], p = CAL[c - 1];
+    const k0 = k200.get(p), k1 = k200.get(d); if (k0 && k1) { kd.push(d); kr.push((k1 / k0 - 1) * 100); }
+    if (d <= HSIG_SPLICE_LAST_K200) { if (k0 && k1) { bd.push(d); br.push((k1 / k0 - 1) * 100); } }
+    else { const e0 = etf.get(p), e1 = etf.get(d); if (e0 && e1) { bd.push(d); br.push((e1 / e0 - 1) * 100); } }
+  }
+  const bhP: Ser = { dates: bd, ret: br }, bhRet = new Map(bd.map((d, i) => [d, br[i] / 100]));
+  const h = makeHarnessObj(CAL, calIdx, monthEnds, stocks, byCode, bhP, bhRet);
+  // 유니버스 정보(§3): 코스피 상장 구간, 이름 기반 제외
+  const firstRow = (code: string): string => (byCode.get(code)?.dates[0] ?? "9999-12-31");
+  const intervals = new Map<string, [string, string][]>();
+  for (const it of items) {
+    const lst = iso(it.kisLstg ?? ""), abol = iso(it.kisAbol ?? ""), kd2 = it.kindDate ?? "", ivs: [string, string][] = [];
+    const inKrx = it.src.some((x) => x.startsWith("krx"));
+    if (kd2) {
+      const match = /^\d{4}-/.test(abol) && Math.abs(Date.parse(abol) - Date.parse(kd2)) / MS_DAY <= HSIG_DELIST_MATCH_DAYS;
+      if (match) ivs.push([/^\d{4}-/.test(lst) ? lst : "1900-01-01", kd2]);
+      else { ivs.push([firstRow(it.code), kd2]); if (inKrx && /^\d{4}-/.test(lst)) ivs.push([lst, /^\d{4}-/.test(abol) ? abol : "9999-12-31"]); }
+    } else ivs.push([/^\d{4}-/.test(lst) ? lst : firstRow(it.code), /^\d{4}-/.test(abol) ? abol : "9999-12-31"]);
+    intervals.set(it.code, ivs);
+  }
+  const memb = new Map<string, Map<string, string>>();
+  for (const m of monthEnds) { const mp = new Map<string, string>(); for (const [code, ivs] of intervals) if (ivs.some(([a, b]) => a <= m && m < b)) mp.set(code, "KOSPI"); memb.set(m, mp); }
+  const mmDates = [...monthEnds];
+  const mmFor = (d: string): string | undefined => { let lo = 0, hi = mmDates.length - 1, kk = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (mmDates[m] <= d) { kk = m; lo = m + 1; } else hi = m - 1; } return kk >= 0 ? mmDates[kk] : undefined; };
+  const nameOf = new Map<string, string>(), excluded = new Set<string>();
+  for (const it of items) {
+    const names = [it.name, it.kindName, it.kisName].filter(Boolean) as string[];
+    nameOf.set(it.code, names[0] ?? it.code);
+    if (!it.code.endsWith("0") || names.some((n) => HSIG_SPAC_NAME_RE.test(n) || HSIG_REIT_NAME_RE.test(n)) || (SAT_REIT_EXPLICIT_CODES as readonly string[]).includes(it.code)) excluded.add(it.code);
+  }
+  const k: K200PInfo = { kAt: () => [], nameOf, indOf: new Map(), excluded, membAt: (d) => { const md = mmFor(d); return md !== undefined ? memb.get(md) : undefined; }, mmDates };
+  setAvgTv(h, (s, i) => s.close[i] * s.vol[i]);
+  return { h, k, items, k200: { dates: kd, ret: kr }, volZero, lastRaw };
+}
+
+/** researchHarness.loadHarness와 같은 통계 함수(그대로 옮김). */
+function makeHarnessObj(CAL: string[], calIdx: Map<string, number>, monthEnds: string[], stocks: S[], byCode: Map<string, S>, bhP: Ser, bhRet: Map<string, number>): Harness {
+  const nCal = CAL.length, dataEnd = CAL[nCal - 1];
+  const endedBefore = new Date(Date.parse(dataEnd) - FLOW_TILT_ENDED_GRACE_DAYS * MS_DAY).toISOString().slice(0, 10);
+  function st(o: { dates: string[]; ret: number[]; costFrac?: number[]; turn?: { d: string; v: number }[]; nPos?: number[]; inv?: number[] }, win: Win) {
+    const to = win.to > dataEnd ? dataEnd : win.to;
+    const ix: number[] = [];
+    for (let i = 0; i < o.dates.length; i++) if (o.dates[i] >= win.from && o.dates[i] <= win.to) ix.push(i);
+    const r = ix.map((i) => o.ret[i]);
+    const { totalReturnPct, mddPct } = computeCumulativeAndMdd(r);
+    const m = r.reduce((a, x) => a + x, 0) / Math.max(r.length, 1);
+    const sd = Math.sqrt(r.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(r.length - 1, 1));
+    const yrs = Math.max(dayDiff(win.from, to) / 365.25, 1e-9);
+    return {
+      cagr: computeCagrPct(totalReturnPct, win.from, to), mdd: mddPct, sharpe: sd > 0 ? (m * ETF_TRADING_DAYS_PER_YEAR) / (sd * Math.sqrt(ETF_TRADING_DAYS_PER_YEAR)) : NaN, vol: sd * Math.sqrt(ETF_TRADING_DAYS_PER_YEAR),
+      turnover: o.turn ? (o.turn.filter((x) => x.d >= win.from && x.d <= win.to).reduce((a, x) => a + x.v, 0) / yrs) * 100 : NaN,
+      cost: o.costFrac ? ix.reduce((a, i) => a + o.costFrac![i], 0) * 100 : NaN,
+      avgN: o.nPos ? ix.reduce((a, i) => a + o.nPos![i], 0) / Math.max(ix.length, 1) : NaN,
+      avgInv: o.inv ? (ix.reduce((a, i) => a + o.inv![i], 0) / Math.max(ix.length, 1)) * 100 : NaN,
+    };
+  }
+  const yearRet = (o: Ser, y: number): number => computeCumulativeAndMdd(o.ret.filter((_, i) => o.dates[i].startsWith(`${y}-`))).totalReturnPct;
+  const worst12 = (): number => Number.NaN;
+  const periodStat = (o: Ser, from: string, to: string): string => { const x = computeCumulativeAndMdd(o.ret.filter((_, i) => o.dates[i] >= from && o.dates[i] <= to)); return `${f2(x.totalReturnPct)} / ${f2(x.mddPct)}`; };
+  return { CAL, nCal, calIdx, dataEnd, monthEnds, stocks, byCode, codes: stocks.map((s) => s.code), adjustments: new Map(), endedBefore, bhP, bhPDb: bhP, bhRet, stockBuyMult: computeEffectiveBuyPrice(1), sellRate: (d: string) => 1 - computeEffectiveSellPrice(1, d, "KR"), st, yearRet, worst12, periodStat } as unknown as Harness;
+}
+
+export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): Promise<void> {
+  const holdout = mode !== "hsigmain";
+  let h: Harness, k: K200PInfo, extra: Awaited<ReturnType<typeof loadHoldout>> | null = null;
+  if (holdout) { extra = await loadHoldout(); h = extra.h; k = extra.k; }
+  else { h = hMain; k = kMain; setAvgTv(h, (s, i) => s.raw[i] * s.vol[i]); }
+  const nZero = holdout || process.env.ZERO_SUSPECT === "1" ? zeroSuspects(h, k.excluded) : 0;
+  const { CAL } = h;
+  const runStart = holdout ? (CAL.find((d) => d >= "2001-01-01") as string) : undefined;
+  const E = makeDs13Engine(h, k, holdout ? { runStart, windows: [["구간 1", CAL[CAL.indexOf(runStart as string) + 1], HSIG_W1_TO], ["구간 2", HSIG_W2_FROM, "9999-12-31"]] } : {});
+  const sigs: { id: string; def: Strat<any>; P0: any; nbs: [string, Record<string, number>][] }[] = [ // eslint-disable-line @typescript-eslint/no-explicit-any
+    { id: "FIP1", def: E.FIP1, P0: FIP1_P0, nbs: AX2_HYPS.FIP1.nbs as [string, Record<string, number>][] },
+    { id: "RM1", def: E.RM1, P0: B5_RM_P0, nbs: B5_RM_NB as [string, Record<string, number>][] },
+  ];
+  console.log(`\n=== [HSIG] ${holdout ? "2001~2010 위성 신호 확인 검증" : "2011~2026 같은 방식(거래대금 상위 200, 정보용)"} — ${mode} | 거래일 ${h.nCal}일 ${CAL[0]}~${h.dataEnd} | 종목 ${h.stocks.length}개 | 의심 종목-일 0% 처리 ${nZero}건 ===`);
+
+  if (mode === "hsigpre") {
+    const x = extra as NonNullable<typeof extra>;
+    // §8-1 생존 편향
+    const del = x.items.filter((it) => it.kindDate);
+    const gapOf = (it: Item): { last: string; gap: number } => { const s = h.byCode.get(it.code); const kd = it.kindDate as string; const ds = s ? s.dates.filter((d) => d <= kd) : []; const last = ds[ds.length - 1] ?? ""; const gap = last ? CAL.filter((d) => d > last && d < kd).length : Number.POSITIVE_INFINITY; return { last, gap }; };
+    const byY = new Map<string, Item[]>(); for (const it of [...del].sort((a, b) => (a.code < b.code ? -1 : 1))) { const y = (it.kindDate as string).slice(0, 4); (byY.get(y) ?? byY.set(y, []).get(y) as Item[]).push(it); }
+    const sample: Item[] = []; for (let r = 0; sample.length < HSIG_SURV_SAMPLE && r < 10; r++) for (const y of [...byY.keys()].sort()) { const a = byY.get(y) as Item[]; if (a[r] && sample.length < HSIG_SURV_SAMPLE) sample.push(a[r]); }
+    console.log(`\n[§8-1] 생존 편향 점검 — 표본 ${sample.length}개(폐지 연도별 고르게, 코드 순)\n| 코드 | 이름 | KIND 폐지일 | 마지막 시세 행 | 그 사이 거래일 | 판정(≤ ${HSIG_SURV_MAX_GAP_DAYS}) |\n|---|---|---|---|---|---|`);
+    let ok = 0; for (const it of sample) { const g = gapOf(it); const pass = g.gap <= HSIG_SURV_MAX_GAP_DAYS; if (pass) ok++; console.log(`| ${it.code} | ${it.kindName ?? it.name} | ${it.kindDate} | ${g.last || "-"} | ${Number.isFinite(g.gap) ? g.gap : "-"} | ${pass ? "O" : "X"} |`); }
+    const allG = del.map(gapOf), withPx = allG.filter((g) => g.last).length, near = allG.filter((g) => g.gap <= HSIG_SURV_MAX_GAP_DAYS).length;
+    console.log(`표본 통과 ${ok}/${sample.length}(기준 ≥ ${HSIG_SURV_MIN_OK}) → ${ok >= HSIG_SURV_MIN_OK ? "통과" : "실패 — 멈춤"} | 전체 폐지 보통주 ${del.length}개 중 시세 있음 ${withPx}(${f2((withPx / del.length) * 100)}%), 폐지 전 ${HSIG_SURV_MAX_GAP_DAYS}거래일 안까지 있음 ${near}(${f2((near / del.length) * 100)}%)`);
+    // §8-2 자료 집계
+    console.log(`\n[§8-2] 자료: 목록 ${x.items.length}종목 중 시세 있음 ${h.stocks.length}, 폐지 종목 중 시세 있음 ${withPx}, 거래량 0 행(버림) ${x.volZero}, 0% 처리 ${nZero}, 제외(스팩·리츠·명시) ${k.excluded.size}: ${[...k.excluded].slice(0, 12).map((c) => `${c} ${k.nameOf.get(c)}`).join(", ")}`);
+    // §8-3 유니버스
+    const sigMes = E.monthEndIdx.filter((c) => c >= 253);
+    const sizes = sigMes.map((c) => E.rank200(c).list.length), delSet = new Set(del.map((it) => it.code));
+    let delMonths = 0; for (const c of sigMes) for (const s of E.rank200(c).list) if (delSet.has(s.code) && s.last < h.dataEnd) delMonths++;
+    console.log(`\n[§8-3] 유니버스 U(t): 신호 월말 ${sigMes.length}개 크기 최소 ${Math.min(...sizes)} · 최대 ${Math.max(...sizes)} (200 아닌 달 ${sizes.filter((z) => z !== HSIG_UNIV_N).length}) | 기간 중 폐지된 종목이 U에 든 종목·월 ${delMonths} | 시장 요인 이음: ${HSIG_SPLICE_LAST_K200} ${f2((h.bhRet.get(HSIG_SPLICE_LAST_K200) ?? NaN) * 100)}%(코스피200) · 다음 거래일 ${CAL[CAL.indexOf(HSIG_SPLICE_LAST_K200) + 1]} ${f2((h.bhRet.get(CAL[CAL.indexOf(HSIG_SPLICE_LAST_K200) + 1]) ?? NaN) * 100)}%(069500) | 시장 요인 결측 거래일 ${CAL.filter((d, i) => i > 0 && !h.bhRet.has(d)).length}`);
+    console.log(`  예: ${[sigMes[0], sigMes[Math.floor(sigMes.length / 2)], sigMes[sigMes.length - 1]].map((c) => `${CAL[c]} 1~3위 ${E.rank200(c).list.slice(0, 3).map((s) => k.nameOf.get(s.code)).join("·")} · 200위 60일 평균 거래대금 ${f2((E.rank200(c).list[199]?.mcapRow[E.rank200(c).list[199].idx.get(CAL[c]) as number] ?? NaN) / 1e8)}억`).join(" | ")}`);
+    // §8-4 시작일
+    for (const sg of sigs) { const c0 = E.startOf(sg.def, false); console.log(`[§8-4] ${sg.id} 첫 신호일 ${CAL[c0]} · 첫 체결 ${CAL[c0 + 1]}`); }
+    // §8-5 신호 독립 재계산(날짜 문자열 기반)
+    const meList = sigMes.filter((_, i) => i % Math.max(1, Math.floor(sigMes.length / HSIG_RECALC_MONTHS)) === 0).slice(0, HSIG_RECALC_MONTHS + 2);
+    let chk = 0, bad = 0, selBad = 0;
+    const indepFip = (s: S, d: string): number => { const e = CAL.indexOf(d), days = CAL.slice(e - FIP1_P0.a + 1, e + 1); let n = 0, pos = 0, neg = 0; for (const dd of days) { const pd = CAL[CAL.indexOf(dd) - 1]; const i = s.idx.get(dd), j = s.idx.get(pd); if (i === undefined || j === undefined) continue; const r = s.close[i] / s.close[j] - 1; n++; if (r > 0) pos++; else if (r < 0) neg++; } return n >= FIP1_P0.minA ? (pos - neg) / n : NaN; };
+    const indepRm = (s: S, d: string): number => { const e = CAL.indexOf(d), xs: number[] = [], ys: number[] = []; let lastC = NaN; const cl = new Map<string, number>(); for (let t = 0; t <= e; t++) { const i = s.idx.get(CAL[t]); if (i !== undefined) lastC = s.close[i]; cl.set(CAL[t], lastC); } for (let t = e - B5_RM_P0.start; t <= e - B5_RM_P0.skip; t++) { const dd = CAL[t], pd = CAL[t - 1]; const x0 = h.bhRet.get(dd); if (x0 === undefined || !s.idx.has(dd) || !s.idx.has(pd)) continue; xs.push(x0); ys.push((cl.get(dd) as number) / (cl.get(pd) as number) - 1); } const n = xs.length; if (n < B5_RM_P0.minValid) return NaN; const mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0; for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; } const beta = sxy / sxx, alpha = my - beta * mx; let sse = 0; for (let i = 0; i < n; i++) sse += (ys[i] - alpha - beta * xs[i]) ** 2; const sd = Math.sqrt(sse / (n - 1)); return sd > 0 ? (Math.sqrt(n) * alpha) / sd : NaN; };
+    for (const c of meList) {
+      const U = E.rank200(c).list, d = CAL[c];
+      const ef = E.fipList(c, FIP1_P0), mf = new Map(ef.map((z) => [z.code, z.x])), er = E.rmSorted(c, B5_RM_P0), mr = new Map(er.map((z) => [z.code, z.sc]));
+      const fipI: { code: string; x: number }[] = [], rmI: { code: string; x: number }[] = [];
+      for (const s of U) {
+        const a = indepFip(s, d), b = mf.get(s.code) ?? NaN; chk++; if (!(Number.isNaN(a) && Number.isNaN(b)) && !(Math.abs(a - b) <= HSIG_RECALC_TOL)) bad++; if (Number.isFinite(a)) fipI.push({ code: s.code, x: a });
+        const a2 = indepRm(s, d), b2 = mr.get(s.code) ?? NaN; chk++; if (!(Number.isNaN(a2) && Number.isNaN(b2)) && !(Math.abs(a2 - b2) <= HSIG_RECALC_TOL * Math.max(1, Math.abs(a2)))) bad++; if (Number.isFinite(a2)) rmI.push({ code: s.code, x: a2 });
+      }
+      const rk = new Map(U.map((s, i) => [s.code, i]));
+      const top = (a: { code: string; x: number }[], n: number): string => [...a].sort((p, q) => q.x - p.x || (rk.get(p.code) as number) - (rk.get(q.code) as number)).slice(0, n).map((z) => z.code).sort().join();
+      if (top(fipI, FIP1_P0.n) !== ef.slice(0, FIP1_P0.n).map((z) => z.code).sort().join()) selBad++;
+      if (top(rmI, B5_RM_P0.n) !== er.slice(0, B5_RM_P0.n).map((z) => z.code).sort().join()) selBad++;
+    }
+    console.log(`[§8-5] 신호 독립 재계산: 월말 ${meList.length}개 × U 종목 × 2신호 = ${chk}값, 불일치 ${bad} | 상위 선정(FIP1 30·RM1 20) 불일치 ${selBad} → ${bad === 0 && selBad === 0 ? "통과" : "실패"}`);
+    // §8-6 유니버스 독립 재계산
+    let ub = 0; const umes = sigMes.filter((_, i) => i % Math.max(1, Math.floor(sigMes.length / HSIG_UNIV_RECALC_MONTHS)) === 0).slice(0, HSIG_UNIV_RECALC_MONTHS);
+    for (const c of umes) {
+      const d = CAL[c], e = c, days = CAL.slice(e - HSIG_TV_WINDOW + 1, e + 1), m = k.membAt(d);
+      // 0% 처리는 수정 종가를 바꾸므로 거래대금은 처리 전 값(tv = 받은 수정 종가 × 수정 거래량)으로 계산 — 엔진 순위 값과 같은 기준
+      const cand2 = h.stocks.filter((s) => s.idx.has(d) && m?.get(s.code) === "KOSPI" && !k.excluded.has(s.code)).map((s) => ({ code: s.code, v: days.reduce((a, dd) => { const i = s.idx.get(dd); return a + (i === undefined ? 0 : s.tv[i]); }, 0) / HSIG_TV_WINDOW })).sort((p, q) => q.v - p.v || (p.code < q.code ? -1 : 1));
+      const A = new Set(cand2.slice(0, HSIG_UNIV_N).map((z) => z.code)), B = E.rank200(c).list.map((s) => s.code);
+      if (B.length !== A.size || B.some((x2) => !A.has(x2))) ub++;
+    }
+    console.log(`[§8-6] 유니버스 독립 재계산: 월말 ${umes.length}개 중 불일치 ${ub} → ${ub === 0 ? "통과" : "실패"}`);
+    console.log(`\n외부 요청 0 | 성과 미계산 | 시험 번호 없음`);
+    return;
+  }
+
+  // ---- 검증 실행(hsigrun) / 2011~2026 같은 방식(hsigmain) ----
+  const holdSamplesOf = (def: Strat<any>, cS: number, run: RebalRun): number[] => { const days = E.sigDays(def, false).filter((c) => c >= cS); const out: number[] = []; for (const t of [...run.trades, ...run.open]) out.push(Math.max(1, days.filter((d) => d > t.entryC - 1 && d <= t.exitC - 1).length)); return out; }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const randomS = (def: Strat<any>, P: any, cS: number, rng: () => number, ordersByDay: Map<number, number>, hold: number[]): RebalRun => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const days = E.sigDays(def, false).filter((c) => c >= cS), jOf = new Map(days.map((c, j) => [c, j])), exp = new Map<string, number>();
+    return rebalSim(E.env(cS), { slipOf: (code, c) => def.slip(code, c, 1), vanish: def.vanish, vanishLoss: def.vanishLoss }, {
+      isSignal: (c) => jOf.has(c),
+      targetsAt: (c) => {
+        const j = jOf.get(c) as number;
+        for (const [code, e] of [...exp]) if (e <= j) exp.delete(code);
+        const kk = ordersByDay.get(c) ?? 0;
+        if (kk > 0) { const pl = def.pool(c, P).filter((code) => !exp.has(code)); for (let a = 0; a < Math.min(kk, pl.length); a++) { const m = a + Math.floor(rng() * (pl.length - a)); [pl[a], pl[m]] = [pl[m], pl[a]]; exp.set(pl[a], j + hold[Math.floor(rng() * hold.length)]); } }
+        return new Map([...exp.keys()].map((code) => [code, def.wOf(P)] as [string, number]));
+      },
+      stockOf: (code) => h.byCode.get(code),
+    }, { lag: 1 });
+  };
+  const ewOf = (cS: number): Ser => { // 유니버스 동일 비중(월말 U(t), 비용 없음, 정보용)
+    const sig = E.monthEndIdx.filter((c) => c >= cS), dates: string[] = [], ret: number[] = [];
+    let mem: S[] = [];
+    for (let c = cS + 1; c < h.nCal; c++) { // 신호일 다음 거래일 종가에 바꿔 담고 그다음 날부터 수익(신호 체결과 같은 시점)
+      let s0 = 0, n = 0; for (const s of mem) { const i = s.idx.get(CAL[c]); const j = s.idx.get(CAL[c - 1]); n++; if (i !== undefined && j !== undefined) s0 += s.close[i] / s.close[j] - 1; }
+      dates.push(CAL[c]); ret.push(n ? (s0 / n) * 100 : 0);
+      if (sig.includes(c - 1)) mem = E.rank200(c - 1).list;
+    }
+    return { dates, ret };
+  };
+  const wins = (from: string): [string, Win][] => holdout ? [["연속", { from, to: "9999-12-31" }], ["구간 1", { from, to: HSIG_W1_TO }], ["구간 2", { from: HSIG_W2_FROM, to: "9999-12-31" }]] : [["연속", { from, to: "9999-12-31" }], ["2011-02~2016", { from, to: "2016-12-31" }], ["2017~2021", { from: "2017-01-01", to: "2021-12-31" }], ["2022~", { from: "2022-01-01", to: "9999-12-31" }]];
+  const verdict: string[] = [];
+  for (const sg of sigs) {
+    const cS = E.startOf(sg.def, false), from = CAL[cS + 1], W = wins(from);
+    const base = E.runS(sg.def, sg.P0, cS, null, { lag: 1, detail: true }), lag2 = E.runS(sg.def, sg.P0, cS, null, { lag: 2 });
+    const hold = holdSamplesOf(sg.def, cS, base), ob = new Map<number, number>(); for (const c of base.entryCs) ob.set(c - 1, (ob.get(c - 1) ?? 0) + 1);
+    const rng = mulberry32(HSIG_SEED), draws: number[][] = [];
+    for (let i = 0; i < HSIG_DRAWS; i++) { const r = randomS(sg.def, sg.P0, cS, rng, ob, hold); draws.push(W.map(([, w]) => h.st(r, w).cagr)); }
+    const med = (j: number): number => { const a = draws.map((x) => x[j]).sort((p, q) => p - q); return a[Math.floor(a.length / 2)]; };
+    const q95 = (j: number): number => { const a = draws.map((x) => x[j]).sort((p, q) => p - q); return a[Math.floor(a.length * 0.95)]; };
+    const sts = W.map(([, w]) => h.st(base, w)), pct = (draws.filter((x) => x[0] < sts[0].cagr).length / draws.length) * 100;
+    const ew = ewOf(cS), bench = holdout ? (extra as NonNullable<typeof extra>).k200 : h.bhP;
+    console.log(`\n##### ${sg.id} — ${holdout ? "2001~2010" : "2011~2026"} 거래대금 상위 200 유니버스 | 첫 신호 ${CAL[cS]} · 첫 체결 ${from} | 진입 ${base.entryCs.filter((c) => CAL[c] >= from).length}건 #####`);
+    console.log(`| 구간 | ${sg.id} CAGR / MDD | 무작위 중앙값 · 95분위 | 하루 지연 CAGR / MDD | 유니버스 동일 비중 CAGR / MDD | 초과 CAGR(대 동일 비중) | ${holdout ? "코스피200 지수" : "069500"} CAGR / MDD |\n|---|---|---|---|---|---|---|`);
+    W.forEach(([nm, w], j) => { const l2 = h.st(lag2, w), e2 = h.st(ew, w), b2 = h.st(bench, w); console.log(`| ${nm} ${w.from}~${w.to > h.dataEnd ? h.dataEnd : w.to} | ${f2(sts[j].cagr)} / ${f2(sts[j].mdd)} | ${f2(med(j))} · ${f2(q95(j))} | ${f2(l2.cagr)} / ${f2(l2.mdd)} | ${f2(e2.cagr)} / ${f2(e2.mdd)} | ${f2(sts[j].cagr - e2.cagr)} | ${f2(b2.cagr)} / ${f2(b2.mdd)} |`); });
+    const p1 = pct >= HSIG_PCT_MIN, p2 = W.slice(1).every((_, j) => sts[j + 1].cagr > med(j + 1));
+    console.log(`무작위 대조(F 방식 ${HSIG_DRAWS}회, 시드 ${HSIG_SEED}): 연속 백분위 **${f2(pct)}**(기준 ≥ ${HSIG_PCT_MIN}) · 최소 ${f2(Math.min(...draws.map((x) => x[0])))} · 최대 ${f2(Math.max(...draws.map((x) => x[0])))} | 구간별 신호 − 무작위 중앙값: ${W.slice(1).map(([nm], j) => `${nm} ${f2(sts[j + 1].cagr - med(j + 1))}%p`).join(" · ")}`);
+    if (holdout) { const v = p1 && p2 ? "확인" : "미확인"; verdict.push(`${sg.id}: P1 ${p1 ? "O" : "X"}(백분위 ${f2(pct)}) · P2 ${p2 ? "O" : "X"} → **${v}**`); console.log(`주 판정(사전등록 §6): P1 ${p1 ? "O" : "X"} · P2 ${p2 ? "O" : "X"} → **${v}**`); }
+    console.log(`이웃값(정보용, 연속 CAGR / MDD): ${sg.nbs.map(([lb, ch]) => { const r = E.runS(sg.def, { ...sg.P0, ...ch }, cS, null, { lag: 1 }); const x = h.st(r, W[0][1]); return `${lb} ${f2(x.cagr)} / ${f2(x.mdd)}`; }).join(" | ")}`);
+    console.log(`연 회전율 ${f2(sts[0].turnover)}% · 비용 합계 ${f2(sts[0].cost)}% · 평균 보유 ${f2(sts[0].avgN)}종목 | 연도별 수익(신호 − 동일 비중 %p): ${[...new Set(base.dates.filter((d) => d >= from).map((d) => d.slice(0, 4)))].map((y) => `${y} ${f2(h.yearRet(base, Number(y)))}(${f2(h.yearRet(base, Number(y)) - h.yearRet(ew, Number(y)))})`).join(" · ")}`);
+  }
+  if (holdout) console.log(`\n=== [HSIG] 주 판정 요약 ===\n${verdict.join("\n")}`);
+  else console.log(`\n(기존 K200P 판본 참고: FIP1 9.22 / 53.85 · RM1 7.82 / 68.57 — 시험 365·294 재생성 값, 다중 검정 보정 연구)`);
+  console.log(`\n외부 요청 0 | 시험 번호 없음(확인 검증, 누적 536에 더하지 않음)`);
+}

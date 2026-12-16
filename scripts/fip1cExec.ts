@@ -83,7 +83,7 @@ export function fip1cExecRun(x: ExecCtx): void {
   console.log("수량 규칙 = Math.round(계좌 금액 × 계좌 대비 비중 ÷ 신호일 원주가 종가)(운영 화면과 같음), 체결 = 다음 거래일 종가, 매달 같은 금액으로 다시 맞춤. 비교 = 같은 비중을 소수 주로 정확히 맞춘 계좌.");
 
   // ---- 2. 금액 규모별 반올림: 비중 오차·현금·0주·초과 지출·성과 차이 ----
-  type MonthRec = { c: number; l1: number; maxErr: number; cash: number; zero: number; over: boolean; rInt: number | null; rIdeal: number | null; orders: number; buys: number; sells: number; small: number; sh: Map<string, number> };
+  type MonthRec = { c: number; l1: number; maxErr: number; cash: number; cashSig: number; zero: number; over: boolean; rInt: number | null; rIdeal: number | null; orders: number; buys: number; sells: number; small: number; sh: Map<string, number> };
   const bySize = new Map<number, MonthRec[]>();
   let staleSig = 0, staleExec = 0;
   for (const S of X.sizes) {
@@ -93,7 +93,7 @@ export function fip1cExecRun(x: ExecCtx): void {
       const c = sigC[k], e = c + 1, e2 = k + 1 < sigC.length ? sigC[k + 1] + 1 : null;
       const w = tgtOf(c);
       const sh = new Map<string, number>();
-      let invested = 0, l1 = 0, maxErr = 0, zero = 0, gInt = 0, gIdeal = 0, okRet = e2 !== null;
+      let invested = 0, invSig = 0, l1 = 0, maxErr = 0, zero = 0, gInt = 0, gIdeal = 0, okRet = e2 !== null;
       for (const [code, wt] of w) {
         const ps = rawAt(code, c), pe = rawAt(code, e);
         if (S === X.sizes[0]) { if (ps.stale) staleSig++; if (pe.stale) staleExec++; }
@@ -101,7 +101,7 @@ export function fip1cExecRun(x: ExecCtx): void {
         sh.set(code, q);
         if (q === 0) zero++;
         const cost = q * (pe.px ?? 0);
-        invested += cost;
+        invested += cost; invSig += q * (ps.px ?? 0);
         const err = Math.abs(cost / S - wt);
         l1 += err; maxErr = Math.max(maxErr, err);
         if (e2 !== null) {
@@ -122,7 +122,7 @@ export function fip1cExecRun(x: ExecCtx): void {
           if (Math.abs(d) * px < X.smallOrderFrac * S) small++;
         }
       }
-      recs.push({ c, l1: l1 / 2, maxErr, cash: cash / S, zero, over: cash < 0, rInt: okRet ? (gInt + cash) / S - 1 : null, rIdeal: okRet ? gIdeal + (1 - sumW(w)) - 1 : null, orders, buys, sells, small, sh });
+      recs.push({ c, l1: l1 / 2, maxErr, cash: cash / S, cashSig: (S - invSig) / S, zero, over: cash < 0, rInt: okRet ? (gInt + cash) / S - 1 : null, rIdeal: okRet ? gIdeal + (1 - sumW(w)) - 1 : null, orders, buys, sells, small, sh });
       prevSh = sh;
     }
     bySize.set(S, recs);
@@ -131,14 +131,14 @@ export function fip1cExecRun(x: ExecCtx): void {
 
   const winOf = (recs: MonthRec[], from: string): MonthRec[] => recs.filter((r) => CAL[r.c] >= from);
   const sizeTable = (title: string, from: string): void => {
-    console.log(`\n${title}\n| 계좌 | 월 수 | 비중 오차(½·Σ|실제−목표|) 평균 / 95% / 최대 %p | 종목당 최대 오차 평균 %p | 현금 평균 % (최소~최대) | 0주 종목 월평균(최대) | 초과 지출 달 | 월 수익 차이 평균 × 12 %p | 추적 오차(연) %p | 소수 주 CAGR % | 정수 주 CAGR % |\n|---|---|---|---|---|---|---|---|---|---|---|`);
+    console.log(`\n${title}\n| 계좌 | 월 수 | 비중 오차(½·Σ|실제−목표|) 평균 / 95% / 최대 %p | 종목당 최대 오차 평균 %p | 현금 평균 % (최소~최대, 체결일 종가) | 현금 평균 % (최소~최대, 신호일 종가 = 반올림만) | 0주 종목 월평균(최대) | 초과 지출 달(체결일 / 신호일 종가) | 월 수익 차이 평균 × 12 %p | 추적 오차(연) %p | 소수 주 CAGR % | 정수 주 CAGR % |\n|---|---|---|---|---|---|---|---|---|---|---|---|`);
     for (const S of X.sizes) {
       const rs = winOf(bySize.get(S) as MonthRec[], from), rr = rs.filter((r) => r.rInt !== null && r.rIdeal !== null);
       const diff = rr.map((r) => (r.rInt as number) - (r.rIdeal as number));
       const yrs = rr.length / 12;
       const cg = (k: "rInt" | "rIdeal"): number => (Math.pow(rr.reduce((a, r) => a * (1 + (r[k] as number)), 1), 1 / yrs) - 1) * 100;
-      const cs = rs.map((r) => r.cash * 100);
-      console.log(`| ${manwon(S)} | ${rs.length} | ${f2(avg(rs.map((r) => r.l1 * 100)))} / ${f2(pctl(rs.map((r) => r.l1 * 100), 0.95))} / ${f2(Math.max(...rs.map((r) => r.l1 * 100)))} | ${f2(avg(rs.map((r) => r.maxErr * 100)))} | ${f2(avg(cs))} (${f2(Math.min(...cs))}~${f2(Math.max(...cs))}) | ${f2(avg(rs.map((r) => r.zero)))} (${Math.max(...rs.map((r) => r.zero))}) | ${rs.filter((r) => r.over).length} | ${f2(avg(diff) * 12 * 100)} | ${f2(sdv(diff) * Math.sqrt(12) * 100)} | ${f2(cg("rIdeal"))} | ${f2(cg("rInt"))} |`);
+      const cs = rs.map((r) => r.cash * 100), cg2 = rs.map((r) => r.cashSig * 100), lo = rs.reduce((a, b) => (b.cash < a.cash ? b : a));
+      console.log(`| ${manwon(S)} | ${rs.length} | ${f2(avg(rs.map((r) => r.l1 * 100)))} / ${f2(pctl(rs.map((r) => r.l1 * 100), 0.95))} / ${f2(Math.max(...rs.map((r) => r.l1 * 100)))} | ${f2(avg(rs.map((r) => r.maxErr * 100)))} | ${f2(avg(cs))} (${f2(Math.min(...cs))}[${CAL[lo.c + 1]}]~${f2(Math.max(...cs))}) | ${f2(avg(cg2))} (${f2(Math.min(...cg2))}~${f2(Math.max(...cg2))}) | ${f2(avg(rs.map((r) => r.zero)))} (${Math.max(...rs.map((r) => r.zero))}) | ${rs.filter((r) => r.over).length} / ${rs.filter((r) => r.cashSig < 0).length} | ${f2(avg(diff) * 12 * 100)} | ${f2(sdv(diff) * Math.sqrt(12) * 100)} | ${f2(cg("rIdeal"))} | ${f2(cg("rInt"))} |`);
     }
   };
   sizeTable(`[반올림 효과 — 전체 ${CAL[sigC[0]]}~${CAL[sigC[sigC.length - 1]]}] (성과 열은 다음 신호의 체결일까지 보유한 달만, 비용 제외 가격 수익)`, "0000");

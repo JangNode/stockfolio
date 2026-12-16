@@ -1464,7 +1464,7 @@ jobs:
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && startsWith(inputs.only, 'h01probe') }}
         run: npx tsx --conditions=react-server scripts/probe-holdout-2001.ts
         env:
-          H01_PART: ${{ inputs.only == 'h01probe2' && '2' || inputs.only == 'h01probe3' && '3' || inputs.only == 'h01probe4' && '4' || '1' }}
+          H01_PART: ${{ inputs.only == 'h01probe2' && '2' || inputs.only == 'h01probe3' && '3' || inputs.only == 'h01probe4' && '4' || inputs.only == 'h01probe5' && '5' || '1' }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}

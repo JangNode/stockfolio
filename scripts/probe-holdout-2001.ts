@@ -185,7 +185,31 @@ async function part4(): Promise<void> {
   console.log(`\n호출: 웹(KIND) ${calls.krx} · KIS ${calls.kis} | 저장 0`);
 }
 
+/** 5차 점검(H01_PART=5, 위성 신호 검증 사전등록 전): KIS 수정 시세에서 거래량도 수정되는지(삼성전자 2018-05-04 50:1 분할 전후, 수정/원 두 번),
+ *  코스피200 지수(KIS 업종 2001) 2000-01 깊이, 069500 상장 첫날, KRX 2010-12-30 코스피 목록 수. */
+async function part5(): Promise<void> {
+  console.log("=== P. KIS 수정 시세의 거래량 수정 여부(005930 2018-04-26~2018-05-10) ===");
+  const q = async (code: string, s0: string, e0: string, adj: string): Promise<Row[]> => (((await kis("inquire-daily-itemchartprice", "FHKST03010100", { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_DATE_1: s0, FID_INPUT_DATE_2: e0, FID_PERIOD_DIV_CODE: "D", FID_ORG_ADJ_PRC: adj }))?.output2 as Row[] | undefined) ?? []).filter((r) => r.stck_bsop_date);
+  const a = await q("005930", "20180426", "20180510", "0"), b = await q("005930", "20180426", "20180510", "1"), mb = new Map(b.map((r) => [r.stck_bsop_date, r]));
+  console.log("  | 날짜 | 수정 종가 | 원 종가 | 수정 거래량 | 원 거래량 | 수정 거래대금 | 원 거래대금 | 수정종가×수정거래량 ÷ 거래대금 |\n  |---|---|---|---|---|---|---|---|");
+  for (const r of a.sort((x, y) => (x.stck_bsop_date < y.stck_bsop_date ? -1 : 1))) { const o = mb.get(r.stck_bsop_date); console.log(`  | ${r.stck_bsop_date} | ${r.stck_clpr} | ${o?.stck_clpr ?? "-"} | ${r.acml_vol} | ${o?.acml_vol ?? "-"} | ${r.acml_tr_pbmn} | ${o?.acml_tr_pbmn ?? "-"} | ${(num(r.stck_clpr) * num(r.acml_vol) / num(r.acml_tr_pbmn)).toFixed(3)} |`); }
+  console.log("\n=== Q. 2001년 수정 시세 거래량·거래대금(005930 2001-01-02~01-10, 수정/원) ===");
+  const c = await q("005930", "20010102", "20010110", "0"), d = await q("005930", "20010102", "20010110", "1"), md = new Map(d.map((r) => [r.stck_bsop_date, r]));
+  for (const r of c.sort((x, y) => (x.stck_bsop_date < y.stck_bsop_date ? -1 : 1))) { const o = md.get(r.stck_bsop_date); console.log(`  ${r.stck_bsop_date}: 수정 ${r.stck_clpr}×${r.acml_vol}(대금 ${r.acml_tr_pbmn}) · 원 ${o?.stck_clpr}×${o?.acml_vol}(대금 ${o?.acml_tr_pbmn}) · 수정종가×수정량 ÷ 대금 ${(num(r.stck_clpr) * num(r.acml_vol) / num(r.acml_tr_pbmn)).toFixed(3)}`); }
+  console.log("\n=== R. 코스피200 지수(KIS 업종 2001) 2000-01 깊이, 069500 첫 행 ===");
+  for (const [s0, e0] of [["19991201", "20000131"], ["20000101", "20000315"]] as const) {
+    const j = await kis("inquire-daily-indexchartprice", "FHKUP03500100", { FID_COND_MRKT_DIV_CODE: "U", FID_INPUT_ISCD: "2001", FID_INPUT_DATE_1: s0, FID_INPUT_DATE_2: e0, FID_PERIOD_DIV_CODE: "D" });
+    const rows = ((j?.output2 as Row[] | undefined) ?? []).map((x) => x.stck_bsop_date).filter(Boolean).sort();
+    console.log(`  ${s0}~${e0}: ${rows.length}행 ${rows[0] ?? "-"}~${rows[rows.length - 1] ?? "-"}`);
+  }
+  const e = await q("069500", "20021001", "20021031", "1"); console.log(`  069500 2002-10: ${e.length}행, 첫 ${e.map((r) => r.stck_bsop_date).sort()[0] ?? "-"}`);
+  console.log("\n=== S. KRX 2010-01-04·2010-12-30 코스피 목록 ===");
+  for (const dd of ["20100104", "20101230"]) { const r = await krx("sto/stk_bydd_trd", dd); console.log(`  ${dd}: ${r.rows.length}행, 보통주(코드 끝 0) ${r.rows.filter((x) => x.ISU_CD?.slice(-1) === "0").length}`); }
+  console.log(`\n호출: KRX ${calls.krx} · KIS ${calls.kis} | 저장 0`);
+}
+
 async function main(): Promise<void> {
+  if (process.env.H01_PART === "5") { await part5(); return; }
   if (process.env.H01_PART === "4") { await part4(); return; }
   if (process.env.H01_PART === "2") { await part2(); return; }
   if (process.env.H01_PART === "3") { await part3(); return; }

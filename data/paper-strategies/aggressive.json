@@ -1,7 +1,7 @@
 {
   "label": "모멘텀 집중 추종형",
-  "rationale": "주간 백테스트가 예정보다 늦게(12/14 KST 17:53) 재계산됐습니다. cap5000·2016~ 기준 ma_cross CAGR +7.9%(MDD 53.3%, 승률 33.7%, 손익비 3.97:1), peg_lynch +7.4%(승률 74.9%)로 지난주(12/7, ma_cross +7.7%·peg_lynch +7.2%)보다 소폭 개선됐고 reversal_breakout_v2는 이번에도 -23.7%로 여전히 부진해 제외를 유지합니다. 추세에 큰 변화가 없어 공격형은 ma_cross+peg_lynch 구성과 기존 조건(5종목, 회당 30%, 손절 12%·익절 30%, 진입 -2%~37%, 후보 풀 10개)을 그대로 유지합니다.",
-  "generated_at": "2026-12-15T05:11:00Z",
+  "rationale": "지난 재생성(12/15, #516) 이후 저장소에 FIP1C 전략(#517~#521: 별도 KIS 모의투자 엔진·테이블)이 추가됐지만, source_rule_types나 lib/paperStrategy.ts 스키마는 변경이 없어 이 전략 조건과 무관합니다. 주간 백테스트도 12/14 배치(ma_cross CAGR +7.9%·peg_lynch +7.4%)가 최신이며 다음 재계산은 12/21(월)입니다. 새로운 판단 근거가 없어 공격형은 ma_cross+peg_lynch 구성과 기존 조건(5종목, 회당 30%, 손절 12%·익절 30%, 진입 -2%~37%, 후보 풀 10개)을 그대로 유지합니다.",
+  "generated_at": "2026-12-16T05:11:00Z",
   "entry_conditions": {
     "source_rule_types": ["ma_cross", "peg_lynch"],
     "min_signal_return_pct": -2,

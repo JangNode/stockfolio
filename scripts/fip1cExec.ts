@@ -74,13 +74,19 @@ export function fip1cExecRun(x: ExecCtx): void {
     for (const [code, v] of coreAt.get(c) ?? []) w.set(code, (w.get(code) ?? 0) + v * B5_CORE_W);
     return w;
   };
+  /** 화면 카드와 같은 줄 단위(코어 줄·FIP1 줄): 같은 종목이 두 슬리브에 있으면 줄마다 따로 반올림한 뒤 더한다(Fip1cCandidates.tsx와 같음). */
+  const rowsOf = (c: number): { sleeve: "core" | "fip1"; code: string; w: number }[] => [
+    ...[...(coreAt.get(c) ?? [])].sort((a, b) => b[1] - a[1]).map(([code, v]) => ({ sleeve: "core" as const, code, w: v * B5_CORE_W })),
+    ...[...(tg.get(c) as Map<string, number>)].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([code, v]) => ({ sleeve: "fip1" as const, code, w: v * (1 - B5_CORE_W) })),
+  ];
+  const sharesOf = (S: number, c: number): Map<string, number> => { const sh = new Map<string, number>(); for (const r of rowsOf(c)) sh.set(r.code, (sh.get(r.code) ?? 0) + shares(S, r.w, rawAt(r.code, c).px)); return sh; };
   const rawAt = (code: string, c: number): { px: number | null; stale: boolean } => { const s = h.byCode.get(code); if (!s) return { px: null, stale: true }; const i = rowLe(h, s, c); return i === undefined ? { px: null, stale: true } : { px: s.raw[i], stale: s.dates[i] !== CAL[c] }; };
   const adjAt = (code: string, c: number): number | null => { const s = h.byCode.get(code); if (!s) return null; const i = rowLe(h, s, c); return i === undefined ? null : s.close[i]; };
   const sumW = (w: Map<string, number>): number => [...w.values()].reduce((a, b) => a + b, 0);
   let coreMiss = 0;
   for (const c of sigC) if (!coreAt.has(c) && CAL[c] >= "2011-01-31") coreMiss++;
   console.log(`\n=== [FEXEC] FIP1C 실전 준비 점검(정보용, 판정 없음) | 첫 신호일 ${CAL[sigC[0]]}, 마지막 신호일 ${CAL[sigC[sigC.length - 1]]}(체결 ${CAL[sigC[sigC.length - 1] + 1]}), 신호 ${sigC.length}개 | 코어 비중 없는 신호일 ${coreMiss}개 | 목표 비중 합 범위 ${f2(Math.min(...sigC.map((c) => sumW(tgtOf(c)))) * 100)}~${f2(Math.max(...sigC.map((c) => sumW(tgtOf(c)))) * 100)}% ===`);
-  console.log("수량 규칙 = Math.round(계좌 금액 × 계좌 대비 비중 ÷ 신호일 원주가 종가)(운영 화면과 같음), 체결 = 다음 거래일 종가, 매달 같은 금액으로 다시 맞춤. 비교 = 같은 비중을 소수 주로 정확히 맞춘 계좌.");
+  console.log("수량 규칙 = Math.round(계좌 금액 × 계좌 대비 비중 ÷ 신호일 원주가 종가)를 화면처럼 코어 줄·FIP1 줄마다 따로 계산해 종목별로 더함(운영 화면과 같음), 체결 = 다음 거래일 종가, 매달 같은 금액으로 다시 맞춤. 비교 = 같은 비중을 소수 주로 정확히 맞춘 계좌.");
 
   // ---- 2. 금액 규모별 반올림: 비중 오차·현금·0주·초과 지출·성과 차이 ----
   type MonthRec = { c: number; l1: number; maxErr: number; cash: number; cashSig: number; zero: number; over: boolean; rInt: number | null; rIdeal: number | null; orders: number; buys: number; sells: number; small: number; sh: Map<string, number> };
@@ -92,13 +98,12 @@ export function fip1cExecRun(x: ExecCtx): void {
     for (let k = 0; k < sigC.length; k++) {
       const c = sigC[k], e = c + 1, e2 = k + 1 < sigC.length ? sigC[k + 1] + 1 : null;
       const w = tgtOf(c);
-      const sh = new Map<string, number>();
+      const sh = sharesOf(S, c);
       let invested = 0, invSig = 0, l1 = 0, maxErr = 0, zero = 0, gInt = 0, gIdeal = 0, okRet = e2 !== null;
       for (const [code, wt] of w) {
         const ps = rawAt(code, c), pe = rawAt(code, e);
         if (S === X.sizes[0]) { if (ps.stale) staleSig++; if (pe.stale) staleExec++; }
-        const q = shares(S, wt, ps.px);
-        sh.set(code, q);
+        const q = sh.get(code) ?? 0;
         if (q === 0) zero++;
         const cost = q * (pe.px ?? 0);
         invested += cost; invSig += q * (ps.px ?? 0);
@@ -169,13 +174,13 @@ export function fip1cExecRun(x: ExecCtx): void {
   }
 
   // ---- 5. 마지막 신호일 종목표: 1주 가격, 금액별 수량·실제 비중, 거래대금 대비 주문 비율 ----
-  const lw = tgtOf(last);
-  console.log(`\n[마지막 신호일 ${CAL[last]}(체결 ${CAL[last + 1]}) 목표표 — 수량 = Math.round(금액 × 비중 ÷ 신호일 종가), 실제 비중 = 수량 × 신호일 종가 ÷ 금액, 주문/거래대금 = 1억 원 계좌의 목표 금액 ÷ 60일 평균 거래대금]\n| 종목 | 계좌 대비 비중 % | 신호일 종가 | ${X.sizes.map((S) => `${manwon(S)} 수량(실제 %)`).join(" | ")} | 60일 평균 거래대금(억원) | 주문/거래대금 % |\n|---|---|---|${X.sizes.map(() => "---").join("|")}|---|---|`);
-  for (const [code, wt] of [...lw].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
-    const px = rawAt(code, last).px as number, s = h.byCode.get(code) as S, tv = tvAvg(h, s, last);
-    console.log(`| ${nm(code)}(${code}) | ${f2(wt * 100)} | ${won(px)} | ${X.sizes.map((S) => { const q = shares(S, wt, px); return `${q}(${f2(((q * px) / S) * 100)})`; }).join(" | ")} | ${f2(tv / 1e8)} | ${(((wt * X.liqSize) / tv) * 100).toFixed(4)} |`);
+  const lr = rowsOf(last);
+  console.log(`\n[마지막 신호일 ${CAL[last]}(체결 ${CAL[last + 1]}) 목표표 — 화면 카드와 같은 줄(코어·FIP1), 수량 = Math.round(금액 × 비중 ÷ 신호일 종가), 실제 비중 = 수량 × 신호일 종가 ÷ 금액, 주문/거래대금 = 1억 원 계좌의 그 줄 목표 금액 ÷ 60일 평균 거래대금]\n| 구분 | 종목 | 계좌 대비 비중 % | 신호일 종가 | ${X.sizes.map((S) => `${manwon(S)} 수량(실제 %)`).join(" | ")} | 60일 평균 거래대금(억원) | 주문/거래대금 % |\n|---|---|---|---|${X.sizes.map(() => "---").join("|")}|---|---|`);
+  for (const r of lr) {
+    const px = rawAt(r.code, last).px as number, s = h.byCode.get(r.code) as S, tv = tvAvg(h, s, last);
+    console.log(`| ${r.sleeve === "core" ? "코어" : "FIP1"} | ${nm(r.code)}(${r.code}) | ${f2(r.w * 100)} | ${won(px)} | ${X.sizes.map((S) => { const q = shares(S, r.w, px); return `${q}(${f2(((q * px) / S) * 100)})`; }).join(" | ")} | ${f2(tv / 1e8)} | ${(((r.w * X.liqSize) / tv) * 100).toFixed(4)} |`);
   }
-  for (const S of X.sizes) { let inv = 0; for (const [code, wt] of lw) { const px = rawAt(code, last).px as number; inv += shares(S, wt, px) * px; } console.log(`${manwon(S)}: 매수 합계 ${won(inv)}(신호일 종가 기준), 남는 현금 ${won(S - inv)}(${f2(((S - inv) / S) * 100)}%)`); }
+  for (const S of X.sizes) { let inv = 0; for (const [code, q] of sharesOf(S, last)) inv += q * (rawAt(code, last).px as number); console.log(`${manwon(S)}: 매수 합계 ${won(inv)}(신호일 종가 기준), 남는 현금 ${won(S - inv)}(${f2(((S - inv) / S) * 100)}%)`); }
 
   // ---- 6. 종가 동시호가 가능성: 목표 금액(1억 원 계좌) ÷ 60일 평균 거래대금, 매달 가장 큰 종목 ----
   const liq = sigC.map((c) => { let mx = 0, code = ""; for (const [cd, wt] of tgtOf(c)) { const s = h.byCode.get(cd); if (!s) continue; const tv = tvAvg(h, s, c); if (!(tv > 0)) continue; const r = (wt * X.liqSize) / tv; if (r > mx) { mx = r; code = cd; } } return { c, mx, code }; });

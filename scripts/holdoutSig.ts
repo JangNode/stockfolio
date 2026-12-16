@@ -201,6 +201,32 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
     return;
   }
 
+  if (mode === "hsiginfo") {
+    // 정보용 진단(판정·정의 변경 없음, 검증 재실행 아님): 2001~2010 무작위 중앙값이 유니버스 동일 비중보다 크게 높은 이유 점검.
+    const cS = E.startOf(E.FIP1, false), from = CAL[cS + 1], FULL: Win = { from, to: "9999-12-31" };
+    const sig = new Set(E.monthEndIdx.filter((c) => c >= cS));
+    // (1) 동일 비중 변형: 행 없는 날을 건너뛴 움직임(정지 뒤 재개 등)을 마지막 종가부터 이어 반영, (2) 그중 FIP1 후보군(점수 있는 종목)만
+    const ewVar = (poolOnly: boolean): Ser => { const dates: string[] = [], ret: number[] = []; let mem: S[] = []; const lastPx = new Map<string, number>();
+      for (let c = cS + 1; c < h.nCal; c++) { let s0 = 0, n = 0; for (const st2 of mem) { const i = st2.idx.get(CAL[c]); const lp = lastPx.get(st2.code); n++; if (i !== undefined && lp !== undefined) { s0 += st2.close[i] / lp - 1; lastPx.set(st2.code, st2.close[i]); } } dates.push(CAL[c]); ret.push(n ? (s0 / n) * 100 : 0);
+        if (sig.has(c - 1)) { const L = E.rank200(c - 1).list, pool = poolOnly ? new Set(E.fipList(c - 1, FIP1_P0).map((z) => z.code)) : null; mem = L.filter((st2) => !pool || pool.has(st2.code)); lastPx.clear(); for (const st2 of mem) { const i = st2.idx.get(CAL[c]); if (i !== undefined) lastPx.set(st2.code, st2.close[i]); else { const j = [...st2.dates].reverse().find((d) => d <= CAL[c]); if (j) lastPx.set(st2.code, st2.close[st2.idx.get(j) as number]); } } } }
+      return { dates, ret }; };
+    const a = h.st(ewVar(false), FULL), b = h.st(ewVar(true), FULL);
+    console.log(`[정보] 유니버스 동일 비중 변형(연속 ${from}~): 정지 건너뛴 움직임 반영 ${f2(a.cagr)} / ${f2(a.mdd)} · 그중 FIP1 후보군만 ${f2(b.cagr)} / ${f2(b.mdd)} (검증 표의 동일 비중은 연속 거래일 수익만 셈)`);
+    // (3) 유니버스 종목의 정지(2거래일 이상 행 없음) 뒤 재개 움직임
+    const jumps: { code: string; d0: string; d1: string; r: number }[] = [];
+    const inU = new Set<string>(); for (const c of sig) for (const st2 of E.rank200(c).list) inU.add(st2.code);
+    for (const st2 of h.stocks) { if (!inU.has(st2.code)) continue; for (let i = 1; i < st2.dates.length; i++) { const g = (h.calIdx.get(st2.dates[i]) as number) - (h.calIdx.get(st2.dates[i - 1]) as number); if (g >= 2 && st2.dates[i] > from) { const r = st2.close[i] / st2.close[i - 1] - 1; if (Math.abs(r) > 0.5) jumps.push({ code: st2.code, d0: st2.dates[i - 1], d1: st2.dates[i], r }); } } }
+    jumps.sort((x, y) => Math.abs(y.r) - Math.abs(x.r));
+    console.log(`[정보] 유니버스에 든 적 있는 종목의 정지 뒤 재개 움직임 |수익률| > 50%: ${jumps.length}건(상승 ${jumps.filter((j) => j.r > 0).length} · 하락 ${jumps.filter((j) => j.r < 0).length}) | 큰 순: ${jumps.slice(0, 12).map((j) => `${k.nameOf.get(j.code)}(${j.code}) ${j.d0}→${j.d1} ${f2(j.r * 100)}%`).join(", ")}`);
+    // (4) 신호·무작위 1회의 손익 상위 거래
+    for (const [nm, def, P0] of [["FIP1", E.FIP1, FIP1_P0], ["RM1", E.RM1, B5_RM_P0]] as const) {
+      const r = E.runS(def as Strat<any>, P0, cS, null, { lag: 1, detail: true }); // eslint-disable-line @typescript-eslint/no-explicit-any
+      const tr = [...r.trades, ...r.open].map((t) => ({ t, ret: t.proceeds / t.spend - 1 })).sort((x, y) => y.ret - x.ret);
+      console.log(`[정보] ${nm} 거래 수익률 상위 8: ${tr.slice(0, 8).map((x) => `${k.nameOf.get(x.t.code)} ${CAL[x.t.entryC]}→${CAL[x.t.exitC]} ${f2(x.ret * 100)}%`).join(", ")} | 하위 5: ${tr.slice(-5).map((x) => `${k.nameOf.get(x.t.code)} ${f2(x.ret * 100)}%`).join(", ")}`);
+    }
+    console.log(`\n외부 요청 0 | 정보용 진단(판정 변경 없음)`);
+    return;
+  }
   // ---- 검증 실행(hsigrun) / 2011~2026 같은 방식(hsigmain) ----
   const holdSamplesOf = (def: Strat<any>, cS: number, run: RebalRun): number[] => { const days = E.sigDays(def, false).filter((c) => c >= cS); const out: number[] = []; for (const t of [...run.trades, ...run.open]) out.push(Math.max(1, days.filter((d) => d > t.entryC - 1 && d <= t.exitC - 1).length)); return out; }; // eslint-disable-line @typescript-eslint/no-explicit-any
   const randomS = (def: Strat<any>, P: any, cS: number, rng: () => number, ordersByDay: Map<number, number>, hold: number[]): RebalRun => { // eslint-disable-line @typescript-eslint/no-explicit-any

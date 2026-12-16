@@ -32,6 +32,8 @@ export const KIS_PAPER_RATE_RETRIES = 3;
 export const KIS_PAPER_RATE_RETRY_DELAY_MS = 1_100;
 /** 페이지가 이어질 때 최대 페이지 수(잔고·체결 조회, 페이지당 수십 행) */
 export const KIS_PAPER_MAX_PAGES = 20;
+/** 토큰 만료 시각을 KIS가 알려준 유효 시간보다 이만큼(초) 앞당겨 저장 */
+export const KIS_PAPER_TOKEN_EXPIRY_BUFFER_S = 60;
 /** 저장된 모의 토큰을 다시 쓰는 최소 남은 유효 시간 */
 export const KIS_PAPER_TOKEN_MIN_LEFT_MS = 10 * 60 * 1000;
 /** kis_tokens 표에서 모의 토큰이 쓰는 행 ID(실전 토큰 행 'kis'와 분리) */
@@ -39,6 +41,8 @@ export const KIS_PAPER_TOKEN_ROW_ID = "kis_paper";
 
 /** 모의계좌 기준 금액(사용자 지정). 실제 계좌 금액은 잔고 조회값을 쓰고, 이 값과 다르면 로그·문서로 알린다. */
 export const FIP1C_PAPER_REFERENCE_CAPITAL = 100_000_000;
+/** 실제 평가액이 기준 금액과 이 비율 넘게 다르면 로그에 "기준 금액과 다름"을 남긴다 */
+export const FIP1C_PAPER_REFERENCE_WARN_FRAC = 0.2;
 
 /**
  * 종가 동시호가 매수는 지정가(현재가 × (1 + 이 값), 호가 단위로 올림)로 낸다. 시장가 매수는 상한가 기준으로 증거금을 잡아
@@ -67,6 +71,10 @@ export const FIP1C_PAPER_TIMES = {
   /** 일별 기록은 장 마감 뒤에만(이 시각 이후, 또는 다음 날 09:00 전) */
   dailyFrom: "15:45:00",
 } as const;
+
+/** 지정 시각까지 기다릴 때 다시 확인하는 간격의 상한·하한(ms) */
+export const FIP1C_PAPER_WAIT_POLL_MAX_MS = 30_000;
+export const FIP1C_PAPER_WAIT_POLL_MIN_MS = 200;
 
 /** 시험 주문: 소량 1종목 매수 후 매도(경로 확인용). */
 export const FIP1C_PAPER_TEST = { code: "005930", qty: 1, pollMs: 5_000, pollMax: 24 } as const;

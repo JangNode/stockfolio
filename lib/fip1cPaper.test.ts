@@ -34,12 +34,21 @@ test("모의투자 코드에 실전 주문 경로가 없다(실전 도메인·�
   for (const f of files) {
     const src = readFileSync(join(process.cwd(), f), "utf8");
     // 실전 도메인 주소는 실행 시작 때 가드가 막는지 확인하는 한 줄(scripts/fip1c-paper.ts selfCheckGuard)에만 있다.
-    const realHost = src.split("\n").filter((l) => l.includes("openapi.koreainvestment.com") && !l.includes("assertPaperRequest("));
-    assert.deepEqual(realHost, [], `${f}: 실전 도메인 주소`);
+    const realHost = src.split("\n").filter((l) => l.includes("openapi.koreainvestment.com"));
+    if (f === "scripts/fip1c-paper.ts") {
+      assert.equal(realHost.length, 1, `${f}: 실전 도메인 주소는 가드 자체 점검 한 줄에만`);
+      assert.match(realHost[0], /^\s*assertPaperRequest\("https:\/\/openapi\.koreainvestment\.com:9443\//, `${f}: 가드 자체 점검 줄 형태`);
+      assert.match(src, /function selfCheckGuard\(\): void \{\n  try \{\n    assertPaperRequest\("https:\/\/openapi\.koreainvestment\.com:9443\/[^"]*", "VTTC0802U"\);\n  \} catch \{\n    return;\n  \}\n  throw /, `${f}: selfCheckGuard 형태`);
+    } else assert.deepEqual(realHost, [], `${f}: 실전 도메인 주소`);
     assert.equal(/TTTC\d|CTSC\d/.test(src), false, `${f}: 실전 TR ID`);
     assert.equal(/KIS_APP_KEY|KIS_APP_SECRET|KIS_BASE_URL/.test(src), false, `${f}: 실전 키·주소 환경 변수`);
     assert.equal(/from "@\/lib\/kis"|from "\.\/kis"|lib\/kis\.ts"/.test(src), false, `${f}: 실전 클라이언트 import`);
   }
+  // 네트워크 요청은 lib/kisPaper.ts의 fetch 두 곳뿐이고, 둘 다 리다이렉트를 따라가지 않는다(가드 우회 방지).
+  const kp = readFileSync(join(process.cwd(), "lib/kisPaper.ts"), "utf8");
+  assert.equal(kp.match(/\bfetch\(/g)?.length, 2, "kisPaper.ts fetch 개수");
+  assert.equal(kp.match(/redirect: "error"/g)?.length, 2, "kisPaper.ts redirect: error 개수");
+  assert.equal(kp.match(/assertPaperRequest\(url, /g)?.length, 2, "kisPaper.ts 가드 호출 개수");
 });
 
 test("계좌번호 파싱(숫자 10자리)", () => {

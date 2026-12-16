@@ -13,13 +13,14 @@
 import { assertPaperRequest, allocateBuys, annualizedGapPp, decomposeMonth, fillVsClosePct, forwardReturn, krxTickUp, parseForwardLog, planRebalance, targetShares, type PlanLine } from "@/lib/fip1cPaper";
 import { paperBalance, paperDailyFills, paperOrder, paperOrderableCash, paperPrice, type PaperBalance } from "@/lib/kisPaper";
 import {
-  getSignalByExecDate, hasTradeOrdersBy, insertPaperMonthly, insertPaperOrder, lastOpenDayOfMonth, listPaperDaily, listPaperMonthly, listPaperOrders, normOdno, recordPaperAttempt, updatePaperOrder, upsertPaperDaily, type PaperOrderRow,
+  getSignalByExecDate, hasPaperDaily, hasTradeOrdersBy, insertPaperMonthly, insertPaperOrder, listPaperDaily, listPaperMonthly, listPaperOrders, normOdno, recordPaperAttempt, updatePaperOrder, upsertPaperDaily, type PaperDailySummary, type PaperOrderRow,
 } from "@/lib/fip1cPaperStorage";
 import { assertDbGuard, getDbBytes, getPrevOpenDay, isOpenDay } from "@/lib/fip1cStorage";
 import { getSecuritiesTaxRate } from "@/lib/transactionCost";
 import { FEE_PCT_PER_SIDE, SLIPPAGE_PCT_PER_SIDE } from "@/lib/transactionCostConfig";
 import {
-  FIP1C_FORWARD_LOG_URL, FIP1C_PAPER_BUY_LIMIT_PREMIUM, FIP1C_PAPER_GAP_ALERT_PP, FIP1C_PAPER_REFERENCE_CAPITAL, FIP1C_PAPER_TEST, FIP1C_PAPER_TIMES, KIS_ORD_DVSN,
+  FIP1C_FORWARD_LOG_URL, FIP1C_PAPER_BUY_LIMIT_PREMIUM, FIP1C_PAPER_GAP_ALERT_PP, FIP1C_PAPER_REFERENCE_CAPITAL, FIP1C_PAPER_REFERENCE_WARN_FRAC, FIP1C_PAPER_TEST, FIP1C_PAPER_TIMES,
+  FIP1C_PAPER_WAIT_POLL_MAX_MS, FIP1C_PAPER_WAIT_POLL_MIN_MS, KIS_ORD_DVSN,
 } from "@/lib/fip1cPaperConfig";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -32,10 +33,11 @@ async function waitUntil(hms: string): Promise<void> {
     const { time } = kst();
     if (time >= hms) return;
     const [h, m, s] = hms.split(":").map(Number), [h2, m2, s2] = time.split(":").map(Number);
-    await sleep(Math.min(30_000, Math.max(200, ((h - h2) * 3600 + (m - m2) * 60 + (s - s2)) * 1000)));
+    await sleep(Math.min(FIP1C_PAPER_WAIT_POLL_MAX_MS, Math.max(FIP1C_PAPER_WAIT_POLL_MIN_MS, ((h - h2) * 3600 + (m - m2) * 60 + (s - s2)) * 1000)));
   }
 }
 const won = (x: number): string => `${Math.round(x).toLocaleString("en-US")}원`;
+const offReference = (v: number): boolean => Math.abs(v - FIP1C_PAPER_REFERENCE_CAPITAL) / FIP1C_PAPER_REFERENCE_CAPITAL > FIP1C_PAPER_REFERENCE_WARN_FRAC;
 const FEE = FEE_PCT_PER_SIDE;
 
 /** 실행 시작 때 가드가 실제로 실전 주소를 막는지 확인(막지 못하면 중단). */
@@ -65,8 +67,8 @@ async function placeAndRecord(base: Omit<PaperOrderRow, "ok" | "odno" | "msg" | 
   return { id, ok: r.ok, odno: normOdno(r.odno) };
 }
 
-/** 그날 주문 행에 체결 수량·평균가를 채운다. 반환: 주문번호 → 체결 수량. */
-async function syncFills(dateIso: string): Promise<Map<string, number>> {
+/** 그날 주문 행에 체결 수량·평균가를 채운다. 이 배치가 내지 않은 주문은 mode로 기록. 반환: 주문번호 → 체결 수량. */
+async function syncFills(dateIso: string, mode: PaperOrderRow["mode"]): Promise<Map<string, number>> {
   const fills = await paperDailyFills(dateIso);
   const rows = await listPaperOrders(dateIso, dateIso);
   const byOdno = new Map(rows.filter((r) => r.odno).map((r) => [r.odno as string, r]));
@@ -76,7 +78,7 @@ async function syncFills(dateIso: string): Promise<Map<string, number>> {
     out.set(k, f.filledQty);
     const row = byOdno.get(k);
     if (row?.id !== undefined) await updatePaperOrder(row.id, { filled_qty: f.filledQty, avg_price: f.avgPrice > 0 ? f.avgPrice : null });
-    else await insertPaperOrder({ trade_date: dateIso, mode: "trade", phase: "external", side: f.side, code: f.code, name: f.name, qty: f.ordQty, planned_qty: null, ord_dvsn: "", limit_price: null, ok: true, odno: f.odno, msg: "이 배치가 내지 않은 주문(계좌 체결 내역에서 발견)", ordered_at: new Date().toISOString(), signal_date: null, filled_qty: f.filledQty, avg_price: f.avgPrice > 0 ? f.avgPrice : null });
+    else await insertPaperOrder({ trade_date: dateIso, mode, phase: "external", side: f.side, code: f.code, name: f.name, qty: f.ordQty, planned_qty: null, ord_dvsn: "", limit_price: null, ok: true, odno: f.odno, msg: "이 배치가 내지 않은 주문(계좌 체결 내역에서 발견)", ordered_at: new Date().toISOString(), signal_date: null, filled_qty: f.filledQty, avg_price: f.avgPrice > 0 ? f.avgPrice : null });
   }
   return out;
 }
@@ -93,42 +95,45 @@ async function trade(): Promise<void> {
   await waitUntil(FIP1C_PAPER_TIMES.quote);
   const bal = await paperBalance();
   const account = bal.totalEval;
-  console.log(`계좌 평가액 ${won(account)}(예수금 ${won(bal.cash)}, 주식 ${won(bal.stockEval)}, 보유 ${bal.holdings.length}종목)${Math.abs(account - FIP1C_PAPER_REFERENCE_CAPITAL) / FIP1C_PAPER_REFERENCE_CAPITAL > 0.2 ? ` — 기준 금액 ${won(FIP1C_PAPER_REFERENCE_CAPITAL)}과 다름, 실제 잔고 기준으로 계산` : ""}`);
+  console.log(`계좌 평가액 ${won(account)}(예수금 ${won(bal.cash)}, 주식 ${won(bal.stockEval)}, 보유 ${bal.holdings.length}종목)${offReference(account) ? ` — 기준 금액 ${won(FIP1C_PAPER_REFERENCE_CAPITAL)}과 다름, 실제 잔고 기준으로 계산` : ""}`);
   const targets = targetShares(sig.targets.map((t) => ({ code: t.code, name: t.name, weight: t.weight, close: t.close })), account);
   const holdings = new Map(bal.holdings.map((h) => [h.code, { name: h.name, qty: h.qty }]));
   const prices = await priceMap(new Set([...targets.keys(), ...holdings.keys()]), new Map(bal.holdings.map((h) => [h.code, h.price])));
   const firstCode = [...targets.keys()][0];
   const cash = await paperOrderableCash(firstCode, prices.get(firstCode) ?? 0);
   const taxRate = getSecuritiesTaxRate(today, "KR");
-  const plan = planRebalance({ targets, holdings, prices, accountWon: account, cashWon: cash, feeRate: FEE, taxRate });
+  // 동시호가 매수는 지정가(현재가 × 1.01 호가 올림)로 내므로 현금 부족 판단도 그 가격으로 한다.
+  const limitOf = (c: string): number => krxTickUp((prices.get(c) as number) * (1 + FIP1C_PAPER_BUY_LIMIT_PREMIUM));
+  const buyPrices = new Map([...prices.keys()].map((c) => [c, limitOf(c)]));
+  const plan = planRebalance({ targets, holdings, prices, buyPrices, accountWon: account, cashWon: cash, feeRate: FEE, taxRate });
   console.log(`주문가능현금 ${won(cash)} · 매도 ${plan.sells.length}건 · 매수 ${plan.buys.length}건 · 돈이 모자라 줄인 종목 ${plan.reduced.map((r) => `${r.name} −${r.by}주`).join(", ") || "없음"} · 가격 없음 ${plan.noPrice.join(",") || "없음"}`);
 
   await waitUntil(FIP1C_PAPER_TIMES.auction);
   if (kst().time > FIP1C_PAPER_TIMES.auctionLatest) throw new Error(`동시호가 주문 마감(${FIP1C_PAPER_TIMES.auctionLatest})을 넘겨 주문하지 않음`);
   const common = { trade_date: today, mode: "trade" as const, signal_date: sig.signal_date };
-  const placed: { id: number; side: "buy" | "sell"; line: PlanLine; odno: string | null; ok: boolean }[] = [];
-  for (const s of plan.sells) {
-    const r = await placeAndRecord({ ...common, phase: "auction", side: "sell", code: s.code, name: s.name, qty: s.qty, planned_qty: s.qty, ord_dvsn: KIS_ORD_DVSN.market, limit_price: null });
-    placed.push({ id: r.id, side: "sell", line: s, odno: r.odno, ok: r.ok });
-  }
-  const limitOf = (c: string): number => krxTickUp((prices.get(c) as number) * (1 + FIP1C_PAPER_BUY_LIMIT_PREMIUM));
+  for (const s of plan.sells) await placeAndRecord({ ...common, phase: "auction", side: "sell", code: s.code, name: s.name, qty: s.qty, planned_qty: s.qty, ord_dvsn: KIS_ORD_DVSN.market, limit_price: null });
   const { now, rest } = allocateBuys(plan.buys, limitOf, cash, FEE);
   for (const b of now) {
     const full = plan.buys.find((x) => x.code === b.code)?.qty ?? b.qty;
-    const r = await placeAndRecord({ ...common, phase: "auction", side: "buy", code: b.code, name: b.name, qty: b.qty, planned_qty: full, ord_dvsn: KIS_ORD_DVSN.limit, limit_price: limitOf(b.code) });
-    placed.push({ id: r.id, side: "buy", line: b, odno: r.odno, ok: r.ok });
+    await placeAndRecord({ ...common, phase: "auction", side: "buy", code: b.code, name: b.name, qty: b.qty, planned_qty: full, ord_dvsn: KIS_ORD_DVSN.limit, limit_price: limitOf(b.code) });
   }
   for (const b of rest) await insertPaperOrder({ ...common, phase: "auction", side: "buy", code: b.code, name: b.name, qty: b.qty, planned_qty: plan.buys.find((x) => x.code === b.code)?.qty ?? b.qty, ord_dvsn: KIS_ORD_DVSN.limit, limit_price: limitOf(b.code), ok: false, odno: null, msg: "동시호가 시점 주문가능현금 부족 — 매도 체결 뒤 시간외 종가로 재시도", ordered_at: new Date().toISOString() });
   console.log(`동시호가 매수 ${now.length}건, 현금 부족으로 미룬 매수 ${rest.length}건`);
 
   await waitUntil(FIP1C_PAPER_TIMES.auctionCheck);
-  const filled = await syncFills(today);
-  const remSells: PlanLine[] = [], remBuys: PlanLine[] = [...rest];
-  for (const p of placed) {
-    const left = p.line.qty - (p.ok && p.odno ? (filled.get(p.odno) ?? 0) : 0);
-    if (left > 0) (p.side === "sell" ? remSells : remBuys).push({ ...p.line, qty: left });
+  await syncFills(today, "trade");
+  // 남은 수량은 주문별 체결이 아니라 동시호가 뒤 실제 잔고와 목표 수량의 차이로 정한다(부분 체결·지연 보고·외부 주문에 흔들리지 않게).
+  const held = new Map((await paperBalance()).holdings.map((h) => [h.code, h.qty]));
+  const nameOf = (c: string): string => targets.get(c)?.name ?? holdings.get(c)?.name ?? c;
+  const remSells: PlanLine[] = [], remBuys: PlanLine[] = [];
+  for (const [c, q] of plan.finalQty) {
+    if (plan.noPrice.includes(c)) continue;
+    const d = q - (held.get(c) ?? 0);
+    if (d < 0) remSells.push({ code: c, name: nameOf(c), qty: -d });
+    else if (d > 0) remBuys.push({ code: c, name: nameOf(c), qty: d });
   }
-  console.log(`동시호가 뒤 남은 매도 ${remSells.length}건 · 매수 ${remBuys.length}건`);
+  remBuys.sort((a, b) => (targets.get(b.code)?.weight ?? 0) - (targets.get(a.code)?.weight ?? 0) || (a.code < b.code ? -1 : 1));
+  console.log(`동시호가 뒤 잔고 기준 남은 매도 ${remSells.length}건 · 매수 ${remBuys.length}건`);
 
   if (remSells.length + remBuys.length > 0) {
     await waitUntil(FIP1C_PAPER_TIMES.afterHours);
@@ -150,7 +155,7 @@ async function trade(): Promise<void> {
 async function daily(dateIso: string): Promise<void> {
   if (!(await hasTradeOrdersBy(dateIso))) { console.log(`${dateIso}: 모의 매매 시작 전(체결일 주문 기록 없음) — 일별 기록 없음`); return; }
   assertDbGuard(await getDbBytes());
-  await syncFills(dateIso);
+  await syncFills(dateIso, "trade");
   const bal: PaperBalance = await paperBalance();
   const rows = await listPaperOrders(dateIso, dateIso);
   const holdPx = new Map(bal.holdings.map((h) => [h.code, h.price]));
@@ -170,48 +175,59 @@ async function daily(dateIso: string): Promise<void> {
   await monthly();
 }
 
+const monthIndex = (d: string): number => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+
+/**
+ * 끝난 달마다 모의계좌 수익을 포워드 장부(FIP1C·069500)와 나란히 기록한다.
+ * 달 끝 = 포워드 장부에서 그달 마지막 날짜이고, 장부에 다음 달 날짜가 있어야 끝난 달로 본다(KRX 달력은 해마다 지워져 쓰지 않음).
+ * 시작점은 첫 체결일 종가(포워드 장부 기록 시작과 같음). 모의 평가액은 그 날짜 이하 마지막 일별 기록을 쓰고, 날짜가 다르면 분해에 남긴다.
+ */
 async function monthly(): Promise<void> {
   const daily = await listPaperDaily();
   if (daily.length === 0) return;
+  const res = await fetch(FIP1C_FORWARD_LOG_URL);
+  if (!res.ok) { console.warn(`포워드 장부를 읽지 못함(HTTP ${res.status}) — 월별 비교는 다음 실행에서`); return; }
+  const log = parseForwardLog(await res.text());
+  const lastByMonth = new Map<string, string>();
+  for (const d of [...log.keys()].sort()) lastByMonth.set(d.slice(0, 7), d);
+  const monthEnds = [...lastByMonth.values()].slice(0, -1); // 마지막 달은 아직 진행 중일 수 있음
   const done = new Set((await listPaperMonthly()).map((m) => m.month_end));
   const first = daily[0];
-  const val = new Map(daily.map((d) => [d.trade_date, d]));
-  const months = [...new Set(daily.map((d) => d.trade_date.slice(0, 7)))];
-  let log: ReturnType<typeof parseForwardLog> | null = null;
-  let prevEnd = first.trade_date, count = 0;
-  for (const m of months) {
-    const me = await lastOpenDayOfMonth(`${m}-01`);
-    if (!me || !val.has(me) || me <= first.trade_date) continue;
-    count++;
-    const start = prevEnd;
-    prevEnd = me;
+  const at = (d: string): PaperDailySummary | null => { let v: PaperDailySummary | null = null; for (const r of daily) if (r.trade_date <= d) v = r; return v; };
+  let start = first.trade_date;
+  for (const me of monthEnds) {
+    if (me <= first.trade_date) continue;
+    const from = start;
+    start = me;
     if (done.has(me)) continue;
-    if (!log) {
-      const res = await fetch(FIP1C_FORWARD_LOG_URL);
-      if (!res.ok) { console.warn(`포워드 장부를 읽지 못함(HTTP ${res.status}) — 월별 비교는 다음 실행에서`); return; }
-      log = parseForwardLog(await res.text());
-    }
-    const fwd = forwardReturn(log, start, me), fwdCum = forwardReturn(log, first.trade_date, me);
-    if (!fwd || !fwdCum) { console.log(`포워드 장부에 ${me} 기록이 아직 없음 — ${m} 월별 비교는 다음 실행에서`); return; }
-    const v0 = (val.get(start) as { total_eval: number }).total_eval, v1 = (val.get(me) as { total_eval: number }).total_eval;
-    const paperRet = v1 / v0 - 1, paperCum = v1 / first.total_eval - 1;
-    const orders = (await listPaperOrders(start, me)).filter((o) => o.trade_date > start && o.mode === "trade");
-    const inMonth = daily.filter((d) => d.trade_date > start && d.trade_date <= me);
+    const p0 = at(from) as PaperDailySummary, p1 = at(me) as PaperDailySummary;
+    if (p1.trade_date <= from) { console.warn(`${from}~${me} 사이 모의 일별 기록이 없음 — 이 달은 비교하지 않음`); continue; }
+    const fwd = forwardReturn(log, from, me), fwdCum = forwardReturn(log, first.trade_date, me);
+    if (!fwd || !fwdCum) continue;
+    const paperRet = p1.total_eval / p0.total_eval - 1, paperCum = p1.total_eval / first.total_eval - 1;
+    const orders = (await listPaperOrders(from, me)).filter((o) => o.trade_date > from && o.mode === "trade");
+    const inMonth = daily.filter((d) => d.trade_date > from && d.trade_date <= me);
     const dec = decomposeMonth({
-      startValue: v0, paperRet, fwdRet: fwd.fip1c,
+      startValue: p0.total_eval, paperRet, fwdRet: fwd.fip1c,
       fills: orders.filter((o) => (o.filled_qty ?? 0) > 0).map((o) => ({ side: o.side, qty: o.filled_qty as number, avgPrice: Number(o.avg_price), close: Number(o.close_price) })),
       actualCost: inMonth.reduce((a, d) => a + d.cost_amt, 0), feeRate: FEE, taxRate: getSecuritiesTaxRate(me, "KR"), slipRate: SLIPPAGE_PCT_PER_SIDE,
     });
-    const gapAnn = annualizedGapPp(paperCum, fwdCum.fip1c, count);
+    const gapAnn = annualizedGapPp(paperCum, fwdCum.fip1c, monthIndex(me) - monthIndex(first.trade_date) + 1);
     const row = {
-      month_end: me, start_date: start,
+      month_end: me, start_date: from,
       paper_ret_pct: paperRet * 100, fwd_fip1c_ret_pct: fwd.fip1c * 100, fwd_b069500_ret_pct: fwd.b069500 * 100,
       paper_cum_pct: paperCum * 100, fwd_fip1c_cum_pct: fwdCum.fip1c * 100, fwd_b069500_cum_pct: fwdCum.b069500 * 100,
       gap_ann_pp: gapAnn, alert: Math.abs(gapAnn) >= FIP1C_PAPER_GAP_ALERT_PP,
-      decomposition: { ...dec, avg_cash_pct: inMonth.length ? (inMonth.reduce((a, d) => a + d.cash / Math.max(d.total_eval, 1), 0) / inMonth.length) * 100 : 0, unfilled_orders: orders.filter((o) => !o.ok || (o.filled_qty ?? 0) < o.qty).length },
+      decomposition: {
+        ...dec,
+        avg_cash_pct: inMonth.length ? (inMonth.reduce((a, d) => a + d.d2_cash / Math.max(d.total_eval, 1), 0) / inMonth.length) * 100 : 0,
+        unfilled_orders: orders.filter((o) => !o.ok || (o.filled_qty ?? 0) < o.qty).length,
+        ...(p0.trade_date !== from ? { paper_start: p0.trade_date } : {}),
+        ...(p1.trade_date !== me ? { paper_end: p1.trade_date } : {}),
+      },
     };
     await insertPaperMonthly(row);
-    console.log(`월별 비교 ${start}~${me}: 모의 ${row.paper_ret_pct.toFixed(2)}% · 포워드 FIP1C ${row.fwd_fip1c_ret_pct.toFixed(2)}% · 069500 ${row.fwd_b069500_ret_pct.toFixed(2)}% · 누적 차이 연환산 ${gapAnn.toFixed(2)}%p${row.alert ? ` — 경고(≥${FIP1C_PAPER_GAP_ALERT_PP}%p): 체결가 ${dec.fill_pp.toFixed(2)} · 비용 ${dec.cost_pp.toFixed(2)} · 수량 오차·기타 ${dec.qty_other_pp.toFixed(2)}(%p, 그달)` : ""}`);
+    console.log(`월별 비교 ${from}~${me}: 모의 ${row.paper_ret_pct.toFixed(2)}% · 포워드 FIP1C ${row.fwd_fip1c_ret_pct.toFixed(2)}% · 069500 ${row.fwd_b069500_ret_pct.toFixed(2)}% · 누적 차이 연환산 ${gapAnn.toFixed(2)}%p${row.alert ? ` — 경고(≥${FIP1C_PAPER_GAP_ALERT_PP}%p): 체결가 ${dec.fill_pp.toFixed(2)} · 비용 ${dec.cost_pp.toFixed(2)} · 수량 오차·기타 ${dec.qty_other_pp.toFixed(2)}(%p, 그달)` : ""}`);
   }
 }
 
@@ -220,7 +236,7 @@ async function test(): Promise<void> {
   if ((await isOpenDay(today)) === false || time < FIP1C_PAPER_TIMES.testFrom || time > FIP1C_PAPER_TIMES.testTo) throw new Error(`시험 주문은 개장일 ${FIP1C_PAPER_TIMES.testFrom}~${FIP1C_PAPER_TIMES.testTo} KST에만 낸다(지금 ${today} ${time})`);
   assertDbGuard(await getDbBytes());
   const b0 = await paperBalance();
-  console.log(`모의계좌: 평가액 ${won(b0.totalEval)} · 예수금 ${won(b0.cash)} · 주식 ${won(b0.stockEval)} · 보유 ${b0.holdings.length}종목${Math.abs(b0.totalEval - FIP1C_PAPER_REFERENCE_CAPITAL) / FIP1C_PAPER_REFERENCE_CAPITAL > 0.2 ? ` (기준 ${won(FIP1C_PAPER_REFERENCE_CAPITAL)}과 다름)` : ""}`);
+  console.log(`모의계좌: 평가액 ${won(b0.totalEval)} · 예수금 ${won(b0.cash)} · 주식 ${won(b0.stockEval)} · 보유 ${b0.holdings.length}종목${offReference(b0.totalEval) ? ` (기준 ${won(FIP1C_PAPER_REFERENCE_CAPITAL)}과 다름)` : ""}`);
   const { code, qty } = FIP1C_PAPER_TEST;
   const px = await paperPrice(code);
   console.log(`현재가 ${px ? `${px.name} ${won(px.price)}` : "조회 실패"}`);
@@ -231,7 +247,7 @@ async function test(): Promise<void> {
     const r = await placeAndRecord({ trade_date: today, mode: "test", phase: "test", side, code, name, qty, planned_qty: qty, ord_dvsn: KIS_ORD_DVSN.market, limit_price: null, signal_date: null });
     if (!r.ok || !r.odno) throw new Error(`시험 ${side === "buy" ? "매수" : "매도"} 주문이 접수되지 않음`);
     let got = 0;
-    for (let i = 0; i < FIP1C_PAPER_TEST.pollMax && got < qty; i++) { await sleep(FIP1C_PAPER_TEST.pollMs); got = (await syncFills(today)).get(r.odno) ?? 0; }
+    for (let i = 0; i < FIP1C_PAPER_TEST.pollMax && got < qty; i++) { await sleep(FIP1C_PAPER_TEST.pollMs); got = (await syncFills(today, "test")).get(r.odno) ?? 0; }
     const row = (await listPaperOrders(today, today)).find((o) => o.id === r.id);
     console.log(`시험 ${side === "buy" ? "매수" : "매도"} 체결 ${got}/${qty}주${row?.avg_price ? ` 평균 ${won(Number(row.avg_price))}` : ""}`);
     if (got < qty) throw new Error(`시험 ${side === "buy" ? "매수" : "매도"} ${FIP1C_PAPER_TEST.pollMax * FIP1C_PAPER_TEST.pollMs / 1000}초 안에 체결되지 않음`);
@@ -250,6 +266,8 @@ async function main(): Promise<void> {
     if (time < "09:00:00") {
       const prev = await getPrevOpenDay(date);
       if (!prev) throw new Error("직전 개장일을 찾지 못함");
+      // 자정이 지나면 계좌의 금일 매수·매도·제비용이 새 날짜로 바뀌므로 이미 있는 기록은 덮어쓰지 않는다.
+      if (await hasPaperDaily(prev)) { console.log(`${prev} 일별 기록이 이미 있음 — 덮어쓰지 않음`); return; }
       await daily(prev);
     } else {
       if ((await isOpenDay(date)) === false) { console.log(`${date}는 휴장일 — 기록 없음`); return; }

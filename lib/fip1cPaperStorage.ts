@@ -51,7 +51,7 @@ export async function listPaperOrders(from: string, to: string): Promise<PaperOr
 
 /** dateIso 이하에 체결일 주문(mode = trade) 기록이 있는가 — 없으면 아직 모의 매매 시작 전이다. */
 export async function hasTradeOrdersBy(dateIso: string): Promise<boolean> {
-  const { count, error } = await supabaseAdmin.from("fip1c_paper_orders").select("id", { count: "exact", head: true }).eq("mode", "trade").lte("trade_date", dateIso);
+  const { count, error } = await supabaseAdmin.from("fip1c_paper_orders").select("id", { count: "exact", head: true }).eq("mode", "trade").neq("phase", "external").lte("trade_date", dateIso);
   if (error) throw new Error(`모의 주문 조회 실패: ${error.message}`);
   return (count ?? 0) > 0;
 }
@@ -74,10 +74,19 @@ export async function upsertPaperDaily(row: PaperDailyRow): Promise<void> {
   if (error) throw new Error(`모의 일별 기록 실패: ${error.message}`);
 }
 
-export async function listPaperDaily(): Promise<PaperDailyRow[]> {
-  const { data, error } = await supabaseAdmin.from("fip1c_paper_daily").select("trade_date, total_eval, cash, d2_cash, stock_eval, buy_amt, sell_amt, cost_amt, holdings").order("trade_date");
+export type PaperDailySummary = Omit<PaperDailyRow, "holdings">;
+
+/** 월별 비교용(보유 종목 jsonb는 읽지 않음). */
+export async function listPaperDaily(): Promise<PaperDailySummary[]> {
+  const { data, error } = await supabaseAdmin.from("fip1c_paper_daily").select("trade_date, total_eval, cash, d2_cash, stock_eval, buy_amt, sell_amt, cost_amt").order("trade_date");
   if (error) throw new Error(`모의 일별 조회 실패: ${error.message}`);
-  return (data ?? []).map((r) => ({ ...r, total_eval: Number(r.total_eval), cash: Number(r.cash), d2_cash: Number(r.d2_cash), stock_eval: Number(r.stock_eval), buy_amt: Number(r.buy_amt), sell_amt: Number(r.sell_amt), cost_amt: Number(r.cost_amt) })) as PaperDailyRow[];
+  return (data ?? []).map((r) => ({ trade_date: r.trade_date as string, total_eval: Number(r.total_eval), cash: Number(r.cash), d2_cash: Number(r.d2_cash), stock_eval: Number(r.stock_eval), buy_amt: Number(r.buy_amt), sell_amt: Number(r.sell_amt), cost_amt: Number(r.cost_amt) }));
+}
+
+export async function hasPaperDaily(dateIso: string): Promise<boolean> {
+  const { count, error } = await supabaseAdmin.from("fip1c_paper_daily").select("trade_date", { count: "exact", head: true }).eq("trade_date", dateIso);
+  if (error) throw new Error(`모의 일별 조회 실패: ${error.message}`);
+  return (count ?? 0) > 0;
 }
 
 export interface PaperMonthlyRow {
@@ -91,8 +100,8 @@ export interface PaperMonthlyRow {
   fwd_b069500_cum_pct: number;
   gap_ann_pp: number;
   alert: boolean;
-  /** {gap_pp, fill_pp, cost_pp, qty_other_pp, avg_cash_pct, unfilled_orders} */
-  decomposition: Record<string, number>;
+  /** 그달 분해(누적 아님 — 누적은 월 행을 더한다) {gap_pp, fill_pp, cost_pp, qty_other_pp, avg_cash_pct, unfilled_orders} + 모의 기록 날짜가 포워드 날짜와 다르면 paper_start/paper_end */
+  decomposition: Record<string, number | string>;
 }
 
 export async function listPaperMonthly(): Promise<PaperMonthlyRow[]> {
@@ -111,14 +120,6 @@ export async function getSignalByExecDate(dateIso: string): Promise<{ signal_dat
   const { data, error } = await supabaseAdmin.from("fip1c_signals").select("signal_date, targets").eq("exec_date", dateIso).maybeSingle();
   if (error) throw new Error(`FIP1C 신호 조회 실패: ${error.message}`);
   return data ? { signal_date: data.signal_date as string, targets: data.targets as Fip1cTargetRow[] } : null;
-}
-
-/** dateIso가 속한 달의 마지막 개장일(캘린더에 그 달 행이 없으면 null). */
-export async function lastOpenDayOfMonth(dateIso: string): Promise<string | null> {
-  const from = `${dateIso.slice(0, 7)}-01`, to = `${dateIso.slice(0, 7)}-31`;
-  const { data, error } = await supabaseAdmin.from("krx_trading_calendar").select("trade_date").eq("is_open", true).gte("trade_date", from).lte("trade_date", to).order("trade_date", { ascending: false }).limit(1);
-  if (error) throw new Error(`KRX 거래일 캘린더 조회 실패: ${error.message}`);
-  return (data?.[0]?.trade_date as string | undefined) ?? null;
 }
 
 export async function recordPaperAttempt(errorMessage: string | null): Promise<void> {

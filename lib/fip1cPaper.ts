@@ -10,18 +10,21 @@ import { KIS_PAPER_HOST, KIS_PAPER_PORT, KIS_PAPER_TR } from "@/lib/fip1cPaperCo
 
 const ALLOWED_TR = new Set<string>(Object.values(KIS_PAPER_TR));
 
+/** 모의투자 가드 위반. 주문 함수가 다른 오류처럼 "거부"로 기록하지 않고 그대로 던지도록 구분한다. */
+export class PaperGuardError extends Error {}
+
 /** 모의투자 도메인(https, 호스트·포트 정확히 일치)과 허용 TR ID만 통과. 아니면 throw. trId가 null이면 토큰 발급처럼 TR ID 없는 요청. */
 export function assertPaperRequest(url: string, trId: string | null): void {
   let u: URL;
   try {
     u = new URL(url);
   } catch {
-    throw new Error(`모의투자 가드: 주소를 해석할 수 없다(${url.slice(0, 80)})`);
+    throw new PaperGuardError(`모의투자 가드: 주소를 해석할 수 없다(${url.slice(0, 80)})`);
   }
   if (u.protocol !== "https:" || u.hostname !== KIS_PAPER_HOST || u.port !== KIS_PAPER_PORT || u.username || u.password) {
-    throw new Error(`모의투자 가드: 모의투자 도메인이 아닌 주소로 요청하려 했다(${u.protocol}//${u.host}) — 중단`);
+    throw new PaperGuardError(`모의투자 가드: 모의투자 도메인이 아닌 주소로 요청하려 했다(${u.protocol}//${u.host}) — 중단`);
   }
-  if (trId !== null && !ALLOWED_TR.has(trId)) throw new Error(`모의투자 가드: 허용되지 않은 TR ID(${trId}) — 중단`);
+  if (trId !== null && !ALLOWED_TR.has(trId)) throw new PaperGuardError(`모의투자 가드: 허용되지 않은 TR ID(${trId}) — 중단`);
 }
 
 /** 계좌번호 시크릿("12345678-01" 또는 10자리)을 CANO·ACNT_PRDT_CD로. 값은 어디에도 출력하지 않는다. */
@@ -57,6 +60,8 @@ export interface PlanInput {
   holdings: Map<string, { name: string; qty: number }>;
   /** 주문 직전 현재가(없으면 그 종목은 주문하지 않음) */
   prices: Map<string, number>;
+  /** 매수 대금 계산에 쓸 가격(동시호가 지정가 등). 없으면 prices */
+  buyPrices?: Map<string, number>;
   accountWon: number;
   /** 매수에 쓸 수 있는 돈 = 주문가능현금 + 매도 예상 대금(수수료·세금 뺀 값) */
   cashWon: number;
@@ -77,7 +82,7 @@ export function planRebalance(x: PlanInput): Plan {
     for (const c of codes) {
       if (noPrice.includes(c)) continue;
       const p = x.prices.get(c) as number, d = (tq.get(c) as number) - (x.holdings.get(c)?.qty ?? 0);
-      if (d > 0) buy += d * p * (1 + x.feeRate);
+      if (d > 0) buy += d * (x.buyPrices?.get(c) ?? p) * (1 + x.feeRate);
       else if (d < 0) sell += -d * p * (1 - x.feeRate - x.taxRate);
     }
     return buy - sell;

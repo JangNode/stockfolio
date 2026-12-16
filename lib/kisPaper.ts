@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { assertPaperRequest, parseAccountNo } from "@/lib/fip1cPaper";
+import { assertPaperRequest, parseAccountNo, PaperGuardError } from "@/lib/fip1cPaper";
 import {
   KIS_ORD_DVSN,
   KIS_PAPER_BASE_URL,
@@ -8,6 +8,7 @@ import {
   KIS_PAPER_MIN_INTERVAL_MS,
   KIS_PAPER_RATE_RETRIES,
   KIS_PAPER_RATE_RETRY_DELAY_MS,
+  KIS_PAPER_TOKEN_EXPIRY_BUFFER_S,
   KIS_PAPER_TOKEN_MIN_LEFT_MS,
   KIS_PAPER_TOKEN_ROW_ID,
   KIS_PAPER_TR,
@@ -16,6 +17,7 @@ import {
 /**
  * KIS 모의투자 전용 클라이언트(FIP1C 모의 매매 검증). 실전 클라이언트(lib/kis.ts)와 코드·토큰·키를 공유하지 않는다.
  * - 주소는 KIS_PAPER_BASE_URL(모의 도메인) 고정, 모든 요청은 assertPaperRequest(모의 도메인·모의 TR ID)를 먼저 통과한다.
+ * - fetch는 이 파일의 두 곳뿐이고 둘 다 리다이렉트를 오류로 처리한다(다른 주소로 넘겨받지 않음).
  * - 키: KIS_PAPER_APP_KEY / KIS_PAPER_APP_SECRET / KIS_PAPER_ACCOUNT_NO(GitHub Secrets). 값은 출력하지 않는다.
  */
 
@@ -48,10 +50,10 @@ async function token(): Promise<string> {
   const url = `${KIS_PAPER_BASE_URL}/oauth2/tokenP`;
   assertPaperRequest(url, null);
   await throttle();
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json; charset=utf-8" }, body: JSON.stringify({ grant_type: "client_credentials", appkey: appKey, appsecret: appSecret }) });
+  const res = await fetch(url, { method: "POST", redirect: "error", headers: { "content-type": "application/json; charset=utf-8" }, body: JSON.stringify({ grant_type: "client_credentials", appkey: appKey, appsecret: appSecret }) });
   const body = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string; msg1?: string };
   if (!res.ok || !body.access_token) throw new Error(`모의 토큰 발급 실패(HTTP ${res.status}): ${body.error_description ?? body.msg1 ?? "응답에 토큰 없음"}`);
-  const exp = Date.now() + Math.max(0, Number(body.expires_in ?? 0) - 60) * 1000;
+  const exp = Date.now() + Math.max(0, Number(body.expires_in ?? 0) - KIS_PAPER_TOKEN_EXPIRY_BUFFER_S) * 1000;
   const { error: we } = await supabaseAdmin.from("kis_tokens").upsert({ id: KIS_PAPER_TOKEN_ROW_ID, access_token: body.access_token, expires_at: new Date(exp).toISOString(), updated_at: new Date().toISOString() });
   if (we) throw new Error(`모의 토큰 저장 실패: ${we.message}`);
   cachedToken = { token: body.access_token, exp };
@@ -68,6 +70,7 @@ async function call(method: "GET" | "POST", path: string, trId: string, data: Re
     await throttle();
     const res = await fetch(url, {
       method,
+      redirect: "error",
       headers: { "content-type": "application/json; charset=utf-8", authorization: `Bearer ${await token()}`, appkey: appKey, appsecret: appSecret, tr_id: trId, custtype: "P", tr_cont: trCont },
       body: method === "POST" ? JSON.stringify(data) : undefined,
     });
@@ -144,7 +147,7 @@ export async function paperOrder(side: "buy" | "sell", code: string, qty: number
     const o = body.output as Record<string, string> | undefined;
     return { ok: body.rt_cd === "0", odno: o?.ODNO ?? null, msg: `${body.msg_cd ?? ""} ${body.msg1 ?? ""}`.trim(), at };
   } catch (e) {
-    if (e instanceof Error && e.message.startsWith("모의투자 가드")) throw e;
+    if (e instanceof PaperGuardError) throw e;
     return { ok: false, odno: null, msg: e instanceof Error ? e.message : String(e), at };
   }
 }

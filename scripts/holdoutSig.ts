@@ -141,10 +141,10 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
     // 검증 2차(holdout-sig2-prereg.md): 기존 의심 종목-일 0% 처리 대신, 정지 뒤 재개일까지 포함한 정정 규칙(기업 행위 기록 없을 때만 0%)
     const ca = await loadCaDates(), flags = flagGap(h, k.excluded, ca.by);
     if (mode === "hsig2tab") { await tab2(h, k, flags, ca.n, (extra as NonNullable<typeof extra>).k200); return; }
-    nZero = applyGap(h, flags);
+    nZero = applyGap(h, flags, true);
     const nb = capSeries(h.bhP.ret, h.bhP.dates); h.bhP.dates.forEach((d, i) => h.bhRet.set(d, h.bhP.ret[i] / 100));
     const nk = capSeries((extra as NonNullable<typeof extra>).k200.ret, (extra as NonNullable<typeof extra>).k200.dates);
-    console.log(`검증 2차 정정: 걸린 종목-일 ${flags.length} 중 기업 행위 기록 없음 → 0% 처리 ${nZero} · 기록 있음 → 유지 ${flags.length - nZero} | 벤치마크 0% 처리: 시장 요인(코스피200→069500) ${nb} · 코스피200 지수 ${nk}`);
+    console.log(`검증 2차 정정(기업 행위 기록과 무관하게 전부): 걸린 종목-일 ${flags.length} → 0% 처리 ${nZero}(기록 있던 것 ${flags.filter((x) => x.ca).length} 포함, 정지 뒤 재개일 ${flags.filter((x) => x.gap >= 2).length}) | 벤치마크 0% 처리: 시장 요인(코스피200→069500) ${nb} · 코스피200 지수 ${nk}`);
   } else nZero = holdout || process.env.ZERO_SUSPECT === "1" ? zeroSuspects(h, k.excluded) : 0;
   const { CAL } = h;
   const runStart = holdout ? (CAL.find((d) => d >= "2001-01-01") as string) : undefined;

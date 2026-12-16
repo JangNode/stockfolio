@@ -1,8 +1,8 @@
 /**
  * [임시 연구 — 병합 금지] 2001~2010 위성 신호 재검증(검증 2차)용 데이터 정정 규칙 — 사전등록 docs/research/holdout-sig2-prereg.md.
  * "결과를 본 뒤의 데이터 정정"(1차 결과 holdout-sig-summary.md를 본 뒤 사용자 결정, 2026-12-16)이다.
- * 규칙: 종목 행 순서상 직전 행 대비 하루 수익률(거래정지 뒤 재개일 포함)이 그날 가격제한폭 + 허용 0.5%p를 넘고,
- *       직전 행 다음 날부터 그날까지 예탁원 기록 기업 행위(유상·무상증자 권리락일·신주 상장일, 감자·액면교체·합병·분할 변경상장일)가 없으면 0%로 둔다.
+ * 규칙(사전등록 고정): 종목 행 순서상 직전 행 대비 하루 수익률(거래정지 뒤 재개일 포함)이 그날 가격제한폭 + 허용 0.5%p를 넘으면
+ *       예탁원 기업 행위 기록 여부와 관계없이 0%로 둔다(원안 "기록 없을 때만"은 정정 전 집계 뒤 사용자 결정으로 바꿈). 기록 유무는 집계용으로만 쓴다.
  *       예외는 기존 의심 종목-일 0% 처리(zeroSuspects)와 같다: 상장 첫 수익률(행 1), 소멸 직전 7행(정리매매), 제외 규칙 종목.
  */
 import { downloadBuf } from "@/lib/nBookStore";
@@ -48,11 +48,12 @@ export function flagGap(h: Harness, excluded: ReadonlySet<string>, ca: Map<strin
   }
   return out;
 }
-/** 기업 행위가 없는 걸린 종목-일을 0%로(그날 이전 수정 종가에 계수를 곱함 — zeroSuspects와 같은 방식). 뒤 행부터 처리해도 비율은 같다. */
-export function applyGap(h: Harness, flags: GapFlag[]): number {
+/** 걸린 종목-일을 0%로(그날 이전 수정 종가에 계수를 곱함 — zeroSuspects와 같은 방식). 사전등록 고정(2026-12-16 사용자 결정): 기업 행위 기록과 무관하게 전부(all = true).
+ *  all = false는 원안(기록 없을 때만) — 집계 비교용으로만 남긴다. */
+export function applyGap(h: Harness, flags: GapFlag[], all: boolean): number {
   let n = 0;
   for (const f of flags) {
-    if (f.ca) continue;
+    if (!all && f.ca) continue;
     const s = h.byCode.get(f.code) as S, k = s.close[f.i] / s.close[f.i - 1];
     for (let j = 0; j < f.i; j++) { s.close[j] *= k; s.open[j] *= k; s.high[j] *= k; s.low[j] *= k; }
     n++;

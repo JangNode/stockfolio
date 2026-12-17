@@ -1,4 +1,3 @@
-// [임시 연구 사본 — 병합 금지] 운영 lib/fip1cVirtual.ts(브랜치 claude/fip1c-virtual-1797466172) 내용을 그대로 복사한 것. 대조 검증(fvirt) 전용, 수정하지 않는다.
 /**
  * FIP1C 앱 내부 가상 포트폴리오(외부 주문 없음) — 순수 계산. 운영 문서: docs/ops/fip1c-virtual-portfolio.md
  *
@@ -10,6 +9,9 @@
  * - 현금이 모자라면 "매매 뒤 비중 − 목표 비중"이 가장 큰 종목부터 1주씩 줄인다(카드 반올림으로 합이 100%를 조금 넘는 경우).
  * - 그날 종가가 없는 종목(거래정지 등)은 매매하지 않고 그대로 둔다(평가는 마지막 종가).
  * - 분할·병합(조정 계수 f: 이전 가격에 곱하는 값)은 그날 보유 수량을 ÷ f 한다. 병합으로 생긴 1주 미만은 그날 종가로 현금화.
+ * - 상장폐지 등으로 끝난 종목(마지막 종가가 자료 끝보다 graceDays 넘게 앞섬): 연구 소멸 규칙대로 마지막 종가 다음 거래일에
+ *   마지막 원 종가로 청산(매도 비용 차감), 단 마지막 windowDays거래일 중 거래정지 haltDays일 이상이거나 마지막 원 종가 minClose 미만이면 전액 손실.
+ *   끝났는지는 자료 끝을 알아야 하므로 매 실행 처음부터 다시 계산하는 구조에서만 맞다.
  * fractional = true면 같은 규칙을 소수 주로 계산한다(반올림 효과를 떼어 보는 비교용, 현금 부족은 매수를 같은 비율로 줄임).
  */
 
@@ -54,6 +56,8 @@ export interface VirtualInput {
   capital: number;
   costs: VirtualCosts;
   fractional?: boolean;
+  /** 소멸 규칙(lib/fip1cConfig.ts FIP1C_ENDED_GRACE_DAYS·FIP1C_VANISH_*) */
+  vanish: { graceDays: number; windowDays: number; haltDays: number; minClose: number };
 }
 
 export interface VirtualTrade {
@@ -101,9 +105,11 @@ export interface VirtualResult {
   trades: VirtualTrade[];
   /** 체결일에 종가가 없어 매매하지 못한 종목 */
   skipped: { date: string; code: string }[];
+  /** 소멸 처리한 종목(loss = 전액 손실) */
+  vanished: { date: string; code: string; loss: boolean }[];
 }
 
-interface Pos { name: string; qty: number; px: number }
+interface Pos { name: string; qty: number; px: number; last: string; raw: number }
 
 const EPS = 1e-9;
 
@@ -121,8 +127,22 @@ export function simulateVirtual(x: VirtualInput): VirtualResult {
   const frac = x.fractional === true;
   const pos = new Map<string, Pos>();
   const sigByDate = new Map(x.signals.map((s) => [s.execDate, s]));
-  const days: VirtualDay[] = [], trades: VirtualTrade[] = [], skipped: { date: string; code: string }[] = [];
-  let cash = x.capital, prev = "";
+  const days: VirtualDay[] = [], trades: VirtualTrade[] = [], skipped: { date: string; code: string }[] = [], vanished: VirtualResult["vanished"] = [];
+  const dateIdx = new Map(x.dates.map((d, i) => [d, i]));
+  const dataEnd = x.dates[x.dates.length - 1] ?? "";
+  const endMs = Date.parse(`${dataEnd}T00:00:00Z`);
+  const endedBefore = Number.isFinite(endMs) ? new Date(endMs - x.vanish.graceDays * 86_400_000).toISOString().slice(0, 10) : "";
+  const finalClose = new Map<string, string>();
+  const finalCloseOf = (code: string): string => {
+    let f = finalClose.get(code);
+    if (f === undefined) {
+      f = "";
+      for (let k = x.dates.length - 1; k >= 0; k--) if (x.closeOn(code, x.dates[k]) !== null) { f = x.dates[k]; break; }
+      finalClose.set(code, f);
+    }
+    return f;
+  };
+  let cash = x.capital, prev = "", lastSig: VirtualSignal | null = null;
   for (const d of x.dates) {
     let buyAmt = 0, sellAmt = 0, costAmt = 0;
     // 1. 분할·병합, 오늘 종가
@@ -139,13 +159,28 @@ export function simulateVirtual(x: VirtualInput): VirtualResult {
         }
       }
       const c = x.closeOn(code, d);
-      if (c !== null && c > 0) p.px = c;
+      if (c !== null && c > 0) { p.px = c; p.raw = c; p.last = d; }
+      else if (p.last < d && p.last < endedBefore && finalCloseOf(code) === p.last) {
+        // 소멸: 자료 끝까지 다시 거래되지 않고, 자료 끝보다 충분히 앞서 끝났다(긴 정지 뒤 재개한 종목은 그대로 보유)
+        const li = dateIdx.get(p.last) ?? 0;
+        let halt = 0;
+        for (let k = Math.max(li - x.vanish.windowDays + 1, 0); k <= li; k++) if (x.closeOn(code, x.dates[k]) === null) halt++;
+        const loss = halt >= x.vanish.haltDays || p.raw < x.vanish.minClose;
+        const slip = lastSig ? x.costs.slipOf(code, lastSig) : 0, tax = x.costs.taxRate(d);
+        const price = loss ? 0 : p.px * (1 - slip), amount = p.qty * price, fee = amount * x.costs.fee, t = amount * tax, slipCost = loss ? 0 : p.qty * p.px * slip;
+        cash += amount - fee - t;
+        sellAmt += amount; costAmt += fee + t + slipCost;
+        trades.push({ date: d, signalDate: lastSig?.signalDate ?? "", side: "sell", code, name: p.name, qty: p.qty, plannedQty: p.qty, close: p.px, price, amount, fee, tax: t, slipCost });
+        vanished.push({ date: d, code, loss });
+        p.qty = 0;
+      }
     }
     for (const [code, p] of pos) if (!(p.qty > EPS)) pos.delete(code);
 
     // 2. 체결일이면 매도 → 매수
     const sig = sigByDate.get(d);
     if (sig) {
+      lastSig = sig;
       const value = cash + [...pos.values()].reduce((a, p) => a + p.qty * p.px, 0);
       const target = virtualTargetQty(sig.rows, value, frac);
       const nameOf = (code: string): string => sig.rows.find((r) => r.code === code)?.name ?? pos.get(code)?.name ?? code;
@@ -202,7 +237,7 @@ export function simulateVirtual(x: VirtualInput): VirtualResult {
         cash -= amount + fee;
         buyAmt += amount; costAmt += fee + slipCost;
         const p = pos.get(b.code);
-        if (p) { p.qty += b.qty; p.px = b.close; } else pos.set(b.code, { name: nameOf(b.code), qty: b.qty, px: b.close });
+        if (p) { p.qty += b.qty; p.px = b.close; } else pos.set(b.code, { name: nameOf(b.code), qty: b.qty, px: b.close, last: d, raw: b.close });
         trades.push({ date: d, signalDate: sig.signalDate, side: "buy", code: b.code, name: nameOf(b.code), qty: b.qty, plannedQty: b.planned, close: b.close, price, amount, fee, tax: 0, slipCost });
       }
     }
@@ -213,7 +248,7 @@ export function simulateVirtual(x: VirtualInput): VirtualResult {
     days.push({ date: d, cash, stockEval, total: cash + stockEval, buyAmt, sellAmt, costAmt, holdings });
     prev = d;
   }
-  return { days, trades, skipped };
+  return { days, trades, skipped, vanished };
 }
 
 export interface VirtualSummary {
@@ -315,7 +350,8 @@ export function compareMonths(virtual: readonly VirtualDay[], shadow: readonly V
     const start = from;
     from = me;
     const v0 = at(virtual, start) as VirtualDay, v1 = at(virtual, me), s0 = at(shadow, start), s1 = at(shadow, me);
-    if (!v1 || v1.date <= start || !s0 || !s1) continue;
+    // 가상·소수 주 기록이 달 끝 날짜까지 와 있어야 비교한다(시세 자료가 장부보다 늦으면 다음 실행에서).
+    if (!v1 || v1.date !== me || !s0 || !s1 || s1.date !== me) continue;
     const fwd = forwardReturn(log, start, me), fwdCum = forwardReturn(log, first.date, me);
     if (!fwd || !fwdCum) continue;
     const ret = v1.total / v0.total - 1, cum = v1.total / first.total - 1, sret = s1.total / s0.total - 1;

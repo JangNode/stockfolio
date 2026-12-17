@@ -9,6 +9,8 @@
  * 슬리피지 두 가지: (a) 운영과 같이 모두 0.1%, (b) 연구와 같이 신호일 K200P 밖 종목 0.2%.
  */
 import { B5_CORE_W } from "@/lib/batch5Config";
+import { DQ_VANISH_HALT_DAYS, DQ_VANISH_MIN_CLOSE, DQ_VANISH_WINDOW_DAYS } from "@/lib/dataQualityConfig";
+import { FLOW_TILT_ENDED_GRACE_DAYS } from "@/lib/foreignFlowTiltConfig";
 import { FIP1_P0 } from "@/lib/fip1cForwardConfig";
 import { FEE_PCT_PER_SIDE, SECURITIES_TAX_RATE_SCHEDULE } from "@/lib/transactionCostConfig";
 import type { makeDs13Engine, Strat } from "@/lib/ds13Engine";
@@ -79,10 +81,11 @@ export function fip1cVirtualCheckRun(x: VirtCtx): void {
   };
   let nav = 1;
   const resNav = dates.map((d) => { if (d !== first) nav *= 1 + (log.get(d)?.fip1c ?? 0) / 100; return { date: d, total: nav }; });
+  const vanish = { graceDays: FLOW_TILT_ENDED_GRACE_DAYS, windowDays: DQ_VANISH_WINDOW_DAYS, haltDays: DQ_VANISH_HALT_DAYS, minClose: DQ_VANISH_MIN_CLOSE };
   for (const [label, slipOf] of variants) {
     const costs = { fee: FEE_PCT_PER_SIDE, slipOf, taxRate };
-    const v = simulateVirtual({ dates, signals, closeOn: rawOn, events, capital: X.capital, costs });
-    const sh = simulateVirtual({ dates, signals, closeOn: rawOn, events, capital: X.capital, costs, fractional: true });
+    const v = simulateVirtual({ dates, signals, closeOn: rawOn, events, capital: X.capital, costs, vanish });
+    const sh = simulateVirtual({ dates, signals, closeOn: rawOn, events, capital: X.capital, costs, vanish, fractional: true });
     const months = compareMonths(v.days, sh.days, v.trades, log, X.alertPp);
     const sum = summarizeVirtual(v.days.map((d) => ({ date: d.date, total: d.total, bench: null })), X.capital);
     console.log(`\n--- ${label} ---`);
@@ -100,6 +103,6 @@ export function fip1cVirtualCheckRun(x: VirtCtx): void {
     console.log(`연도별 그달 차이 합(%p, 차이 = 반올림 + 그 밖): ${[...byYear].map(([y, e]) => `${y} ${f2(e.g)}=${f2(e.r)}+${f2(e.o)}`).join(" · ")}`);
     const top = [...ms].sort((a, b) => Math.abs(b.decomposition.other_pp) - Math.abs(a.decomposition.other_pp)).slice(0, X.top);
     console.log(`"그 밖" 큰 달: ${top.map((m) => `${m.month_end} ${f2(m.decomposition.other_pp)}(반올림 ${f2(m.decomposition.rounding_pp)})`).join(" · ")}`);
-    console.log(`체결일 종가 없어 매매 못 한 경우 ${v.skipped.length}건${v.skipped.length ? `: ${v.skipped.slice(0, 6).map((s) => `${s.date} ${s.code}`).join(", ")}` : ""} | 매매 ${v.trades.length}건, 현금 부족으로 줄인 매수 ${v.trades.filter((t) => t.side === "buy" && t.qty < t.plannedQty).length}건 | 마지막 현금 비중 ${f2((v.days[v.days.length - 1].cash / v.days[v.days.length - 1].total) * 100)}%`);
+    console.log(`소멸 처리 ${v.vanished.length}건(전액 손실 ${v.vanished.filter((x) => x.loss).length}) | 체결일 종가 없어 매매 못 한 경우 ${v.skipped.length}건${v.skipped.length ? `: ${v.skipped.slice(0, 6).map((s) => `${s.date} ${s.code}`).join(", ")}` : ""} | 매매 ${v.trades.length}건, 현금 부족으로 줄인 매수 ${v.trades.filter((t) => t.side === "buy" && t.qty < t.plannedQty).length}건 | 마지막 현금 비중 ${f2((v.days[v.days.length - 1].cash / v.days[v.days.length - 1].total) * 100)}%`);
   }
 }

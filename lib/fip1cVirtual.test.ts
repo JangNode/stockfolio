@@ -15,6 +15,7 @@ function input(over: Partial<VirtualInput> & { px: Record<string, Record<string,
     events: new Map(),
     capital: 1_000_000,
     costs: noCost,
+    vanish: { graceDays: 14, windowDays: 20, haltDays: 5, minClose: 1000 },
     ...rest,
   };
 }
@@ -131,4 +132,19 @@ test("포워드 비교: 가상 기록이 달 끝 날짜에 못 미치면 그 달
   const day = (date: string, total: number) => ({ date, cash: 0, stockEval: total, total, buyAmt: 0, sellAmt: 0, costAmt: 0, holdings: [] });
   const v = [day("2027-01-04", 1000), day("2027-01-28", 1010)];
   assert.equal(compareMonths(v, v, [], log, 1).length, 0);
+});
+
+test("소멸: 거래가 끝난 종목은 마지막 종가로 청산, 정지가 길었거나 1,000원 미만이면 전액 손실", () => {
+  const days = ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-25", "2027-02-01"];
+  const signals: VirtualSignal[] = [{ signalDate: "2026-12-30", execDate: "2027-01-04", rows: [{ code: "A", name: "A", weight: 0.5, close: 2000 }, { code: "B", name: "B", weight: 0.5, close: 500 }] }];
+  // C는 01-06~01-25 정지 뒤 02-01 재개 → 소멸 아님
+  const signals2 = [{ ...signals[0], rows: [...signals[0].rows.map((r) => ({ ...r, weight: 0.4 })), { code: "C", name: "C", weight: 0.2, close: 1000 }] }];
+  const px = { A: { "2027-01-04": 2000, "2027-01-05": 2100 }, B: { "2027-01-04": 500, "2027-01-05": 400 }, C: { "2027-01-04": 1000, "2027-01-05": 1000, "2027-02-01": 1100 }, Z: Object.fromEntries(days.map((d) => [d, 1])) };
+  const r = simulateVirtual(input({ px, signals: signals2, dates: days, capital: 1_000_000 }));
+  // 자료 끝 02-01 − 14일 = 01-18 이전에 끝남 → 01-06에 처리. A 2,100원 청산, B 400원(< 1,000) 전액 손실
+  assert.deepEqual(r.vanished, [{ date: "2027-01-06", code: "A", loss: false }, { date: "2027-01-06", code: "B", loss: true }]);
+  const a = r.trades.find((t) => t.code === "A" && t.side === "sell")!;
+  near(a.amount, 200 * 2100);
+  assert.deepEqual(r.days[2].holdings.map((h) => [h.code, h.qty]), [["C", 200]]);
+  near(r.days[4].total, r.days[0].cash + 200 * 2100 + 200 * 1100);
 });

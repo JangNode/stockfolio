@@ -23,7 +23,7 @@ import { loadAppliedAdjustmentsForCodes } from "@/lib/stockPriceAdjustmentsStora
 import { fetchKrxEtfClose } from "@/lib/kodexSectorStorage";
 import { getSecuritiesTaxRate } from "@/lib/transactionCost";
 import { FEE_PCT_PER_SIDE } from "@/lib/transactionCostConfig";
-import { FIP1C_PRICE_OVERRIDES, FIP1C_SLIP_K200 } from "@/lib/fip1cConfig";
+import { FIP1C_ENDED_GRACE_DAYS, FIP1C_PRICE_OVERRIDES, FIP1C_SLIP_K200, FIP1C_VANISH_HALT_DAYS, FIP1C_VANISH_MIN_CLOSE, FIP1C_VANISH_WINDOW_DAYS } from "@/lib/fip1cConfig";
 import { FIP1C_FORWARD_LOG_URL, FIP1C_VIRTUAL_CAPITAL, FIP1C_VIRTUAL_GAP_ALERT_PP, FIP1C_VIRTUAL_START } from "@/lib/fip1cVirtualConfig";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -76,8 +76,10 @@ async function main(): Promise<void> {
   for (const l of events.values()) l.sort((a, b) => (a.date < b.date ? -1 : 1));
 
   const costs = { fee: FEE_PCT_PER_SIDE, slipOf: () => FIP1C_SLIP_K200, taxRate: (d: string) => getSecuritiesTaxRate(d, "KR") };
-  const run = simulateVirtual({ dates, signals, closeOn, events, capital: FIP1C_VIRTUAL_CAPITAL, costs });
-  const shadow = simulateVirtual({ dates, signals, closeOn, events, capital: FIP1C_VIRTUAL_CAPITAL, costs, fractional: true });
+  const vanish = { graceDays: FIP1C_ENDED_GRACE_DAYS, windowDays: FIP1C_VANISH_WINDOW_DAYS, haltDays: FIP1C_VANISH_HALT_DAYS, minClose: FIP1C_VANISH_MIN_CLOSE };
+  const run = simulateVirtual({ dates, signals, closeOn, events, capital: FIP1C_VIRTUAL_CAPITAL, costs, vanish });
+  const shadow = simulateVirtual({ dates, signals, closeOn, events, capital: FIP1C_VIRTUAL_CAPITAL, costs, vanish, fractional: true });
+  for (const v of run.vanished) console.warn(`${v.date} ${v.code}: 거래가 끝난 종목(상장폐지 등) — 연구 소멸 규칙대로 ${v.loss ? "전액 손실" : "마지막 종가 청산"}`);
   for (const s of run.skipped) console.warn(`${s.date} ${s.code}: 체결일 종가 없음(거래정지 등) — 매매하지 않고 보유 유지`);
 
   // 069500 종가: 저장된 값을 쓰고, 없는 날짜만 KRX에서 받는다.

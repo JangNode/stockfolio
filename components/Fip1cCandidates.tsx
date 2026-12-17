@@ -6,10 +6,13 @@ import { authJsonFetcher } from "@/lib/authFetch";
 import { useMarket } from "@/components/MarketContext";
 import { fip1cShares } from "@/lib/fip1cEngine";
 import type { Fip1cSignalRow } from "@/lib/fip1cStorage";
+import type { VirtualView } from "@/lib/fip1cVirtualStorage";
+import Fip1cVirtualPortfolio from "@/components/Fip1cVirtualPortfolio";
 
 interface Fip1cResponse {
   signals: Fip1cSignalRow[];
   status: { last_attempt_at: string | null; last_success_at: string | null; last_error: string | null } | null;
+  virtual?: VirtualView | { error: string };
 }
 
 const won = (x: number): string => `${Math.round(x).toLocaleString("ko-KR")}원`;
@@ -169,6 +172,7 @@ export default function Fip1cCandidates() {
               </p>
             </>
           )}
+          <Fip1cVirtualPortfolio view={data?.virtual} />
         </>
       )}
     </div>

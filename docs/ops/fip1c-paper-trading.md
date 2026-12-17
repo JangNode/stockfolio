@@ -30,7 +30,7 @@
 
 | 항목 | 상태 |
 | --- | --- |
-| 표 `fip1c_paper_orders`·`fip1c_paper_daily`·`fip1c_paper_monthly` | 비어 있다. 삭제하지 않는다. 앱 내부 가상 포트폴리오가 재사용할 수 있다 |
+| 표 `fip1c_paper_orders`·`fip1c_paper_daily`·`fip1c_paper_monthly` | 삭제하지 않는다. 앱 내부 가상 포트폴리오가 재사용한다(`docs/ops/fip1c-virtual-portfolio.md`) |
 | 함수 `public.trigger_fip1c_paper_trade_dispatch()` | 남김(public·anon·authenticated 실행 권한 없음). 잡이 꺼져 있고 호출할 워크플로도 없다 |
 | `schedule_scrape_status` source `FIP1C_PAPER` | 허용값으로만 남음 |
 | GitHub Secrets `KIS_PAPER_*` | 이 저장소는 더 이상 읽지 않는다. 등록했다면 지워도 된다 |

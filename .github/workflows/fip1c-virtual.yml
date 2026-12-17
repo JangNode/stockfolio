@@ -1,0 +1,46 @@
+name: FIP1C 가상 포트폴리오
+
+# FIP1C 신호로 앱 안에서 가상 매매를 기록한다(외부 주문 없음, scripts/fip1c-virtual.ts). 운영 문서: docs/ops/fip1c-virtual-portfolio.md
+# 체결일 종가는 연도별 Parquet(시장 국면 배치가 다음 거래일 10:00 KST에 갱신)에서 읽으므로 그 뒤에 돈다.
+# 몇 시간 밀려도 결과가 같아(매번 시작일부터 다시 계산) GitHub schedule로 충분하다(SKILLS.md 배치 스케줄링 방식).
+# 외부 호출: KRX Open API 069500 종가(새 날짜마다 1회)만.
+on:
+  schedule:
+    # 평일 12:40 KST(03:40 UTC)
+    - cron: "40 3 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      dry_from:
+        description: "확인 실행: 이 체결일(YYYY-MM-DD)부터 저장 없이 계산만. 비우면 정상 실행(2027-01-04부터, 저장)."
+        type: string
+        default: ""
+
+concurrency:
+  group: fip1c-virtual
+  cancel-in-progress: false
+
+jobs:
+  virtual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run FIP1C virtual portfolio
+        run: npm run fip1c:virtual
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          FIP1C_VIRTUAL_DRY_FROM: ${{ inputs.dry_from }}
+          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

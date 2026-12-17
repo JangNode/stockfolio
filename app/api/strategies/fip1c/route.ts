@@ -14,8 +14,11 @@ export async function GET(request: Request) {
   if (denied) return denied;
 
   try {
-    const [signals, status] = await Promise.all([listFip1cSignals(FIP1C_API_SIGNAL_LIMIT), getFip1cStatus()]);
-    const virtual = await getVirtualView().catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
+    const [signals, status, virtual] = await Promise.all([
+      listFip1cSignals(FIP1C_API_SIGNAL_LIMIT),
+      getFip1cStatus(),
+      getVirtualView().catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })),
+    ]);
     return NextResponse.json({ signals, status, virtual });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });

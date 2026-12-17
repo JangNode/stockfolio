@@ -5,7 +5,7 @@
  * - 입력: fip1c_signals(체결일·목표 줄·신호일 원 종가), 연도별 Parquet 원 종가(앱 시세 자료), 분할·병합 조정 계수
  *   (stock_price_adjustment_events applied + FIP1C 가격 보정 17건 중 기간 안의 것), 069500 원 종가(KRX Open API, 날짜마다 1회 받아 일별 행에 저장).
  * - 처음부터 다시 계산하는 이유: 분할·병합 탐지는 주 1회라 늦게 들어오는데, 다시 계산하면 그 전 날짜 기록도 맞게 고쳐진다.
- * - 쓰기: fip1c_paper_daily(새 날짜·값이 바뀐 날짜만 upsert), fip1c_paper_orders(mode = virtual, upsert), fip1c_paper_monthly(끝난 달, 처음 한 번만).
+ * - 쓰기: fip1c_paper_daily(새 날짜·값이 바뀐 날짜만 upsert), fip1c_paper_orders(mode = virtual, upsert), fip1c_paper_monthly(끝난 달, upsert).
  *   삭제 없음. 다시 계산으로 없어진 매매 행은 경고만 남긴다. 쓰기 전에 DB 0.4 GB 가드를 확인한다.
  *
  * FIP1C_VIRTUAL_DRY_FROM=YYYY-MM-DD: 저장 없이(DB 쓰기 0) 그 체결일부터 계산해 출력만 한다(실데이터 확인용).
@@ -15,7 +15,7 @@
  */
 import { compareMonths, parseForwardLog, simulateVirtual, summarizeVirtual, type VirtualEvent, type VirtualSignal } from "@/lib/fip1cVirtual";
 import {
-  insertMonthly, listMonthlyDone, listStoredDaily, listVirtualSignals, listVirtualTradeKeys, recordVirtualAttempt, tradeKey, upsertVirtualDays, upsertVirtualTrades,
+  listStoredDaily, listVirtualSignals, listVirtualTradeKeys, recordVirtualAttempt, tradeKey, upsertMonthly, upsertVirtualDays, upsertVirtualTrades,
 } from "@/lib/fip1cVirtualStorage";
 import { assertDbGuard, getDbBytes } from "@/lib/fip1cStorage";
 import { downloadYearPrices } from "@/lib/stockDailyPricesStorage";
@@ -63,6 +63,7 @@ async function main(): Promise<void> {
     return;
   }
   const closeOn = (code: string, d: string): number | null => closes.get(code)?.get(d) ?? null;
+  for (const s of signals) if (s.execDate <= dates[dates.length - 1] && !cal.has(s.execDate)) console.warn(`${s.signalDate} 신호의 체결일 ${s.execDate}이 시세 자료 거래일에 없음 — 그달 매매 없음(신호 행·시세 자료 확인)`);
 
   // 분할·병합: applied 조정 계수 + FIP1C 가격 보정(기간 안). 보정 계수는 lib/fip1cStorage.ts applyReturnOverride와 같은 식.
   const events = new Map<string, VirtualEvent[]>();
@@ -101,10 +102,15 @@ async function main(): Promise<void> {
   for (const t of run.trades.filter((x) => x.date === run.trades[run.trades.length - 1]?.date)) console.log(`  ${t.date} ${t.side === "buy" ? "매수" : "매도"} ${t.name}(${t.code}) ${t.qty}주${t.plannedQty !== t.qty ? `(계획 ${t.plannedQty})` : ""} 종가 ${won(t.close)} 체결가 ${won(t.price)} 수수료 ${won(t.fee)} 세금 ${won(t.tax)}`);
 
   // 포워드 장부와 월별 비교
+  // 장부를 못 읽어도 일별·매매 기록은 저장한다(월별 비교만 다음 실행으로).
   let log: ReturnType<typeof parseForwardLog> | null = null;
-  const res = await fetch(FIP1C_FORWARD_LOG_URL);
-  if (res.ok) log = parseForwardLog(await res.text());
-  else console.warn(`포워드 장부를 읽지 못함(HTTP ${res.status}) — 월별 비교는 다음 실행에서`);
+  try {
+    const res = await fetch(FIP1C_FORWARD_LOG_URL);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    log = parseForwardLog(await res.text());
+  } catch (e) {
+    console.warn(`포워드 장부를 읽지 못함(${e instanceof Error ? e.message : String(e)}) — 월별 비교는 다음 실행에서`);
+  }
   const months = log ? compareMonths(run.days, shadow.days, run.trades, log, FIP1C_VIRTUAL_GAP_ALERT_PP) : [];
   for (const m of months) {
     const x = m.decomposition;
@@ -123,10 +129,8 @@ async function main(): Promise<void> {
   const newKeys = new Set(run.trades.map(tradeKey));
   const stale = [...oldKeys].filter((k) => !newKeys.has(k));
   if (stale.length) console.warn(`다시 계산에서 없어진 매매 행 ${stale.length}건(삭제하지 않음): ${stale.slice(0, 10).join(", ")}`);
-  const done = await listMonthlyDone();
-  const newMonths = months.filter((m) => !done.has(m.month_end));
-  for (const m of newMonths) await insertMonthly(m);
-  console.log(`저장: 일별 ${changed.length}행(전체 ${run.days.length}) · 매매 ${run.trades.length}행 · 월별 새 ${newMonths.length}행`);
+  await upsertMonthly(months);
+  console.log(`저장: 일별 ${changed.length}행(전체 ${run.days.length}) · 매매 ${run.trades.length}행 · 월별 ${months.length}행`);
 }
 
 main()

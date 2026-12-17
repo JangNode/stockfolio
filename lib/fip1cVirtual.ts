@@ -314,7 +314,8 @@ export function compareMonths(virtual: readonly VirtualDay[], shadow: readonly V
     const start = from;
     from = me;
     const v0 = at(virtual, start) as VirtualDay, v1 = at(virtual, me), s0 = at(shadow, start), s1 = at(shadow, me);
-    if (!v1 || v1.date <= start || !s0 || !s1) continue;
+    // 가상·소수 주 기록이 달 끝 날짜까지 와 있어야 비교한다(시세 자료가 장부보다 늦으면 다음 실행에서).
+    if (!v1 || v1.date !== me || !s0 || !s1 || s1.date !== me) continue;
     const fwd = forwardReturn(log, start, me), fwdCum = forwardReturn(log, first.date, me);
     if (!fwd || !fwdCum) continue;
     const ret = v1.total / v0.total - 1, cum = v1.total / first.total - 1, sret = s1.total / s0.total - 1;

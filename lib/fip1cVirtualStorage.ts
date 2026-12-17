@@ -9,7 +9,7 @@ import { FIP1C_VIRTUAL_MODE, FIP1C_VIRTUAL_PHASE, FIP1C_VIRTUAL_START, FIP1C_VIR
  * (supabase/migrations/20261216140000_create_fip1c_paper_tables.sql, 20261217100000_fip1c_virtual_portfolio.sql).
  * - fip1c_paper_orders: mode = 'virtual', phase = 'close' 행만 쓴다(매매 1건 = 1행, (mode, trade_date, code, side) 고유).
  * - fip1c_paper_daily: 거래일마다 1행(평가액·현금·보유·그날 매매·비용·069500 종가).
- * - fip1c_paper_monthly: 끝난 달마다 1행(연구 포워드 장부와 비교). 넣은 달은 다시 쓰지 않는다.
+ * - fip1c_paper_monthly: 끝난 달마다 1행(연구 포워드 장부와 비교, 다시 계산 결과로 upsert).
  * 삭제는 하지 않는다.
  */
 
@@ -79,14 +79,11 @@ export async function upsertVirtualTrades(trades: readonly VirtualTrade[]): Prom
   }
 }
 
-export async function listMonthlyDone(): Promise<Set<string>> {
-  const { data, error } = await supabaseAdmin.from(MONTHLY).select("month_end");
-  if (error) throw new Error(`가상 월별 조회 실패: ${error.message}`);
-  return new Set((data ?? []).map((r) => r.month_end as string));
-}
-
-export async function insertMonthly(row: MonthCompare): Promise<void> {
-  const { error } = await supabaseAdmin.from(MONTHLY).insert({ ...row, recorded_at: new Date().toISOString() });
+/** 월 행 upsert(month_end 기본 키). 매번 다시 계산하므로 늦게 들어온 분할·병합도 그달 행에 반영된다. */
+export async function upsertMonthly(rows: readonly MonthCompare[]): Promise<void> {
+  if (rows.length === 0) return;
+  const now = new Date().toISOString();
+  const { error } = await supabaseAdmin.from(MONTHLY).upsert(rows.map((r) => ({ ...r, recorded_at: now })));
   if (error) throw new Error(`가상 월별 기록 실패: ${error.message}`);
 }
 

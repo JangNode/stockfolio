@@ -125,3 +125,10 @@ test("포워드 장부 비교: 끝난 달만, (from, to] 구간, 분해 합 = �
   near(m[0].decomposition.rounding_pp + m[0].decomposition.other_pp, m[0].decomposition.gap_pp);
   near(m[0].decomposition.cost_pct, 0.1);
 });
+
+test("포워드 비교: 가상 기록이 달 끝 날짜에 못 미치면 그 달은 비교하지 않는다", () => {
+  const log = parseForwardLog("date,fip1c_ret_pct,b069500_ret_pct\n2027-01-04,0,0\n2027-01-29,1,0\n2027-02-01,0,0\n");
+  const day = (date: string, total: number) => ({ date, cash: 0, stockEval: total, total, buyAmt: 0, sellAmt: 0, costAmt: 0, holdings: [] });
+  const v = [day("2027-01-04", 1000), day("2027-01-28", 1010)];
+  assert.equal(compareMonths(v, v, [], log, 1).length, 0);
+});

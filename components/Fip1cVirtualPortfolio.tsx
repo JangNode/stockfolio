@@ -2,7 +2,7 @@
 
 import { summarizeVirtual } from "@/lib/fip1cVirtual";
 import type { VirtualView } from "@/lib/fip1cVirtualStorage";
-import { FIP1C_VIRTUAL_CAPITAL, FIP1C_VIRTUAL_START } from "@/lib/fip1cVirtualConfig";
+import { FIP1C_VIRTUAL_CAPITAL, FIP1C_VIRTUAL_FIRST_SIGNAL, FIP1C_VIRTUAL_GAP_ALERT_PP, FIP1C_VIRTUAL_START } from "@/lib/fip1cVirtualConfig";
 
 const won = (x: number): string => `${Math.round(x).toLocaleString("ko-KR")}원`;
 const signed = (x: number, unit: string): string => `${x > 0 ? "+" : ""}${x.toFixed(2)}${unit}`;
@@ -28,7 +28,7 @@ export default function Fip1cVirtualPortfolio({ view }: { view: VirtualView | { 
       {view && "error" in view ? (
         <p className="mt-3 text-sm text-fall">가상 포트폴리오 기록을 불러오지 못했습니다.</p>
       ) : !sum || !v ? (
-        <p className="mt-3 text-sm text-ink-muted">{FIP1C_VIRTUAL_START} 체결(2026-12-30 신호)부터 기록합니다. 체결일 종가는 다음 거래일 낮에 반영됩니다.</p>
+        <p className="mt-3 text-sm text-ink-muted">{FIP1C_VIRTUAL_START} 체결({FIP1C_VIRTUAL_FIRST_SIGNAL} 신호)부터 기록합니다. 체결일 종가는 다음 거래일 낮에 반영됩니다.</p>
       ) : (
         <>
           {failed && (
@@ -74,7 +74,7 @@ export default function Fip1cVirtualPortfolio({ view }: { view: VirtualView | { 
 
           {v.months.length > 0 && (
             <div className="mt-3 overflow-x-auto">
-              <p className="text-xs text-ink-muted">연구 포워드 장부와 월별 비교(누적 차이 연환산 1%p 이상이면 원인 분해 표시 대상)</p>
+              <p className="text-xs text-ink-muted">연구 포워드 장부와 월별 비교(누적 차이 연환산 {FIP1C_VIRTUAL_GAP_ALERT_PP}%p 이상이면 원인 분해 표시 대상)</p>
               <table className="mt-1 w-full text-left text-sm">
                 <thead>
                   <tr className="text-ink-muted">
@@ -94,7 +94,7 @@ export default function Fip1cVirtualPortfolio({ view }: { view: VirtualView | { 
                       <td className={`py-1 pr-3 ${tone(m.fwd_b069500_ret_pct)}`}>{signed(m.fwd_b069500_ret_pct, "%")}</td>
                       <td className="py-1 text-ink">
                         {signed(m.gap_ann_pp, "%p")}
-                        {m.alert && <span className="ml-1 rounded-full bg-est-soft px-1.5 py-0.5 text-[10px] text-est">1%p 이상</span>}
+                        {m.alert && <span className="ml-1 rounded-full bg-est-soft px-1.5 py-0.5 text-[10px] text-est">{FIP1C_VIRTUAL_GAP_ALERT_PP}%p 이상</span>}
                       </td>
                     </tr>
                   ))}

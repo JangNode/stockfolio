@@ -23,6 +23,8 @@ jobs:
   virtual:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      PARQUET_CACHE_DIR: ${{ github.workspace }}/.parquet-cache
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,6 +37,16 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # 연도별 Parquet을 매번 다 받지 않도록 다른 배치(시장 국면 등)가 저장한 캐시를 복원만 한다(바뀐 연도 파일만 다시 받음, 저장하지 않음).
+      - name: Restore Parquet cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: .parquet-cache
+          key: parquet-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            parquet-v1-${{ runner.os }}-
 
       - name: Run FIP1C virtual portfolio
         run: npm run fip1c:virtual

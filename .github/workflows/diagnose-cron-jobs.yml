@@ -1,31 +1,25 @@
 name: Diagnose pg_cron jobs (disposable)
 
-# 디스포저블 읽기 전용 진단(2026-12-17): cron.job의 jobid·이름·일정·active만 출력한다. 쓰기 없음.
-# FIP1C 모의 주문 잡 비활성 확인용. 워크스트림이 끝나면 정리 PR로 지운다(RULES.md 11번).
+# 임시(이 브랜치 전용): 같은 워크플로 경로로 FIP1C 가상 포트폴리오 확인 실행(저장 없음)을 돌린다. main에는 병합하지 않는다.
 on:
   workflow_dispatch: {}
 
 jobs:
   list:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Supabase CLI
-        uses: supabase/setup-cli@v1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          version: 3.6.0
-
-      - name: Link Supabase project
-        run: supabase link --project-ref yxknesiiwhtjpgbwvggp
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: FIP1C virtual dry run (no writes)
+        run: npm run fip1c:virtual
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-
-      - name: List cron jobs (read-only)
-        run: |
-          if [ ! -f supabase/.temp/pooler-url ]; then echo "pooler-url 없음:"; ls supabase/.temp; exit 1; fi
-          psql "$(cat supabase/.temp/pooler-url)" -v ON_ERROR_STOP=1 -c "begin transaction read only; select jobid, jobname, schedule, active from cron.job order by jobid; commit;"
-        env:
-          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          NODE_OPTIONS: --max-old-space-size=6144
+          FIP1C_VIRTUAL_DRY_FROM: "2026-12-01"
+          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

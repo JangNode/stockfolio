@@ -2,6 +2,12 @@
 
 FIP1C 신호대로 **앱 안에서 가상 매매**를 기록한다. 외부 주문은 없다. 사용자 결정은 2026-12-17이다. KIS 모의투자 주문 방식(`docs/ops/fip1c-paper-trading.md`)을 대신한다. 검증용 기록이며 매매 권유가 아니다.
 
+**2026-12-20부터 기존 앱 구조에 연결돼 있다.**
+- **전략 관리·스크리닝:** "FIP1C 코어+꾸준한 상승 (월간)"(`strategies.rule_type = fip1c_monthly`, 국내)이 등록돼 있다. 스크리닝(국내)에서 이 전략을 고르면 월말 신호 결과(`components/Fip1cCandidates.tsx`)가 나온다. 스크리닝 배치는 이 행을 돌리지 않는다(`lib/strategyVersions.ts` 계보 밖).
+- **AI 모의투자:** "FIP1C" 계좌(`paper_portfolios.style = fip1c`, 시작 1억 원, 국내 전용)에 기록한다. 개요에 계좌 카드가, 전략 상세에 요약(`components/Fip1cVirtualPortfolio.tsx`)·보유·전략 조건이 나온다. 매일 도는 AI 모의투자 배치(`scripts/paper-trade.ts`)는 이 계좌를 건드리지 않는다(`lib/paperStyles.ts`의 `PAPER_STYLE_ORDER`에 없음).
+- **이전 표:** 2026-12-16~17에 만든 `fip1c_paper_*` 표와 월별 포워드 비교(`fip1c_paper_monthly`)는 더 쓰지 않는다. 비어 있고 지우지 않았다.
+- 새로 가입하는 사용자의 전략 목록에는 이 행이 자동으로 생기지 않는다(기존 시드 전략과 같은 한계).
+
 ## 규칙
 
 | 항목 | 내용 |
@@ -29,41 +35,24 @@ FIP1C 신호대로 **앱 안에서 가상 매매**를 기록한다. 외부 주�
 
 | 항목 | 위치 |
 | --- | --- |
-| 상수 | `lib/fip1cVirtualConfig.ts` |
+| 상수 | `lib/fip1cVirtualConfig.ts`, 전략 이름·rule_type `lib/fip1cConfig.ts`, 계좌 스타일 `lib/paperStyles.ts` |
 | 계산 | `lib/fip1cVirtual.ts` |
-| 저장·화면 조회 | `lib/fip1cVirtualStorage.ts` |
+| 저장 | `lib/fip1cVirtualStorage.ts` |
 | 배치 | `scripts/fip1c-virtual.ts`(`npm run fip1c:virtual`), `.github/workflows/fip1c-virtual.yml` |
-| 화면 | 스크리닝(국내) "FIP1C 전략 후보" 카드 아래(`components/Fip1cVirtualPortfolio.tsx`). 데이터는 `/api/strategies/fip1c`의 `virtual` |
-| 표 | 2026-12-16에 만든 빈 표를 재사용한다. `supabase/migrations/20261217100000_fip1c_virtual_portfolio.sql` |
+| 화면 | 스크리닝 전략 선택(`components/Screening.tsx`) → `components/Fip1cCandidates.tsx`, 전략 관리 카드(`components/StrategyManager.tsx`), AI 모의투자(`components/PaperTrading.tsx`) |
+| 표·시드 | `supabase/migrations/20261220100000_fip1c_strategy_and_paper_account.sql` |
 
-## 기록 표
+## 기록 표(AI 모의투자 FIP1C 계좌)
 
 | 표 | 내용 |
 | --- | --- |
-| `fip1c_paper_orders` | `mode = virtual`, `phase = close`. 매매 1건이 1행이고 (mode, trade_date, code, side)가 고유하다. 열: 수량·계획 수량(줄이기 전), `close_price` 종가, `avg_price` 슬리피지 반영 체결가, `fill_vs_close_pct` 종가 대비 불리한 정도(%), `fee_est` 수수료, `tax_est` 매도세 |
-| `fip1c_paper_daily` | 거래일마다 1행. 열: `total_eval` 평가액, `cash`(`d2_cash`도 같은 값), `stock_eval`, `buy_amt`·`sell_amt` 그날 매매 금액, `cost_amt` 수수료+세금+슬리피지, `holdings`(종목·수량·종가·평가액), `b069500_close` |
-| `fip1c_paper_monthly` | 끝난 달마다 1행. 아래 "월별 비교". 다시 계산 결과로 upsert한다 |
+| `paper_daily_snapshots` | 거래일마다 1행. `equity` 평가액, `cash`, `holdings_value`, 일간·누적 수익률(%, 누적은 시작 금액 대비), `benchmark_close` 069500 종가. (계좌, 날짜) 고유 |
+| `paper_trades` | 매매 원장. 체결가 = 슬리피지 반영가, `realized_pnl` = 받은 금액 − 수수료 − 세금 − 평단가 × 수량(매도), `traded_at` = 체결일 15:30 KST. 다시 계산해도 이미 있는 (체결일, 종목, 구분) 행은 건드리지 않고 새 행만 추가한다 |
+| `paper_positions` | 지금 보유. 평단가(분할·병합 반영), `last_price` 마지막 종가. 이 계좌 행만 지금 보유에 맞춰 갱신·정리한다(현재 상태 표) |
+| `paper_portfolios.cash` | 마지막 날 현금 |
 
-- 용량: 연 1MB 안팎이고 삭제 없이 보관한다. 쓰기 전에 DB 0.4GB 가드를 확인한다.
+- 용량: 연 1MB 안팎이다. 쓰기 전에 DB 0.4GB 가드를 확인한다.
 - 다시 계산해서 없어진 매매 행은 지우지 않고 경고 로그만 남긴다.
-
-## 월별 비교(연구 포워드 장부)
-
-**비교 대상:** 연구 브랜치 `docs/research/fip1c-forward-log.csv`의 FIP1C·069500이다. 장부는 토요일 포워드 실행 때 갱신된다.
-
-**구간:**
-- 달 끝은 장부에서 그달 마지막 날짜다. 장부에 다음 달 날짜가 생겨야 끝난 달로 본다. 가상 기록(시세 자료)이 그 날짜까지 와 있어야 비교한다.
-- 시작점은 가상 첫날(2027-01-04) 종가, 매매 뒤 값이다. 장부도 같은 날 종가에서 시작한다.
-
-**저장하는 값:**
-- 그달 수익: 가상, 포워드 FIP1C, 069500.
-- 누적 수익.
-- 누적 차이 연환산: `((1 + 가상 누적) ÷ (1 + 포워드 누적))^(12 ÷ 개월 수) − 1`. 절댓값이 **1%p 이상이면 `alert`**.
-- 분해(그달 값, 누적 아님 — 누적은 월 행을 더해서 본다):
-  - `rounding_pp`: 가상 − 같은 규칙을 소수 주로 계산한 가상. 1주 반올림과 남는 현금의 효과다.
-  - `other_pp`: 소수 주 가상 − 포워드. 코어 달 중간 교체, 슬리피지 근사, 자료 차이 등이다.
-  - `cost_pct`: 그달 비용(수수료·세금·슬리피지) ÷ 월초 평가액.
-  - `gap_pp`: `rounding_pp` + `other_pp`.
 
 ## 일정
 
@@ -86,13 +75,13 @@ Actions → "FIP1C 가상 포트폴리오" → Run workflow.
 
 | 증상 | 확인할 것 |
 | --- | --- |
-| 화면에 "마지막 갱신 실패" | `schedule_scrape_status` source `FIP1C_PAPER`의 `last_error`와 워크플로 로그를 본다. 다음 실행이 처음부터 다시 계산하므로 원인을 고친 뒤 수동 실행하면 된다 |
+| 워크플로 실패 | 워크플로 로그와 `schedule_scrape_status` source `FIP1C_PAPER`의 `last_error`를 본다. 다음 실행이 처음부터 다시 계산하므로 원인을 고친 뒤 수동 실행하면 된다 |
+| "FIP1C 계좌·전략 행이 없음" | 마이그레이션 `20261220100000`이 적용됐는지 확인한다 |
 | "시세 자료에 첫 체결일 종가가 아직 없음" | 정상이다(Parquet 갱신 전). 다음 날 채워진다 |
 | 069500 비교가 비어 있음 | `KRX_API_KEY` 또는 KRX 응답을 확인한다. 다음 실행에서 빈 날짜만 다시 받는다 |
 
 ## 되돌리기
 
 1. 예약 끄기: `.github/workflows/fip1c-virtual.yml`의 `schedule:` 두 줄을 지우는 PR을 병합한다.
-2. 화면에서 빼기: `components/Fip1cCandidates.tsx`에서 `<Fip1cVirtualPortfolio …/>` 한 줄을 지운다.
-3. 기록 표는 지우지 않는다. 지워야 하면 사용자 확인 뒤 새 마이그레이션으로 한다.
-4. 코드 제거가 필요하면 위 "구성" 표의 파일과 `package.json`의 `fip1c:virtual`, `test:fip1c`의 `lib/fip1cVirtual.test.ts`를 지운다.
+2. 화면에서 빼기: `lib/paperStyles.ts`의 `PAPER_DISPLAY_STYLE_ORDER`에서 `FIP1C_PAPER_STYLE`을 빼면 AI 모의투자에서 계좌가 사라진다. 스크리닝 선택 목록은 `components/StrategyManager.tsx`의 `fetchStrategyRows`에서 FIP1C 행을 통과시키는 부분을 뺀다.
+3. 기록 행은 지우지 않는다. 지워야 하면 사용자 확인 뒤 새 마이그레이션으로 한다.

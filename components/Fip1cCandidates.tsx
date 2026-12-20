@@ -1,25 +1,23 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import useSWR from "swr";
 import { authJsonFetcher } from "@/lib/authFetch";
 import { useMarket } from "@/components/MarketContext";
 import { fip1cShares } from "@/lib/fip1cEngine";
 import type { Fip1cSignalRow } from "@/lib/fip1cStorage";
-import type { VirtualView } from "@/lib/fip1cVirtualStorage";
-import Fip1cVirtualPortfolio from "@/components/Fip1cVirtualPortfolio";
 
 interface Fip1cResponse {
   signals: Fip1cSignalRow[];
   status: { last_attempt_at: string | null; last_success_at: string | null; last_error: string | null } | null;
-  virtual?: VirtualView | { error: string };
 }
 
 const won = (x: number): string => `${Math.round(x).toLocaleString("ko-KR")}원`;
 const pct = (x: number, digits = 2): string => `${(x * 100).toFixed(digits)}%`;
 const sleeveLabel = (s: "core" | "fip1"): string => (s === "core" ? "코어" : "FIP1");
 
-/** 스크리닝 화면(국내) "FIP1C 전략 후보" 카드: 월말 신호의 목표 종목·비중, 직전 신호 대비 편입·편출, 계좌 금액별 매수 수량. */
+/** 스크리닝 화면(국내)에서 FIP1C 전략을 골랐을 때의 결과: 월말 신호의 목표 종목·비중, 직전 신호 대비 편입·편출, 계좌 금액별 매수 수량. */
 export default function Fip1cCandidates() {
   const { market } = useMarket();
   const { data, error, isLoading } = useSWR<Fip1cResponse>(market === "KR" ? "/api/strategies/fip1c" : null, authJsonFetcher);
@@ -44,8 +42,11 @@ export default function Fip1cCandidates() {
   return (
     <div className="w-full max-w-4xl rounded-card border border-border bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-base font-semibold text-ink">FIP1C 전략 후보</p>
+        <p className="text-base font-semibold text-ink">FIP1C 코어+꾸준한 상승 (월간)</p>
         <span className="rounded-full bg-est-soft px-2 py-0.5 text-[11px] font-medium text-est">검증 중인 후보(포워드 관찰 중), 매매 권유 아님</span>
+        <Link href="/paper-trading" className="ml-auto text-xs font-medium text-ink-muted hover:text-ink">
+          AI 모의투자 FIP1C 계좌 보기 →
+        </Link>
       </div>
       <p className="mt-1 text-xs leading-relaxed text-ink-muted">
         코어 40%(코스피 시총 상위 2종목, 5거래일 연속 밖이면 교체, 교체 때 시총 비율) + FIP1 60%(코스피 시총 상위 200 중 최근 252거래일 상승일 비율 − 하락일
@@ -172,7 +173,6 @@ export default function Fip1cCandidates() {
               </p>
             </>
           )}
-          <Fip1cVirtualPortfolio view={data?.virtual} />
         </>
       )}
     </div>

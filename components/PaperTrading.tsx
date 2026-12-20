@@ -4,11 +4,12 @@ import { useMemo, useState } from "react";
 import useSWR from "swr";
 import { supabase } from "@/lib/supabase";
 import { authJsonFetcher } from "@/lib/authFetch";
+import Fip1cVirtualPortfolio from "@/components/Fip1cVirtualPortfolio";
 import { ScoreValue } from "@/components/ScoreValue";
 import { useMarket } from "@/components/MarketContext";
 import { formatNumber, type Market } from "@/lib/market";
 import { formatPercent, formatMoney } from "@/lib/formatNumber";
-import { PAPER_STYLE_LABEL, PAPER_STYLE_MARKETS, PAPER_STYLE_ORDER, type PaperStyle } from "@/lib/paperStyles";
+import { FIP1C_PAPER_STYLE, PAPER_DISPLAY_STYLE_LABEL, PAPER_DISPLAY_STYLE_MARKETS, PAPER_DISPLAY_STYLE_ORDER, type PaperDisplayStyle } from "@/lib/paperStyles";
 import {
   toKstDateString as toKstDate,
   todayKstDateString as todayKstDate,
@@ -18,8 +19,8 @@ import {
 
 type SubScreen = "overview" | "detail" | "trades" | "history";
 
-const STYLES = PAPER_STYLE_ORDER;
-const STYLE_LABEL = PAPER_STYLE_LABEL;
+const STYLES = PAPER_DISPLAY_STYLE_ORDER;
+const STYLE_LABEL = PAPER_DISPLAY_STYLE_LABEL;
 
 const SUB_SCREENS: { value: SubScreen; label: string }[] = [
   { value: "overview", label: "개요" },
@@ -30,7 +31,7 @@ const SUB_SCREENS: { value: SubScreen; label: string }[] = [
 
 interface PortfolioRow {
   id: string;
-  style: PaperStyle;
+  style: PaperDisplayStyle;
   market: Market;
   initial_capital: number;
   cash: number;
@@ -44,6 +45,8 @@ interface SnapshotRow {
   equity: number;
   daily_return_pct: number;
   cumulative_return_pct: number;
+  /** 069500 종가(FIP1C 계좌만, 나머지는 null) */
+  benchmark_close: number | null;
 }
 
 interface EntryConditions {
@@ -67,7 +70,7 @@ interface StockSelectionCriteria {
 
 interface StrategyRow {
   id: string;
-  style: PaperStyle;
+  style: PaperDisplayStyle;
   version: number;
   label: string;
   entry_conditions: EntryConditions;
@@ -88,6 +91,8 @@ interface PositionRow {
   avg_price: number;
   opened_at: string;
   screening_result_id: string | null;
+  /** 스크리닝 신호가 없는 계좌(FIP1C)가 배치에서 기록해 둔 마지막 종가 */
+  last_price: number | null;
   currentPrice: number | null;
   score: number | null;
   priceStatus: "ok" | "unavailable" | "no_reference";
@@ -179,7 +184,7 @@ function useSnapshots() {
   return useSWR("paper-daily-snapshots", async () => {
     const { data, error } = await supabase
       .from("paper_daily_snapshots")
-      .select("portfolio_id, snapshot_date, cash, holdings_value, equity, daily_return_pct, cumulative_return_pct")
+      .select("portfolio_id, snapshot_date, cash, holdings_value, equity, daily_return_pct, cumulative_return_pct, benchmark_close")
       .order("snapshot_date", { ascending: true });
     if (error) throw error;
     return data as SnapshotRow[];
@@ -204,7 +209,7 @@ function usePositions() {
   return useSWR("paper-positions", async () => {
     const { data: positions, error } = await supabase
       .from("paper_positions")
-      .select("id, portfolio_id, stock_code, stock_name, quantity, avg_price, opened_at, screening_result_id");
+      .select("id, portfolio_id, stock_code, stock_name, quantity, avg_price, opened_at, screening_result_id, last_price");
     if (error) throw error;
 
     const screeningIds = Array.from(
@@ -240,14 +245,14 @@ function usePositions() {
 
     return (positions ?? []).map((p) => {
       const priceStatus: PositionRow["priceStatus"] = !p.screening_result_id
-        ? "no_reference"
+        ? (p.last_price === null ? "no_reference" : "ok")
         : (statusById.get(p.screening_result_id) === "price_unavailable" ||
             statusById.get(p.screening_result_id) === "price_anomaly")
           ? "unavailable"
           : "ok";
       return {
         ...p,
-        currentPrice: p.screening_result_id ? (priceById.get(p.screening_result_id) ?? null) : null,
+        currentPrice: p.screening_result_id ? (priceById.get(p.screening_result_id) ?? null) : p.last_price,
         score: p.screening_result_id ? (scoreById.get(p.screening_result_id) ?? null) : null,
         priceStatus,
         priceFetchFailureCount: p.screening_result_id
@@ -418,13 +423,21 @@ function OverviewScreen({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-medium text-ink">{STYLE_LABEL[style]}</p>
-              <TodayBadge todayTradeCount={todayTradeCount} ranToday={ranToday} />
+              {style === FIP1C_PAPER_STYLE ? (
+                <span className="inline-flex items-center rounded-full bg-black/[.04] px-2 py-0.5 text-xs font-medium text-ink-muted dark:bg-white/[.08]">
+                  월 1회 신호
+                </span>
+              ) : (
+                <TodayBadge todayTradeCount={todayTradeCount} ranToday={ranToday} />
+              )}
             </div>
 
             {!portfolio || !latest ? (
               <p className="mt-4 text-sm text-ink-muted">
-                {PAPER_STYLE_MARKETS[style].includes(market)
-                  ? "아직 실행된 배치가 없습니다."
+                {PAPER_DISPLAY_STYLE_MARKETS[style].includes(market)
+                  ? style === FIP1C_PAPER_STYLE
+                    ? "2027-01-04 체결(2026-12-30 신호)부터 기록합니다."
+                    : "아직 실행된 배치가 없습니다."
                   : "이 스타일은 국내(KR) 전용입니다."}
               </p>
             ) : (
@@ -481,7 +494,7 @@ function ConditionsSummary({ strategy }: { strategy: StrategyRow }) {
   );
 }
 
-function StyleToggle({ value, onChange }: { value: PaperStyle; onChange: (style: PaperStyle) => void }) {
+function StyleToggle({ value, onChange }: { value: PaperDisplayStyle; onChange: (style: PaperDisplayStyle) => void }) {
   return (
     <div className="mb-3 flex gap-1">
       {STYLES.map((style) => (
@@ -505,14 +518,18 @@ function DetailScreen({
   portfolios,
   strategies,
   positions,
+  snapshots,
+  trades,
   market,
 }: {
   portfolios: PortfolioRow[];
   strategies: StrategyRow[];
   positions: PositionRow[];
+  snapshots: SnapshotRow[];
+  trades: TradeRow[];
   market: Market;
 }) {
-  const [style, setStyle] = useState<PaperStyle>("aggressive");
+  const [style, setStyle] = useState<PaperDisplayStyle>("aggressive");
   const [showConditions, setShowConditions] = useState(false);
   const portfolio = portfolios.find((p) => p.style === style);
   const active = strategies.find((s) => s.style === style && s.is_active);
@@ -521,6 +538,15 @@ function DetailScreen({
   return (
     <div>
       <StyleToggle value={style} onChange={setStyle} />
+
+      {style === FIP1C_PAPER_STYLE && portfolio && (
+        <Fip1cVirtualPortfolio
+          snapshots={snapshots.filter((s) => s.portfolio_id === portfolio.id)}
+          cash={portfolio.cash}
+          holdingCount={holdings.length}
+          trades={trades.filter((t) => t.portfolio_id === portfolio.id)}
+        />
+      )}
 
       {!portfolio && (
         <p className="mb-3 text-sm text-est">
@@ -611,7 +637,7 @@ function DetailScreen({
   );
 }
 
-type TradeFilter = "all" | PaperStyle;
+type TradeFilter = "all" | PaperDisplayStyle;
 
 /** 날짜 그룹 사이 구분선+헤더. 오늘 그룹은 강조 표시한다. */
 function DateGroupHeader({ label, highlight = false }: { label: string; highlight?: boolean }) {
@@ -637,7 +663,7 @@ function TradeItem({
   market,
 }: {
   trade: TradeRow;
-  style: PaperStyle | undefined;
+  style: PaperDisplayStyle | undefined;
   market: Market;
 }) {
   return (
@@ -764,7 +790,7 @@ function HistoryScreen({
   portfolios: PortfolioRow[];
   snapshots: SnapshotRow[];
 }) {
-  const [style, setStyle] = useState<PaperStyle>("aggressive");
+  const [style, setStyle] = useState<PaperDisplayStyle>("aggressive");
   const portfolio = portfolios.find((p) => p.style === style);
   const versions = strategies.filter((s) => s.style === style);
 
@@ -857,7 +883,7 @@ export default function PaperTrading() {
 
   const portfolios = useMemo(
     // 종료된 스타일(실험조합형·커스텀)의 계좌 행은 DB에 보존돼 있지만 화면에서는 다루지 않는다.
-    () => (allPortfolios ?? []).filter((p) => p.market === market && PAPER_STYLE_ORDER.includes(p.style)),
+    () => (allPortfolios ?? []).filter((p) => p.market === market && PAPER_DISPLAY_STYLE_ORDER.includes(p.style)),
     [allPortfolios, market]
   );
   const portfolioIds = useMemo(() => new Set(portfolios.map((p) => p.id)), [portfolios]);
@@ -913,7 +939,7 @@ export default function PaperTrading() {
             />
           )}
           {subScreen === "detail" && (
-            <DetailScreen portfolios={portfolios} strategies={strategies ?? []} positions={scopedPositions} market={market} />
+            <DetailScreen portfolios={portfolios} strategies={strategies ?? []} positions={scopedPositions} snapshots={snapshots ?? []} trades={scopedTrades} market={market} />
           )}
           {subScreen === "trades" && (
             <TradesScreen portfolios={portfolios} trades={scopedTrades} market={market} ranToday={ranToday} />

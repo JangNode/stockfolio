@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo } from "react";
+import Link from "next/link";
 import useSWR from "swr";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import type { StrategyRule, StrategyRuleType } from "@/lib/backtest";
 import { isOperatingRuleType } from "@/lib/strategyVersions";
+import { FIP1C_STRATEGY_LABEL, FIP1C_STRATEGY_RULE_TYPE } from "@/lib/fip1cConfig";
 import { useMarket } from "@/components/MarketContext";
 import { MARKET_LABELS, type Market } from "@/lib/market";
 import SubTabs, { STRATEGY_BACKTEST_TABS } from "@/components/SubTabs";
@@ -47,6 +49,22 @@ export type StrategyRow = StrategyRule & {
   market: Market;
   created_at: string;
 };
+
+/** FIP1C 월간 전략 행. 스크리닝 배치·백테스트·성과 비교 대상이 아니라서(월 1회 신호는 별도 배치) StrategyRule 유니언에 넣지 않고 따로 둔다. */
+export type Fip1cStrategyRow = {
+  rule_type: typeof FIP1C_STRATEGY_RULE_TYPE;
+  rule_params: Record<string, never>;
+  id: string;
+  name: string | null;
+  market: Market;
+  created_at: string;
+};
+
+export type ListedStrategyRow = StrategyRow | Fip1cStrategyRow;
+
+export function isFip1cStrategy(strategy: ListedStrategyRow | undefined): strategy is Fip1cStrategyRow {
+  return strategy?.rule_type === FIP1C_STRATEGY_RULE_TYPE;
+}
 
 const RULE_TYPE_LABELS: Record<StrategyRuleType, string> = {
   ma_cross: MA_CROSS_V3_LABEL,
@@ -167,6 +185,9 @@ function ruleTypeLabel(ruleType: StrategyRuleType, market: Market): string {
   return ruleType === "ma_cross" && market === "US" ? MA_CROSS_V2_LABEL : RULE_TYPE_LABELS[ruleType];
 }
 
+const FIP1C_DESCRIPTION =
+  "코어 40%(코스피 시총 상위 2종목, 5거래일 연속 밖이면 교체) + FIP1 60%(코스피 시총 상위 200 중 최근 252거래일 상승일 비율 − 하락일 비율 상위 30종목 동일 비중)로 매월 마지막 거래일 종가에 신호를 정하고 다음 거래일 종가에 맞춥니다. 신호는 월 1회 배치(pg_cron → fip1c-signal)가 계산하며 손절·익절은 없습니다. 검증 중인 후보(포워드 관찰 중)이고 매매 권유가 아닙니다. 위 성과 비교·장기 백테스트 카드는 스크리닝 신호 기반이라 이 전략에는 없고, 성과는 AI 모의투자 FIP1C 계좌(시작 1억 원, 외부 주문 없음)에서 확인합니다.";
+
 const MA_CROSS_US_DESCRIPTION =
   "단기(50일) 이동평균선이 장기(200일) 이동평균선을 아래에서 위로 뚫고 올라가는 골든크로스가 발생하면 매수 신호로, 반대로 위에서 아래로 뚫고 내려가는 데드크로스가 발생하면 매도 신호로 판단합니다(v2 규칙). 국내 전략과 달리 52주 고가 조건·신호 이탈 종료(v3)는 적용되지 않았고, 손절 7% / 익절 20%로 추적하며 점수 게이트(50점)를 적용합니다. 미국 종목은 장기 백테스트 검증이 없습니다.";
 
@@ -174,24 +195,36 @@ function strategyDescription(strategy: StrategyRow): string {
   return strategy.rule_type === "ma_cross" && strategy.market === "US" ? MA_CROSS_US_DESCRIPTION : STRATEGY_DESCRIPTIONS[strategy.rule_type];
 }
 
-export function describeStrategy(strategy: StrategyRow): string {
+export function describeStrategy(strategy: ListedStrategyRow): string {
+  if (isFip1cStrategy(strategy)) return `${FIP1C_STRATEGY_LABEL} · 월말 신호, 다음 거래일 종가`;
   return `${ruleTypeLabel(strategy.rule_type, strategy.market)} · ${describeParams(strategy)}`;
 }
 
-export function useStrategies(user: User) {
-  return useSWR(["strategies", user.id], async ([, userId]: [string, string]) => {
-    const { data, error } = await supabase
-      .from("strategies")
-      .select("id, name, rule_type, rule_params, market, created_at")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: true });
+async function fetchStrategyRows(userId: string): Promise<ListedStrategyRow[]> {
+  const { data, error } = await supabase
+    .from("strategies")
+    .select("id, name, rule_type, rule_params, market, created_at")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: true });
 
-    if (error) throw error;
-    // 종료된 전략(minervini, v1 등)의 행은 DB에 보존돼 있지만 화면에는 내보내지 않는다.
-    return (data as StrategyRow[])
-      .filter((strategy) => isOperatingRuleType(strategy.rule_type))
-      .map(applyMaCrossV3); // ma_cross는 DB의 rule_params 대신 현행 규칙(50/200)을 쓴다(52주 고가 조건은 서버 판정 함수에 있다).
-  });
+  if (error) throw error;
+  // 종료된 전략(minervini, v1 등)의 행은 DB에 보존돼 있지만 화면에는 내보내지 않는다. FIP1C 행은 스크리닝 배치 대상이 아니라 계보 밖이므로 따로 통과시킨다.
+  return (data as ListedStrategyRow[]).filter((strategy) => isFip1cStrategy(strategy) || isOperatingRuleType(strategy.rule_type));
+}
+
+/** 스크리닝·전략 관리 화면용 전략 목록(FIP1C 월간 전략 포함). 백테스트 화면은 useStrategies를 쓴다. */
+export function useListedStrategies(user: User) {
+  return useSWR(["strategies-listed", user.id], async ([, userId]: [string, string]) =>
+    (await fetchStrategyRows(userId)).map((s) => (isFip1cStrategy(s) ? s : applyMaCrossV3(s)))
+  );
+}
+
+export function useStrategies(user: User) {
+  return useSWR(["strategies", user.id], async ([, userId]: [string, string]) =>
+    (await fetchStrategyRows(userId))
+      .filter((s): s is StrategyRow => !isFip1cStrategy(s))
+      .map(applyMaCrossV3) // ma_cross는 DB의 rule_params 대신 현행 규칙(50/200)을 쓴다(52주 고가 조건은 서버 판정 함수에 있다).
+  );
 }
 
 function MetricRow({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
@@ -372,7 +405,7 @@ function BacktestSummaryCard({
 
 export default function StrategyManager({ user }: { user: User }) {
   const { market } = useMarket();
-  const { data: strategies, error, isLoading } = useStrategies(user);
+  const { data: strategies, error, isLoading } = useListedStrategies(user);
 
   const marketStrategies = useMemo(
     () => strategies?.filter((s) => s.market === market) ?? [],
@@ -385,7 +418,7 @@ export default function StrategyManager({ user }: { user: User }) {
     const seen = new Set<StrategyRuleType>();
     const result: { ruleType: StrategyRuleType; strategy: StrategyRow }[] = [];
     for (const s of marketStrategies) {
-      if (seen.has(s.rule_type)) continue;
+      if (isFip1cStrategy(s) || seen.has(s.rule_type)) continue;
       seen.add(s.rule_type);
       result.push({ ruleType: s.rule_type, strategy: s });
     }
@@ -666,14 +699,31 @@ export default function StrategyManager({ user }: { user: User }) {
                 <span className="mr-2 rounded-full bg-black/[.06] px-2 py-0.5 text-xs font-normal text-ink-muted dark:bg-white/[.1]">
                   {MARKET_LABELS[strategy.market]}
                 </span>
-                {ruleTypeLabel(strategy.rule_type, strategy.market)}
+                {isFip1cStrategy(strategy) ? FIP1C_STRATEGY_LABEL : ruleTypeLabel(strategy.rule_type, strategy.market)}
               </p>
-              <p className="mt-2 text-sm text-ink-muted">
-                {describeParams(strategy)}
-              </p>
-              <p className="mt-3 border-t border-border pt-3 text-xs text-ink-muted">
-                {strategyDescription(strategy)}
-              </p>
+              {isFip1cStrategy(strategy) ? (
+                <>
+                  <p className="mt-2 text-sm text-ink-muted">월 1회 신호 · 다음 거래일 종가 체결</p>
+                  <p className="mt-3 border-t border-border pt-3 text-xs text-ink-muted">{FIP1C_DESCRIPTION}</p>
+                  <div className="mt-3 flex flex-wrap gap-3 text-xs font-medium text-ink-muted">
+                    <Link href="/screening" className="hover:text-ink">
+                      스크리닝에서 보기 →
+                    </Link>
+                    <Link href="/paper-trading" className="hover:text-ink">
+                      AI 모의투자 FIP1C 계좌 →
+                    </Link>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="mt-2 text-sm text-ink-muted">
+                    {describeParams(strategy)}
+                  </p>
+                  <p className="mt-3 border-t border-border pt-3 text-xs text-ink-muted">
+                    {strategyDescription(strategy)}
+                  </p>
+                </>
+              )}
             </div>
           ))}
         </div>

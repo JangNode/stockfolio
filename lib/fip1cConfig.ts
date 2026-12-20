@@ -96,3 +96,10 @@ export const FIP1C_DB_GUARD_BYTES = 0.4 * 1024 ** 3;
 export const FIP1C_API_SIGNAL_LIMIT = 6;
 /** 다음 거래일·다음 신호일 탐색 범위(일). */
 export const FIP1C_CALENDAR_SEARCH_DAYS = 10;
+
+// ---- 전략 관리·스크리닝 연결(사용자 지정 2026-12-20) ----
+/** strategies 표의 rule_type. 스크리닝 배치(screen-all-stocks.ts 등)는 lib/strategyVersions.ts 계보에 있는 전략만 돌리므로 이 값은 계보에 넣지 않는다
+ * (월 1회 신호는 scripts/fip1c-signal.ts가 따로 계산한다). 화면의 전략 목록만 이 값을 따로 허용한다. */
+export const FIP1C_STRATEGY_RULE_TYPE = "fip1c_monthly";
+/** 전략 관리·스크리닝 전략 선택 목록에 보이는 이름 */
+export const FIP1C_STRATEGY_LABEL = "FIP1C 코어+꾸준한 상승 (월간)";

@@ -78,6 +78,8 @@ export interface VirtualTrade {
   tax: number;
   /** |체결가 − 종가| × 수량 */
   slipCost: number;
+  /** 매도만: 받은 금액 − 수수료 − 세금 − 평단가 × 수량 */
+  realizedPnl: number | null;
 }
 
 export interface VirtualHolding {
@@ -86,6 +88,10 @@ export interface VirtualHolding {
   qty: number;
   close: number;
   eval: number;
+  /** 평단가(분할·병합 반영, 슬리피지 포함 체결가 기준) */
+  avgPrice: number;
+  /** 지금 보유를 시작한 체결일 */
+  openedAt: string;
 }
 
 export interface VirtualDay {
@@ -109,7 +115,7 @@ export interface VirtualResult {
   vanished: { date: string; code: string; loss: boolean }[];
 }
 
-interface Pos { name: string; qty: number; px: number; last: string; raw: number }
+interface Pos { name: string; qty: number; px: number; last: string; raw: number; cost: number; opened: string }
 
 const EPS = 1e-9;
 
@@ -155,7 +161,7 @@ export function simulateVirtual(x: VirtualInput): VirtualResult {
         else {
           p.qty = Math.floor(q + EPS);
           const rest = q - p.qty;
-          if (rest > EPS) cash += rest * (x.closeOn(code, d) ?? p.px);
+          if (rest > EPS) { cash += rest * (x.closeOn(code, d) ?? p.px); p.cost *= p.qty / q; }
         }
       }
       const c = x.closeOn(code, d);
@@ -170,7 +176,7 @@ export function simulateVirtual(x: VirtualInput): VirtualResult {
         const price = loss ? 0 : p.px * (1 - slip), amount = p.qty * price, fee = amount * x.costs.fee, t = amount * tax, slipCost = loss ? 0 : p.qty * p.px * slip;
         cash += amount - fee - t;
         sellAmt += amount; costAmt += fee + t + slipCost;
-        trades.push({ date: d, signalDate: lastSig?.signalDate ?? "", side: "sell", code, name: p.name, qty: p.qty, plannedQty: p.qty, close: p.px, price, amount, fee, tax: t, slipCost });
+        trades.push({ date: d, signalDate: lastSig?.signalDate ?? "", side: "sell", code, name: p.name, qty: p.qty, plannedQty: p.qty, close: p.px, price, amount, fee, tax: t, slipCost, realizedPnl: amount - fee - t - p.cost });
         vanished.push({ date: d, code, loss });
         p.qty = 0;
       }
@@ -201,9 +207,11 @@ export function simulateVirtual(x: VirtualInput): VirtualResult {
         cash += amount - fee - t;
         sellAmt += amount; costAmt += fee + t + slipCost;
         const p = pos.get(code) as Pos;
+        const soldCost = p.cost * (qty / p.qty);
+        p.cost -= soldCost;
         p.qty = want;
         if (!(p.qty > EPS)) pos.delete(code);
-        trades.push({ date: d, signalDate: sig.signalDate, side: "sell", code, name: nameOf(code), qty, plannedQty: qty, close, price, amount, fee, tax: t, slipCost });
+        trades.push({ date: d, signalDate: sig.signalDate, side: "sell", code, name: nameOf(code), qty, plannedQty: qty, close, price, amount, fee, tax: t, slipCost, realizedPnl: amount - fee - t - soldCost });
       }
       // 매수(현금 한도)
       const buys: { code: string; close: number; unit: number; slip: number; planned: number; qty: number }[] = [];
@@ -237,13 +245,13 @@ export function simulateVirtual(x: VirtualInput): VirtualResult {
         cash -= amount + fee;
         buyAmt += amount; costAmt += fee + slipCost;
         const p = pos.get(b.code);
-        if (p) { p.qty += b.qty; p.px = b.close; } else pos.set(b.code, { name: nameOf(b.code), qty: b.qty, px: b.close, last: d, raw: b.close });
-        trades.push({ date: d, signalDate: sig.signalDate, side: "buy", code: b.code, name: nameOf(b.code), qty: b.qty, plannedQty: b.planned, close: b.close, price, amount, fee, tax: 0, slipCost });
+        if (p) { p.qty += b.qty; p.px = b.close; p.cost += amount; } else pos.set(b.code, { name: nameOf(b.code), qty: b.qty, px: b.close, last: d, raw: b.close, cost: amount, opened: d });
+        trades.push({ date: d, signalDate: sig.signalDate, side: "buy", code: b.code, name: nameOf(b.code), qty: b.qty, plannedQty: b.planned, close: b.close, price, amount, fee, tax: 0, slipCost, realizedPnl: null });
       }
     }
 
     // 3. 기록
-    const holdings: VirtualHolding[] = [...pos].map(([code, p]) => ({ code, name: p.name, qty: p.qty, close: p.px, eval: p.qty * p.px })).sort((a, b) => b.eval - a.eval || (a.code < b.code ? -1 : 1));
+    const holdings: VirtualHolding[] = [...pos].map(([code, p]) => ({ code, name: p.name, qty: p.qty, close: p.px, eval: p.qty * p.px, avgPrice: p.cost / p.qty, openedAt: p.opened })).sort((a, b) => b.eval - a.eval || (a.code < b.code ? -1 : 1));
     const stockEval = holdings.reduce((a, h) => a + h.eval, 0);
     days.push({ date: d, cash, stockEval, total: cash + stockEval, buyAmt, sellAmt, costAmt, holdings });
     prev = d;
@@ -280,93 +288,4 @@ export function summarizeVirtual(rows: readonly { date: string; total: number; b
   const benchCum = b0 && b0 > 0 && b1 ? b1 / b0 - 1 : null;
   const cum = last.total / capital - 1;
   return { from: rows[0].date, to: last.date, cum, mdd, peakDate: mddPeak, troughDate: trough, benchCum, excess: benchCum === null ? null : cum - benchCum };
-}
-
-// ---------------- 연구 포워드 장부와 월별 비교 ----------------
-
-export type ForwardLog = Map<string, { fip1c: number; b069500: number }>;
-
-/** 포워드 장부 CSV(연구 브랜치 docs/research/fip1c-forward-log.csv, 헤더 date,fip1c_ret_pct,…,b069500_ret_pct,…) → 날짜별 일수익(%). */
-export function parseForwardLog(csv: string): ForwardLog {
-  const lines = csv.trim().split(/\r?\n/);
-  const head = (lines[0] ?? "").split(",");
-  const iD = head.indexOf("date"), iF = head.indexOf("fip1c_ret_pct"), iB = head.indexOf("b069500_ret_pct");
-  if (iD < 0 || iF < 0 || iB < 0) throw new Error("포워드 장부 열(date, fip1c_ret_pct, b069500_ret_pct)을 찾지 못했다");
-  const out: ForwardLog = new Map();
-  for (const l of lines.slice(1)) {
-    const c = l.split(",");
-    const f = Number(c[iF]), b = Number(c[iB]);
-    if (c[iD] && Number.isFinite(f) && Number.isFinite(b)) out.set(c[iD], { fip1c: f, b069500: b });
-  }
-  return out;
-}
-
-/** (from, to] 구간 누적 수익(소수). to가 장부에 없으면 null. */
-export function forwardReturn(log: ForwardLog, from: string, to: string): { fip1c: number; b069500: number } | null {
-  if (!log.has(to)) return null;
-  let f = 1, b = 1;
-  for (const [d, r] of log) if (d > from && d <= to) { f *= 1 + r.fip1c / 100; b *= 1 + r.b069500 / 100; }
-  return { fip1c: f - 1, b069500: b - 1 };
-}
-
-/** 누적 차이의 연환산(%p): ((1 + 가상 누적) ÷ (1 + 포워드 누적))^(12 ÷ 개월 수) − 1. */
-export function annualizedGapPp(cum: number, fwdCum: number, months: number): number {
-  if (!(months > 0)) return Number.NaN;
-  return (((1 + cum) / (1 + fwdCum)) ** (12 / months) - 1) * 100;
-}
-
-export interface MonthCompare {
-  month_end: string;
-  start_date: string;
-  paper_ret_pct: number;
-  fwd_fip1c_ret_pct: number;
-  fwd_b069500_ret_pct: number;
-  paper_cum_pct: number;
-  fwd_fip1c_cum_pct: number;
-  fwd_b069500_cum_pct: number;
-  gap_ann_pp: number;
-  alert: boolean;
-  /** 그달 값(누적 아님): gap_pp = 가상 − 포워드, rounding_pp = 가상 − 소수 주 가상(1주 반올림·남는 현금), other_pp = 소수 주 가상 − 포워드(코어 달 중간 교체·비용 근사 등), cost_pct = 그달 비용 ÷ 월초 평가액 */
-  decomposition: { gap_pp: number; rounding_pp: number; other_pp: number; cost_pct: number; trades: number };
-}
-
-const monthIndex = (d: string): number => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
-
-/**
- * 끝난 달마다 가상 포트폴리오와 포워드 장부(FIP1C·069500)를 나란히 놓는다.
- * 달 끝 = 장부에서 그달 마지막 날짜, 장부에 다음 달 날짜가 있어야 끝난 달. 시작점 = 가상 첫날 종가(매매 뒤) — 장부도 같은 날 종가에서 시작한다.
- */
-export function compareMonths(virtual: readonly VirtualDay[], shadow: readonly VirtualDay[], trades: readonly VirtualTrade[], log: ForwardLog, alertPp: number): MonthCompare[] {
-  if (virtual.length === 0) return [];
-  const lastByMonth = new Map<string, string>();
-  for (const d of [...log.keys()].sort()) lastByMonth.set(d.slice(0, 7), d);
-  const monthEnds = [...lastByMonth.values()].slice(0, -1);
-  const first = virtual[0];
-  const at = (rows: readonly VirtualDay[], d: string): VirtualDay | null => { let v: VirtualDay | null = null; for (const r of rows) { if (r.date > d) break; v = r; } return v; };
-  const out: MonthCompare[] = [];
-  let from = first.date;
-  for (const me of monthEnds) {
-    if (me <= first.date) continue;
-    const start = from;
-    from = me;
-    const v0 = at(virtual, start) as VirtualDay, v1 = at(virtual, me), s0 = at(shadow, start), s1 = at(shadow, me);
-    // 가상·소수 주 기록이 달 끝 날짜까지 와 있어야 비교한다(시세 자료가 장부보다 늦으면 다음 실행에서).
-    if (!v1 || v1.date !== me || !s0 || !s1 || s1.date !== me) continue;
-    const fwd = forwardReturn(log, start, me), fwdCum = forwardReturn(log, first.date, me);
-    if (!fwd || !fwdCum) continue;
-    const ret = v1.total / v0.total - 1, cum = v1.total / first.total - 1, sret = s1.total / s0.total - 1;
-    const cost = virtual.filter((r) => r.date > start && r.date <= me).reduce((a, r) => a + r.costAmt, 0);
-    const gapAnn = annualizedGapPp(cum, fwdCum.fip1c, monthIndex(me) - monthIndex(first.date) + 1);
-    out.push({
-      month_end: me, start_date: start,
-      paper_ret_pct: ret * 100, fwd_fip1c_ret_pct: fwd.fip1c * 100, fwd_b069500_ret_pct: fwd.b069500 * 100,
-      paper_cum_pct: cum * 100, fwd_fip1c_cum_pct: fwdCum.fip1c * 100, fwd_b069500_cum_pct: fwdCum.b069500 * 100,
-      gap_ann_pp: gapAnn, alert: Math.abs(gapAnn) >= alertPp,
-      decomposition: {
-        gap_pp: (ret - fwd.fip1c) * 100, rounding_pp: (ret - sret) * 100, other_pp: (sret - fwd.fip1c) * 100,
-        cost_pct: (cost / v0.total) * 100, trades: trades.filter((t) => t.date > start && t.date <= me).length,
-      },
-    });
-  }
-  return out;
 }

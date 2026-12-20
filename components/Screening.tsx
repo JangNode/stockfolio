@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import useSWR from "swr";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import { describeStrategy, useStrategies } from "@/components/StrategyManager";
+import { describeStrategy, isFip1cStrategy, useListedStrategies } from "@/components/StrategyManager";
+import Fip1cCandidates from "@/components/Fip1cCandidates";
 import { ScoreValue } from "@/components/ScoreValue";
 import { useMarket } from "@/components/MarketContext";
 import { formatPrice, MARKET_LABELS, type Market } from "@/lib/market";
@@ -74,7 +75,7 @@ function closedDateLabel(iso: string): string {
 
 export default function Screening({ user }: { user: User }) {
   const { market } = useMarket();
-  const { data: strategies, isLoading: strategiesLoading } = useStrategies(user);
+  const { data: strategies, isLoading: strategiesLoading } = useListedStrategies(user);
   const [strategyId, setStrategyId] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("active");
   const [closedDate, setClosedDate] = useState("");
@@ -84,10 +85,9 @@ export default function Screening({ user }: { user: User }) {
     [strategies, market]
   );
 
-  const selectedIsMaCross = useMemo(
-    () => marketStrategies.find((s) => s.id === strategyId)?.rule_type === "ma_cross",
-    [marketStrategies, strategyId]
-  );
+  const selectedStrategy = marketStrategies.find((s) => s.id === strategyId);
+  const selectedIsFip1c = isFip1cStrategy(selectedStrategy);
+  const selectedIsMaCross = selectedStrategy?.rule_type === "ma_cross";
 
   const { data: lastRun } = useSWR("screening-last-run", async () => {
     const { data, error } = await supabase
@@ -106,7 +106,7 @@ export default function Screening({ user }: { user: User }) {
     error: resultsError,
     isLoading: resultsLoading,
   } = useSWR(
-    strategyId ? ["screening-results", strategyId, statusTab, market] : null,
+    strategyId && !selectedIsFip1c ? ["screening-results", strategyId, statusTab, market] : null,
     async ([, sid, tab, mkt]: [string, string, StatusTab, Market]) => {
       let query = supabase
         .from("screening_results")
@@ -196,6 +196,8 @@ export default function Screening({ user }: { user: User }) {
 
       {!strategyId ? (
         <p className="text-sm text-ink-muted">전략을 선택해주세요.</p>
+      ) : selectedIsFip1c ? (
+        <Fip1cCandidates />
       ) : (
         <div className="rounded-card border border-border bg-surface p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">

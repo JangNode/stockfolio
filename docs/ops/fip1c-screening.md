@@ -1,4 +1,6 @@
-# FIP1C 전략 후보 (스크리닝 화면 카드) 운영 문서
+# FIP1C 전략 후보 (스크리닝 전략 선택 화면) 운영 문서
+
+> 2026-12-20: 이 결과는 스크리닝(국내)에서 전략 "FIP1C 코어+꾸준한 상승 (월간)"을 고르면 나온다(이전에는 화면 아래 카드). 가상 매매 계좌는 AI 모의투자 "FIP1C"(`docs/ops/fip1c-virtual-portfolio.md`).
 
 검증 중인 후보(포워드 관찰 중)이며 매매 권유가 아니다. 정의는 연구 브랜치
 `docs/research/fip1c-forward-freeze.md` §1(동결 24b8947)을 그대로 따른다. 연구 브랜치는 병합하지 않았고,
@@ -69,10 +71,10 @@ select cron.alter_job((select jobid from cron.job where jobname = 'trigger-fip1c
 
 ### 2. 화면 숨기기
 
-`app/screening/page.tsx`에서 `{user && <Fip1cCandidates />}` 한 줄과 import를 지우는 PR을 병합한다.
+`components/Screening.tsx`에서 `selectedIsFip1c` 분기(`<Fip1cCandidates />`)를 지우고, `components/StrategyManager.tsx`의 `fetchStrategyRows`에서 FIP1C 행을 통과시키는 부분을 빼는 PR을 병합한다.
 
 - 라우트·표는 그대로 남는다.
-- 카드만 사라진다.
+- 선택 목록에서 FIP1C가 사라진다.
 - 다른 스크리닝 기능에는 영향이 없다.
 
 ### 3. 표 삭제

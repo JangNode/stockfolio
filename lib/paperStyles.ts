@@ -24,3 +24,12 @@ export const PAPER_STYLE_MARKETS: Record<PaperStyle, readonly Market[]> = {
   aggressive: ["KR", "US"],
   surge_stock: ["KR", "US"],
 };
+
+/** FIP1C 계좌(사용자 지정 2026-12-20). AI가 매일 전략을 다시 만드는 위 스타일들과 달리 월 1회 FIP1C 신호(fip1c_signals)를 그대로 따라 가상 매매하는
+ * 고정 전략 계좌다(scripts/fip1c-virtual.ts가 기록, 시작 1억 원, 국내 전용). 매일 도는 AI 모의투자 배치(scripts/paper-trade.ts)는 이 계좌를 건드리지
+ * 않으므로 PaperStyle·PAPER_STYLE_ORDER에는 넣지 않고, 화면용 목록에만 더한다. */
+export const FIP1C_PAPER_STYLE = "fip1c";
+export type PaperDisplayStyle = PaperStyle | typeof FIP1C_PAPER_STYLE;
+export const PAPER_DISPLAY_STYLE_ORDER: PaperDisplayStyle[] = [...PAPER_STYLE_ORDER, FIP1C_PAPER_STYLE];
+export const PAPER_DISPLAY_STYLE_LABEL: Record<PaperDisplayStyle, string> = { ...PAPER_STYLE_LABEL, fip1c: "FIP1C" };
+export const PAPER_DISPLAY_STYLE_MARKETS: Record<PaperDisplayStyle, readonly Market[]> = { ...PAPER_STYLE_MARKETS, fip1c: ["KR"] };

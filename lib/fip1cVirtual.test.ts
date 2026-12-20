@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareMonths, forwardReturn, parseForwardLog, simulateVirtual, summarizeVirtual, virtualTargetQty, type VirtualInput, type VirtualSignal } from "@/lib/fip1cVirtual";
+import { simulateVirtual, summarizeVirtual, virtualTargetQty, type VirtualInput, type VirtualSignal } from "@/lib/fip1cVirtual";
 import { fip1cShares } from "@/lib/fip1cEngine";
 
 const near = (a: number, b: number, tol = 1e-6): void => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
@@ -111,29 +111,6 @@ test("누적 수익·최대 낙폭·069500 대비 차이", () => {
   near(s.excess as number, -0.1);
 });
 
-test("포워드 장부 비교: 끝난 달만, (from, to] 구간, 분해 합 = 차이", () => {
-  const log = parseForwardLog("date,fip1c_ret_pct,x,b069500_ret_pct\n2027-01-04,0,0,0\n2027-01-05,1,0,0.5\n2027-01-29,1,0,0\n2027-02-01,0,0,0\n");
-  const fr = forwardReturn(log, "2027-01-04", "2027-01-29")!;
-  near(fr.fip1c, 1.01 * 1.01 - 1);
-  const day = (date: string, total: number) => ({ date, cash: 0, stockEval: total, total, buyAmt: 0, sellAmt: 0, costAmt: date === "2027-01-05" ? 1 : 0, holdings: [] });
-  const v = [day("2027-01-04", 1000), day("2027-01-05", 1010), day("2027-01-29", 1030), day("2027-02-01", 1030)];
-  const sh = [day("2027-01-04", 1000), day("2027-01-05", 1010), day("2027-01-29", 1025), day("2027-02-01", 1025)];
-  const m = compareMonths(v, sh, [], log, 1);
-  assert.equal(m.length, 1);
-  assert.equal(m[0].month_end, "2027-01-29");
-  assert.equal(m[0].start_date, "2027-01-04");
-  near(m[0].paper_ret_pct, 3);
-  near(m[0].decomposition.rounding_pp + m[0].decomposition.other_pp, m[0].decomposition.gap_pp);
-  near(m[0].decomposition.cost_pct, 0.1);
-});
-
-test("포워드 비교: 가상 기록이 달 끝 날짜에 못 미치면 그 달은 비교하지 않는다", () => {
-  const log = parseForwardLog("date,fip1c_ret_pct,b069500_ret_pct\n2027-01-04,0,0\n2027-01-29,1,0\n2027-02-01,0,0\n");
-  const day = (date: string, total: number) => ({ date, cash: 0, stockEval: total, total, buyAmt: 0, sellAmt: 0, costAmt: 0, holdings: [] });
-  const v = [day("2027-01-04", 1000), day("2027-01-28", 1010)];
-  assert.equal(compareMonths(v, v, [], log, 1).length, 0);
-});
-
 test("소멸: 거래가 끝난 종목은 마지막 종가로 청산, 정지가 길었거나 1,000원 미만이면 전액 손실", () => {
   const days = ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-25", "2027-02-01"];
   const signals: VirtualSignal[] = [{ signalDate: "2026-12-30", execDate: "2027-01-04", rows: [{ code: "A", name: "A", weight: 0.5, close: 2000 }, { code: "B", name: "B", weight: 0.5, close: 500 }] }];
@@ -147,4 +124,22 @@ test("소멸: 거래가 끝난 종목은 마지막 종가로 청산, 정지가 �
   near(a.amount, 200 * 2100);
   assert.deepEqual(r.days[2].holdings.map((h) => [h.code, h.qty]), [["C", 200]]);
   near(r.days[4].total, r.days[0].cash + 200 * 2100 + 200 * 1100);
+});
+
+test("평단가·실현손익: 분할은 평단가를 나누고, 일부 매도는 비례해 원가를 덜어낸다", () => {
+  const signals: VirtualSignal[] = [
+    { signalDate: "d0", execDate: "d1", rows: [{ code: "A", name: "A", weight: 1, close: 1000 }] },
+    { signalDate: "d2s", execDate: "d3", rows: [{ code: "A", name: "A", weight: 0.5, close: 500 }] },
+  ];
+  const r = simulateVirtual(input({ px: { A: { d1: 1000, d2: 500, d3: 600 } }, signals, capital: 10_000, events: new Map([["A", [{ date: "d2", factor: 0.5 }]]]) }));
+  // d1: 10주 @1,000(비용 0) → d2: 분할로 20주, 평단가 500
+  assert.equal(r.days[1].holdings[0].qty, 20);
+  near(r.days[1].holdings[0].avgPrice, 500);
+  assert.equal(r.days[1].holdings[0].openedAt, "d1");
+  // d3: 평가액 12,000 → 목표 0.5 × 12,000 ÷ 500 = 12주, 8주 매도 @600 → 실현손익 8 × (600 − 500)
+  const sell = r.trades.find((t) => t.date === "d3" && t.side === "sell")!;
+  assert.equal(sell.qty, 8);
+  near(sell.realizedPnl as number, 8 * 100);
+  near(r.days[2].holdings[0].avgPrice, 500);
+  assert.equal(r.trades.find((t) => t.side === "buy")!.realizedPnl, null);
 });

@@ -1,0 +1,33 @@
+name: Diagnose strategy select (disposable)
+
+# 디스포저블 읽기 전용 진단(2026-12-20): 스크리닝 전략 선택 문제 원인 확인용. 쓰기 없음.
+# 사용자 ID는 md5 앞 6자리로만 출력한다(공개 저장소 로그). 끝나면 정리 PR로 지운다(RULES.md 11번).
+on:
+  workflow_dispatch: {}
+
+jobs:
+  query:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read-only queries (Management API)
+        run: |
+          q() {
+            echo "### $1"
+            body=$(jq -n --arg q "$2" '{query:$q}')
+            code=$(curl -sS -o out.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/yxknesiiwhtjpgbwvggp/database/query" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d "$body")
+            echo "HTTP $code"; jq -c '.[]?' out.json 2>/dev/null || cat out.json; echo
+          }
+          q strategies "select left(md5(s.user_id::text),6) u, p.status, s.market, s.rule_type, s.name, s.created_at::date d from public.strategies s left join public.profiles p using (user_id) order by u, s.market, s.created_at"
+          q profiles "select left(md5(user_id::text),6) u, status, is_admin from public.profiles order by created_at"
+          q strategy_policies "select policyname, cmd, qual, with_check from pg_policies where schemaname='public' and tablename='strategies'"
+          q strategy_columns "select column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema='public' and table_name='strategies' order by ordinal_position"
+          q strategy_checks "select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid='public.strategies'::regclass"
+          q paper_portfolios "select style, market, initial_capital, cash, created_at::date from public.paper_portfolios order by market, style"
+          q paper_strategies_active "select style, version, label, model, created_at::date from public.paper_strategies where is_active order by style"
+          q paper_checks "select conrelid::regclass, conname, pg_get_constraintdef(oid) from pg_constraint where conrelid in ('public.paper_portfolios'::regclass,'public.paper_strategies'::regclass,'public.paper_trades'::regclass,'public.paper_positions'::regclass,'public.paper_daily_snapshots'::regclass) and contype='c'"
+          q results_by_strategy "select s.rule_type, s.market, r.status, count(*) from public.screening_results r join public.strategies s on s.id=r.strategy_id group by 1,2,3 order by 1,2,3"
+          q fip1c "select (select count(*) from public.fip1c_signals) signals, (select max(signal_date) from public.fip1c_signals) last_signal, (select count(*) from public.fip1c_paper_orders) orders, (select count(*) from public.fip1c_paper_daily) daily, (select count(*) from public.fip1c_paper_monthly) monthly"
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

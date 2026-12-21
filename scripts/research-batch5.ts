@@ -33,6 +33,7 @@ import { RBB_P0, RBB_NB, STG_P0, STG_NB, OVX_P0, OVX_NB, type RbbP, type StgP, t
 import { AX18_HYPS, AX18_IDS, R18_FILES, R18_DATA_VERSION } from "@/lib/autoRound18Config";
 import { AX19_HYPS, AX19_IDS, R19_FILES, R19_DATA_VERSION } from "@/lib/autoRound19Config";
 import { AX20_HYPS } from "@/lib/autoRound20Config";
+import { smallAcctPre, smallAcctJ } from "@/scripts/smallAcct";
 import { fnt1Ranked, fnt1RankedIndep } from "@/lib/fnt1Signal";
 import { buildR19, shbAt, lbrAt, type R19Data, type R19Rec } from "@/lib/autoRound19Sig";
 import { buildR18, windowMean, exportItemOf, exmAt, releaseOf, latestYm, type R18Data } from "@/lib/autoRound18Sig";
@@ -115,7 +116,7 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "hsigtheory", "hsigfnt", "fmech", "ftheory", "fexec", "frisk", "fvirt"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "hsigtheory", "hsigfnt", "axsmallpre", "axsmall", "fmech", "ftheory", "fexec", "frisk", "fvirt"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
   if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx|ax)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo" || MODE === "axinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
@@ -2653,7 +2654,7 @@ async function main(): Promise<void> {
       return sh.n >= P.minA && lg.n >= P.minB && lg.m > 0 ? sh.m / lg.m : Number.NaN;
     }
     // ---- 회차 2(queue-20261204.md) ----
-    if (hy.id === "FIP1") {
+    if (hy.id === "FIP1" || hy.id === "FIPS1") {
       if (c - P.a < 0) return Number.NaN;
       let n = 0, pos = 0, neg = 0;
       for (let k = c - P.a + 1; k <= c; k++) { const r = dret(k); if (!Number.isFinite(r)) continue; n++; if (r > 0) pos++; else if (r < 0) neg++; }
@@ -3206,7 +3207,7 @@ async function main(): Promise<void> {
     }
     // ---- 회차 2(독립 구현: 날짜 문자열·행 맵, 합산 방식을 달리한 별도 계산) ----
     const vals = (len: number): number[] => { const ds = wd(len), v: number[] = []; for (let t = 1; t < ds.length; t++) { const r = retOn(ds[t], ds[t - 1]); if (Number.isFinite(r)) v.push(r); } return v; };
-    if (hy.id === "FIP1") {
+    if (hy.id === "FIP1" || hy.id === "FIPS1") {
       if (c - P.a < 0) return Number.NaN;
       const v = vals(P.a);
       return v.length >= P.minA ? (v.filter((x) => x > 0).length - v.filter((x) => x < 0).length) / v.length : Number.NaN;
@@ -6815,6 +6816,29 @@ async function main(): Promise<void> {
       console.log(`| ${sh}일 | ${cell(run)} | ${cell(nsc)} | ${cell(d13Of("LV1", cN, Wx, sh).base.res.run)} | ${cell(rm1scOf(cN, Wx, { shift: sh }).res.run)} |`);
     }
     console.log(`\n정보용 실행 종료(시험 아님) | ${storageLine()} | 외부 요청 0 | DART·KRX 호출 0 | 연구 DB 쓰기 0`);
+    return;
+  }
+  if (MODE === "axsmallpre" || MODE === "axsmall") {
+    // 회차 20 첫 가설 FIPS1(소액판) 관문 J 점검·측정(사전등록 docs/research/small-fip1c-prereg.md §3~§5, 정의 첫 시험 전 커밋 d4e654d). 소액 시뮬레이터는 lib/smallAcctSim.ts.
+    const HY = axHyp();
+    if (HY.id !== "FIPS1") throw new Error(`${MODE}는 ids=FIPS1 전용(받은 값 ${HY.id})`);
+    await axPrep(HY);
+    if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) throw new Error("보정 또는 의심 종목-일 0% 처리 미적용(correct=k200p17 zero=1 필요) — 중단");
+    const sat1 = mkAX(HY, HY.id, HY.P0, HY.nbs), cN = startOf(sat1, false), Wd = axWindows(cN), from = Wd.FULL.from;
+    if (CAL[cN] !== HY.startSignal || from !== CAL[cN + 1]) throw new Error(`${HY.id} 첫 신호일 ${CAL[cN]}·집계 시작 ${from} ≠ 사전등록`);
+    const engSat = runS(sat1, HY.P0, cN, null, { lag: 1, detail: true });
+    if (MODE === "axsmallpre") {
+      const fails = smallAcctPre(h, E, cN, engSat);
+      if (fails.length) { console.log(`소액 시뮬레이터 사전 점검 실패 ${fails.length}건: ${fails.join(" | ")}`); throw new Error("소액 시뮬레이터 사전 점검 실패 — 시험하지 않고 중단해 보고한다"); }
+      console.log("소액 시뮬레이터 사전 점검 통과(성과 수준은 출력하지 않았다)");
+      return;
+    }
+    const sigSet = new Set(monthEndIdx.filter((c) => c > cN).map((c) => CAL[c]));
+    const engCore = combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(engSat)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
+    const f1 = AX2_HYPS.FIP1, fip1Run = runS(mkAX(f1, "FIP1-cmp", f1.P0, []), f1.P0, cN, null, { lag: 1, detail: true });
+    const fip1cRun = combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(fip1Run)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
+    smallAcctJ({ h, E, cS: cN, FULL: Wd.FULL, NW: Wd.NW, engSat, engCore, fip1c: fip1cRun, fip1: fip1Run, bh: h.bhP });
+    console.log("\n외부 요청 0 | 시험 번호는 axtest(539~540)에서 센다");
     return;
   }
   if (MODE === "axpre") {
@@ -10808,7 +10832,7 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
       const trial = tn++;
       trialNums.push(trial);
       console.log(`\n연속 평가(${HY.id}, 시험 ${trial})`);
-      verdicts.push(evaluate(h, Wx, mkS(mx1, HY.id, trial, false, cN, Wx, `${HY.id}: ${HY.name} — K200P(PIT) 신호 상위 30 동일 비중, 기존 보유는 순위 60 이내면 유지, 월말 신호·다음 거래일 종가 체결, 전량 투자`)));
+      verdicts.push(evaluate(h, Wx, mkS(mx1, HY.id, trial, false, cN, Wx, `${HY.id}: ${HY.name} — K200P(PIT) 신호 상위 ${HY.P0.n} 동일 비중, 기존 보유는 순위 ${HY.P0.keepRank} 이내면 유지, 월말 신호·다음 거래일 종가 체결, 전량 투자`)));
     }
     {
       const trial = tn++;

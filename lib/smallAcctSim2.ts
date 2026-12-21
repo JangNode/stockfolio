@@ -9,7 +9,7 @@ import type { S } from "@/scripts/researchHarness";
 import { SA_BUYABLE_FRAC, SA_EPS_SHARES } from "@/lib/smallAcctConfig";
 import { SM_FRAC_MIN_ORDER_WON, SM_FRAC_MIN_PRICE_WON } from "@/lib/autoRound21Config";
 
-export interface Sa2Fip { w: number; n: number; keepRank: number; stop?: number; ranked: (c: number) => string[]; slipOf: (code: string, c: number) => number }
+export interface Sa2Fip { w: number; n: number; keepRank: number; stop?: number; /** 신호일 c의 FIP 순위표. ok(매수 가능·손절 대기 제외)를 주면 선택 규칙(업종 분산·탐욕 순서·상관 필터)을 걸기 전에 먼저 적용할 수 있다(회차 22). 기본 구현은 ok를 무시한다. */ ranked: (c: number, ok?: (code: string) => boolean) => string[]; slipOf: (code: string, c: number) => number }
 export interface Sa2Lv {
   w: number; slots: number; keepRank: number; keepCap: number; cooldown: number; band: number; stop?: number; slip: number;
   items: (c: number) => { code: string; leg: number }[];
@@ -325,7 +325,8 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
           }
         }
         if (x.isMonthEnd(c)) {
-          const ranked = fp.ranked(c).filter((code) => { const s = x.stockOf(code); return !!s && okBuy(s) && !fipStopped.has(code); });
+          const okFn = (code: string): boolean => { const s = x.stockOf(code); return !!s && okBuy(s) && !fipStopped.has(code); };
+          const ranked = fp.ranked(c, okFn).filter(okFn);
           const heldFip = new Set([...pos.values()].filter((p) => p.role === "fip" && !fipStopped.has(p.code)).map((p) => p.code));
           pendM.set(c + 1, { codes: x.pickKeep(ranked, heldFip, fp.n, fp.keepRank), sigC: c });
         }

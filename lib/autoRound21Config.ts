@@ -34,7 +34,7 @@ export const SM_REPRO_MAX_MDD_PP = 2.0;
 export const SM_DS13L_REF = { cagr: 12.47, mdd: 37.91, tol: 0.01 } as const;
 
 export interface SmHyp {
-  id: "SM1" | "SM2" | "SM3";
+  id: string;
   trial: number;
   /** FIP 슬리브 */
   fip: FipP & { stop?: number };

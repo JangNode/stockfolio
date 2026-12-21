@@ -21,7 +21,9 @@ export interface DR { dates: string[]; ret: number[] }
 const f2 = (x: number): string => (Number.isFinite(x) ? x.toFixed(2) : "NaN");
 const ACC_LABEL = (a: number): string => `${a / 10000}만`;
 
-export function mkSa2Ctx(h: Harness, E: Eng, cS: number, hy: SmHyp): Sa2Ctx {
+/** rankedOf: 회차 22처럼 선택 규칙이 있는 위성 순위표(ok를 먼저 적용). 없으면 FIP1 순위표 그대로. */
+export type RankedOf = (c: number, ok: (code: string) => boolean) => string[];
+export function mkSa2Ctx(h: Harness, E: Eng, cS: number, hy: SmHyp, rankedOf?: RankedOf): Sa2Ctx {
   const me = new Set(E.monthEndIdx.filter((c) => c >= cS)), meSorted = [...E.monthEndIdx].sort((a, b) => a - b);
   const fipP = { n: hy.fip.n, keepRank: hy.fip.keepRank, a: hy.fip.a, minA: hy.fip.minA };
   const LE2 = LE_CANDS.LE2;
@@ -44,7 +46,7 @@ export function mkSa2Ctx(h: Harness, E: Eng, cS: number, hy: SmHyp): Sa2Ctx {
       return q < 0 ? Number.NaN : s.raw[q];
     },
     coreW: B5_CORE_W, nCore: SA_CORE_N, confirmDays: CS_SWAP_CONFIRM_DAYS,
-    fip: { w: hy.wFip, n: hy.fip.n, keepRank: hy.fip.keepRank, stop: hy.fip.stop, ranked: (c) => E.fipList(c, fipP).map((x) => x.code), slipOf: (code, c) => E.FIP1.slip(code, c, 1) },
+    fip: { w: hy.wFip, n: hy.fip.n, keepRank: hy.fip.keepRank, stop: hy.fip.stop, ranked: (c, ok) => (rankedOf && ok ? rankedOf(c, ok) : E.fipList(c, fipP).map((x) => x.code)), slipOf: (code, c) => E.FIP1.slip(code, c, 1) },
     lv: hy.lv ? { w: hy.wLv, slots: hy.lv.slots, keepRank: hy.lv.keepRank, keepCap: LE2.keepCap, cooldown: LS_COOLDOWN_DAYS, band: LV_BAND, stop: hy.lv.stop, slip: L_SLIPPAGE, items: E.lvKit.items, rankOf: E.lvKit.rankOf, capRank: E.lvKit.capRank, mult: E.lvKit.mult } : undefined,
     openMaxGap: OPN_MAX_GAP,
   };
@@ -66,14 +68,14 @@ const rowOn = (s: S, d: string): number => { const r = rowLE(s, d); return r >= 
 type StFn = (o: DR, w: Win) => { cagr: number; mdd: number };
 
 /** 사전 점검(성과 수준은 출력하지 않는다): queue-small.md §5-7. 실패 사유 목록을 돌려준다. */
-export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun: DR): string[] {
+export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun: DR, rankedOf?: RankedOf): string[] {
   const fails: string[] = [], CAL = h.CAL, st = h.st as StFn;
   const hi = SA_REQUIRED_ACCOUNT, lo = SA_ACCOUNTS[0];
   const FULL: Win = { from: CAL[cS + 1], to: "9999-12-31" };
   const rnd = rng(20261221), days: number[] = [];
   for (let k = 0; k < 20; k++) days.push(cS + 1 + Math.floor(rnd() * (CAL.length - cS - 2)));
   const snapDays = new Set(days);
-  const ctx = (): Sa2Ctx => mkSa2Ctx(h, E, cS, hy);
+  const ctx = (): Sa2Ctx => mkSa2Ctx(h, E, cS, hy, rankedOf);
   const runs: { nm: string; acc: number; lot: boolean; buyable: boolean; frac: boolean; r: Sa2Run }[] = [];
   for (const acc of [lo, hi]) runs.push({ nm: "1주·매수가능", acc, lot: true, buyable: true, frac: false, r: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, snapDays, holdLimit: SA_MAX_STOCKS }) });
   runs.push({ nm: "정확·무제약", acc: hi, lot: false, buyable: false, frac: false, r: simSmallAcct2(ctx(), { account: hi, lot: false, buyable: false, snapDays, holdLimit: SA_MAX_STOCKS }) });
@@ -154,13 +156,13 @@ export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun:
   return fails;
 }
 
-export interface J2In { h: Harness; E: Eng; cS: number; FULL: Win; NW: readonly (readonly [string, Win])[]; hy: SmHyp; engRun: DR; info: { nm: string; run: DR }[]; bh: DR; engStops: { fip: number; lv: number } }
+export interface J2In { h: Harness; E: Eng; cS: number; FULL: Win; NW: readonly (readonly [string, Win])[]; hy: SmHyp; engRun: DR; info: { nm: string; run: DR }[]; bh: DR; engStops: { fip: number; lv: number }; rankedOf?: RankedOf }
 
 /** 관문 J·정보용 측정(queue-small.md §3·§6). 표를 출력하고 1,000만 원 필수(①) 통과 여부를 돌려준다. */
 export function smallAcct2J(inp: J2In): { ok1: boolean; ok2: boolean } {
   const { h, E, cS, FULL, hy } = inp, st = h.st as StFn, CAL = h.CAL;
   const sf = (r: { dates: string[]; ret: number[] }, w: Win) => st({ dates: r.dates, ret: r.ret }, w);
-  const ctx = (): Sa2Ctx => mkSa2Ctx(h, E, cS, hy);
+  const ctx = (): Sa2Ctx => mkSa2Ctx(h, E, cS, hy, inp.rankedOf);
   const yrs = (r: Sa2Run): number => r.dates.length / 252;
   console.log(`\n=== 관문 J — ${hy.id}(${hy.trial}; 소액 시뮬레이터 2판, 시작 ${CAL[cS + 1]}~${h.dataEnd}) ===`);
   const U = simSmallAcct2(ctx(), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS });

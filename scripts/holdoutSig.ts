@@ -24,6 +24,8 @@ import {
   HSIG_PREFIX, HSIG_UNIV_N, HSIG_TV_WINDOW, HSIG_DELIST_MATCH_DAYS, HSIG_SPAC_NAME_RE, HSIG_REIT_NAME_RE, HSIG_SPLICE_LAST_K200, HSIG_W1_TO, HSIG_W2_FROM,
   HSIG_DRAWS, HSIG_SEED, HSIG_PCT_MIN, HSIG_NOT_REIT_CODES, HSIG2_PROBE_CODES, HSIG_SURV_SAMPLE, HSIG_SURV_MIN_OK, HSIG_SURV_MAX_GAP_DAYS, HSIG_RECALC_MONTHS, HSIG_RECALC_TOL, HSIG_UNIV_RECALC_MONTHS,
 } from "@/lib/holdoutSigConfig";
+import { R22_HYPS, type R22P } from "@/lib/autoRound22Config";
+import { greedyLowCorrOrder, pearsonPaired } from "@/lib/autoRound22Sel";
 import { loadCaDates, flagGap, applyGap, capSeries, type GapFlag } from "./holdoutSig2";
 import { fip1MechChars } from "./fip1Mech";
 import { fip1TheoryRun } from "./fip1Theory";
@@ -143,7 +145,7 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
   if (holdout) { extra = await loadHoldout(); h = extra.h; k = extra.k; }
   else { h = hMain; k = kMain; setAvgTv(h, (s, i) => s.raw[i] * s.vol[i]); }
   let nZero = 0;
-  if (mode === "hsig2tab" || mode === "hsig2run" || mode === "hsigchar" || mode === "hsigtheory" || mode === "hsigfnt" || mode === "hsigsm") {
+  if (mode === "hsig2tab" || mode === "hsig2run" || mode === "hsigchar" || mode === "hsigtheory" || mode === "hsigfnt" || mode === "hsigsm" || mode === "hsiglcf") {
     // 검증 2차(holdout-sig2-prereg.md): 기존 의심 종목-일 0% 처리 대신, 정지 뒤 재개일까지 포함한 정정 규칙(기업 행위 기록 없을 때만 0%)
     const ca = await loadCaDates(), flags = flagGap(h, k.excluded, ca.by);
     if (mode === "hsig2tab") { await tab2(h, k, flags, ca.n, (extra as NonNullable<typeof extra>).k200); return; }
@@ -207,7 +209,41 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
     const def = E.makeStopper().mk<typeof P0>("SM3F", E.FIP1 as unknown as Strat<typeof P0>, (c, P) => E.fipList(c, P).map((x) => x.code), P0, [], { firstC: E.cFirstME });
     return { id: "SM3-FIP슬리브", def: def as Strat<any>, P0, nbs: [] as [string, Record<string, number>][], startDef: E.FIP1 as Strat<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   })();
-  const sigs: { id: string; def: Strat<any>; P0: any; nbs: [string, Record<string, number>][]; startDef?: Strat<any> }[] = mode === "hsigsm" ? [smFip] : mode === "hsigfnt" ? [ // eslint-disable-line @typescript-eslint/no-explicit-any
+  // LCF1 참고 확인(2026-12-22 사용자 지시, 시험 번호 없음·탈락 판정 유지): 사전등록 queue-20261221b.md §2의 위성 선택 규칙 그대로(FIP 순위표 → 상위 20 안 저상관 탐욕 순서 → 6종목·유지 12). 파라미터 불변, 이웃값은 계산하지 않는다(변형 금지).
+  const lcfHy = R22_HYPS.LCF1, lcfRets = new Map<string, Float64Array>(), lcfMemo = new Map<string, number>();
+  const lcfRet = (code: string): Float64Array => {
+    let a = lcfRets.get(code);
+    if (!a) { const s = h.byCode.get(code) as S; a = new Float64Array(CAL.length).fill(Number.NaN); for (let t = 1; t < CAL.length; t++) { const i = s.idx.get(CAL[t]), j = s.idx.get(CAL[t - 1]); if (i !== undefined && j !== undefined && s.close[i] > 0 && s.close[j] > 0) a[t] = s.close[i] / s.close[j] - 1; } lcfRets.set(code, a); }
+    return a;
+  };
+  const lcfCorr = (a: string, b: string, c: number, W: number, M: number): number => {
+    if (c - W + 1 < 1) return Number.NaN;
+    const key = a < b ? `${a}|${b}|${c}|${W}|${M}` : `${b}|${a}|${c}|${W}|${M}`;
+    let v = lcfMemo.get(key);
+    if (v === undefined) { v = pearsonPaired(lcfRet(a).subarray(c - W + 1, c + 1), lcfRet(b).subarray(c - W + 1, c + 1), M); lcfMemo.set(key, v); }
+    return v;
+  };
+  const lcfOrder = (c: number, P: R22P): string[] => greedyLowCorrOrder(E.fipList(c, P).map((x) => x.code), P.pool, (a, b) => lcfCorr(a, b, c, P.cw, P.cm));
+  const LCF1: Strat<R22P> = {
+    id: "LCF1", P0: lcfHy.P0, nbs: [], signalDays: E.FIP1.signalDays, isSwap: () => true,
+    targets: (c, held, P, m) => E.equalW(E.pickKeep(lcfOrder(c, P), held, P.n, P.keepRank), 1 / P.n, m),
+    pool: (c, P) => E.fipList(c, P).map((x) => x.code),
+    slip: E.FIP1.slip, vanish: E.FIP1.vanish, vanishLoss: E.FIP1.vanishLoss, wOf: (P) => 1 / P.n,
+  };
+  if (mode === "hsiglcf") {
+    // 배선 점검(성과 미계산): 상관·탐욕 순서를 날짜 문자열 기반으로 다시 계산해 월말 24개 이상에서 대조.
+    const cS0 = E.startOf(LCF1, false), mes = E.monthEndIdx.filter((c) => c >= cS0), step = Math.max(1, Math.floor(mes.length / 24)), P = lcfHy.P0;
+    const corr2 = (a: string, b: string, c: number): number => { const A = h.byCode.get(a) as S, B = h.byCode.get(b) as S, xs: number[] = [], ys: number[] = []; for (let t = c - P.cw + 1; t <= c; t++) { const d = CAL[t], p = CAL[t - 1], i = A.idx.get(d), j = A.idx.get(p), u = B.idx.get(d), v = B.idx.get(p); if (i === undefined || j === undefined || u === undefined || v === undefined || !(A.close[i] > 0 && A.close[j] > 0 && B.close[u] > 0 && B.close[v] > 0)) continue; xs.push(A.close[i] / A.close[j] - 1); ys.push(B.close[u] / B.close[v] - 1); } const n = xs.length; if (n < P.cm) return Number.NaN; const mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; } return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : Number.NaN; };
+    let chk = 0, bad = 0, short = 0;
+    for (let j = 0; j < mes.length; j += step) {
+      const c = mes[j], L = E.fipList(c, P).map((x) => x.code), rest = L.slice(0, P.pool), exp = rest.length ? [rest.shift() as string] : [];
+      while (rest.length) { let best = "", bv = Infinity; for (const x of rest) { let s0 = 0; for (const y of exp) { const v = corr2(y, x, c); s0 += Number.isFinite(v) ? v : 1; } if (s0 < bv - 1e-12) { bv = s0; best = x; } } exp.push(best); rest.splice(rest.indexOf(best), 1); }
+      const got = lcfOrder(c, P).slice(0, exp.length); chk++; if (got.join() !== exp.join()) bad++; if (L.length < P.pool) short++;
+    }
+    console.log(`[점검 LCF1] 첫 신호일 ${CAL[cS0]}(첫 체결 ${CAL[cS0 + 1]}) | 선택 순서 독립 재계산 ${chk}건 불일치 ${bad} | FIP 순위표가 풀 ${P.pool} 미만 ${short}건`);
+    if (bad) throw new Error("LCF1 배선 점검 실패 — 중단");
+  }
+  const sigs: { id: string; def: Strat<any>; P0: any; nbs: [string, Record<string, number>][]; startDef?: Strat<any> }[] = mode === "hsigsm" ? [smFip] : mode === "hsiglcf" ? [{ id: "LCF1", def: LCF1 as Strat<any>, P0: lcfHy.P0, nbs: [] }] : mode === "hsigfnt" ? [ // eslint-disable-line @typescript-eslint/no-explicit-any
     { id: "FNT1", def: FNT1, P0: fntHy.P0, nbs: fntHy.nbs as [string, Record<string, number>][] },
   ] : [
     { id: "FIP1", def: E.FIP1, P0: FIP1_P0, nbs: AX2_HYPS.FIP1.nbs as [string, Record<string, number>][] },

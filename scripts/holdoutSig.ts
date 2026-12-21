@@ -6,6 +6,7 @@
 import { gunzipSync } from "node:zlib";
 import { downloadBuf, nBucket } from "@/lib/nBookStore";
 import { makeDs13Engine, type K200PInfo } from "@/lib/ds13Engine";
+import { SM_HYPS, SM_KEEP_MULT, SM_STOP } from "@/lib/autoRound21Config";
 import { rebalSim, type RebalRun } from "@/lib/rebalSim";
 import type { Strat } from "@/lib/ds13Engine";
 import { computeCumulativeAndMdd, computeCagrPct } from "@/lib/strategyBacktestSummary";
@@ -142,7 +143,7 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
   if (holdout) { extra = await loadHoldout(); h = extra.h; k = extra.k; }
   else { h = hMain; k = kMain; setAvgTv(h, (s, i) => s.raw[i] * s.vol[i]); }
   let nZero = 0;
-  if (mode === "hsig2tab" || mode === "hsig2run" || mode === "hsigchar" || mode === "hsigtheory" || mode === "hsigfnt") {
+  if (mode === "hsig2tab" || mode === "hsig2run" || mode === "hsigchar" || mode === "hsigtheory" || mode === "hsigfnt" || mode === "hsigsm") {
     // 검증 2차(holdout-sig2-prereg.md): 기존 의심 종목-일 0% 처리 대신, 정지 뒤 재개일까지 포함한 정정 규칙(기업 행위 기록 없을 때만 0%)
     const ca = await loadCaDates(), flags = flagGap(h, k.excluded, ca.by);
     if (mode === "hsig2tab") { await tab2(h, k, flags, ca.n, (extra as NonNullable<typeof extra>).k200); return; }
@@ -200,7 +201,13 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
     console.log(`[점검 FNT1] 첫 신호일 ${CAL[cS0]}(첫 체결 ${CAL[cS0 + 1]}) | 독립 구현 대조 ${chk}건 불일치 ${bad} | 기본 순위표가 종목 수 미만인 경우 ${short}(이웃은 정보용: ${shortNb.length}건${shortNb.length ? " " + shortNb.slice(0, 6).join(", ") : ""}) | 비중 합 ≠ 1 또는 목표 종목 수 ≠ ${fntHy.P0.n}인 월말 ${wBad}`);
     if (bad || wBad || short) throw new Error("FNT1 사전 점검 실패 — 중단");
   }
-  const sigs: { id: string; def: Strat<any>; P0: any; nbs: [string, Record<string, number>][] }[] = mode === "hsigfnt" ? [ // eslint-disable-line @typescript-eslint/no-explicit-any
+  // 회차 21 관문 I(SM3 위성): FIP 슬리브(상위 3, 유지 순위 6, −20% 손절·다음 월말까지 재진입 없음)만 2001~2010에서 확인한다. LV 슬리브는 시가총액 순위(megaAt)가 필요한데 2001~2010 자료에 시가총액이 없어(mcapOk false) 확인할 수 없다 — 사전등록 queue-small.md §4에 못 박지 못한 한계로 결과 보고에 명시한다.
+  const smFip = (() => {
+    const sm = SM_HYPS.SM3, base = { n: sm.fip.n, keepRank: sm.fip.keepRank, a: sm.fip.a, minA: sm.fip.minA }, P0 = { ...base, keepMult: SM_KEEP_MULT, stop: SM_STOP };
+    const def = E.makeStopper().mk<typeof P0>("SM3F", E.FIP1 as unknown as Strat<typeof P0>, (c, P) => E.fipList(c, P).map((x) => x.code), P0, [], { firstC: E.cFirstME });
+    return { id: "SM3-FIP슬리브", def: def as Strat<any>, P0, nbs: [] as [string, Record<string, number>][], startDef: E.FIP1 as Strat<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  })();
+  const sigs: { id: string; def: Strat<any>; P0: any; nbs: [string, Record<string, number>][]; startDef?: Strat<any> }[] = mode === "hsigsm" ? [smFip] : mode === "hsigfnt" ? [ // eslint-disable-line @typescript-eslint/no-explicit-any
     { id: "FNT1", def: FNT1, P0: fntHy.P0, nbs: fntHy.nbs as [string, Record<string, number>][] },
   ] : [
     { id: "FIP1", def: E.FIP1, P0: FIP1_P0, nbs: AX2_HYPS.FIP1.nbs as [string, Record<string, number>][] },
@@ -319,7 +326,7 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
   const wins = (from: string): [string, Win][] => holdout ? [["연속", { from, to: "9999-12-31" }], ["구간 1", { from, to: HSIG_W1_TO }], ["구간 2", { from: HSIG_W2_FROM, to: "9999-12-31" }]] : [["연속", { from, to: "9999-12-31" }], ["2011-02~2016", { from, to: "2016-12-31" }], ["2017~2021", { from: "2017-01-01", to: "2021-12-31" }], ["2022~", { from: "2022-01-01", to: "9999-12-31" }]];
   const verdict: string[] = [];
   for (const sg of sigs) {
-    const cS = E.startOf(sg.def, false), from = CAL[cS + 1], W = wins(from);
+    const cS = E.startOf(sg.startDef ?? sg.def, false), from = CAL[cS + 1], W = wins(from);
     const base = E.runS(sg.def, sg.P0, cS, null, { lag: 1, detail: true }), lag2 = E.runS(sg.def, sg.P0, cS, null, { lag: 2 });
     const hold = holdSamplesOf(sg.def, cS, base), ob = new Map<number, number>(); for (const c of base.entryCs) ob.set(c - 1, (ob.get(c - 1) ?? 0) + 1);
     const rng = mulberry32(HSIG_SEED), draws: number[][] = [];

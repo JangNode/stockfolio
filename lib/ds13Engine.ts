@@ -68,7 +68,7 @@ export interface FCfg { ma: number }
 export interface D13Parts { res: CombineNOut; rm: RebalRun; low: SimRun; core: CoreRun; sls: Sl[] }
 /** 공통 평가 시작 이후로 자른 일별 계열(구성요소 하나의 계좌 기준). */
 export interface Sl { dates: string[]; ret: number[]; costFrac: number[]; nPos: number[]; inv: number[]; turn: number[]; wMax: number[] }
-export type LvOpts = { lag: number; smooth?: number; replace?: Set<string>; /** 보고용(시뮬레이션에 영향 없음): 포워드 도구가 보유 종목표를 읽는 데 쓴다. */ onDay?: (c: number, V: number, held: [string, number][]) => void };
+export type LvOpts = { lag: number; smooth?: number; replace?: Set<string>; /** 회차 21(SM1·SM3): LV1을 슬롯 수 slots(기본 LE2의 5)·매도 앙상블 순위 keepRank(기본 LE2의 10)로 줄이고, stop(소수, 예 0.2)이면 진입 후 최고 종가 대비 −stop 이하 종가에 "손절" 매도를 더한다. 쓰지 않으면 기존 LV1과 같다. */ slots?: number; keepRank?: number; stop?: number; /** 보고용(시뮬레이션에 영향 없음): 포워드 도구가 보유 종목표를 읽는 데 쓴다. */ onDay?: (c: number, V: number, held: [string, number][]) => void };
 /** RM1S 일별 상태 보고용 훅(시뮬레이션에 영향 없음): 신호일 c의 보유·진입 후 최고 종가·손절 플래그·월말 선정 종목(월말 아니면 null)·그날 목표표. */
 export type RmsHook = (c: number, info: { held: ReadonlySet<string>; peak: ReadonlyMap<string, number>; stopped: ReadonlySet<string>; sel: ReadonlySet<string> | null; table: Map<string, number> }) => void;
 export interface CombineNOut { run: SimRun; moved: number[]; cost: number[]; contribDaily: number[][]; wEnd: number[][] }
@@ -111,7 +111,8 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo, opts: { runStart?: 
   };
   // 주의: L3는 순위 깊이 30, LV1은 60까지 담지만 L3는 상위 5위·10위 밖만, LV1은 풀 30·시총 40위 밖만 본다. 같은 정렬의 앞부분이므로 깊이 60 목록으로 둘 다 재현된다(재현 확인으로 검증).
   let runLV1!: (o: LvOpts) => SimRun;
-  let randLV1!: (rng: () => number, ob: Map<number, number>, smooth?: number) => SimRun;
+  let randLV1!: (rng: () => number, ob: Map<number, number>, smooth?: number, rv?: { slots: number; keepRank: number; stop?: number }) => SimRun;
+  let lvKit!: { items: (c: number) => { code: string; leg: number }[]; rankOf: (code: string, c: number, i: number) => number | null; capRank: (code: string, c: number) => number; mult: (c: number, codes: string[]) => number };
   // ================= LV1 (LE2 + 변동성 목표화) =================
   {
     const LE2 = LE_CANDS.LE2, cd = LV_CANDS.LV1;
@@ -149,26 +150,35 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo, opts: { runStart?: 
       const hist = new Float64Array(nCal).fill(Number.NaN);
       return { sizeMult: (c, stocks) => { hist[c] = rawMult(c, stocks); let s = 0, n = 0; for (let k = Math.max(0, c - smooth + 1); k <= c; k++) if (Number.isFinite(hist[k])) { s += hist[k]; n++; } return s / n; }, band: LV_BAND };
     };
-    const cfgOf = (smooth?: number) => ({ slip: L_SLIPPAGE, maxPos: LE2.slots, capFrac: 1 / LE2.slots, cooldown: LS_COOLDOWN_DAYS, vt: mkVt(smooth) });
-    const entryList = (c: number): SimCand[] => {
+    const cfgOf = (smooth?: number, slots: number = LE2.slots) => ({ slip: L_SLIPPAGE, maxPos: slots, capFrac: 1 / slots, cooldown: LS_COOLDOWN_DAYS, vt: mkVt(smooth) });
+    const entryList = (c: number, slots: number = LE2.slots): SimCand[] => {
       const en = ensAt(c), out: SimCand[] = [];
-      for (let k = 0; k < LE2.slots && k < en.items.length; k++) { const it = en.items[k]; if (it.rets[LE_ENTRY_LEG] > 0) out.push({ s: en.sOf.get(it.code)!, code: it.code }); }
+      for (let k = 0; k < slots && k < en.items.length; k++) { const it = en.items[k]; if (it.rets[LE_ENTRY_LEG] > 0) out.push({ s: en.sOf.get(it.code)!, code: it.code }); }
       return out;
     };
-    const hooks = {
-      candsOf: (c: number): SimCand[] => entryList(c),
+    const hooksOf = (slots: number, keepRank: number, stop?: number) => ({
+      candsOf: (c: number): SimCand[] => entryList(c, slots),
       exitReason: (p: SimPos, c: number, i: number | undefined): string | null => {
         if (i === undefined) return null;
+        if (stop !== undefined && p.s.close[i] <= p.peak * (1 - stop)) return "손절";
         if ((megaAt(c, LE_RANK_DEPTH).rank.get(p.code) ?? Number.POSITIVE_INFINITY) > LE2.keepCap) return "시총 순위 밖";
         const rets = legRets(byCode.get(p.code)!, i);
         if (!rets.every(Number.isFinite)) return null;
         const en = ensAt(c);
         const r = en.rank.get(p.code) ?? outsiderEnsembleRank(en, rets);
-        return r > LE2.keepRank ? "앙상블 순위 밖" : null;
+        return r > keepRank ? "앙상블 순위 밖" : null;
       },
+    });
+    const hooks = hooksOf(LE2.slots, LE2.keepRank);
+    /** 회차 21 소액 시뮬레이터용 읽기 전용 신호(시뮬레이션에 영향 없음): 앙상블 순위표(높은 순, 12-1개월 수익률), 보유 종목의 앙상블 순위(계산 불가면 null), 시총 순위, 변동성 목표 배율. */
+    lvKit = {
+      items: (c) => ensAt(c).items.map((it) => ({ code: it.code, leg: it.rets[LE_ENTRY_LEG] })),
+      rankOf: (code, c, i) => { const rets = legRets(byCode.get(code)!, i); if (!rets.every(Number.isFinite)) return null; const en = ensAt(c); return en.rank.get(code) ?? outsiderEnsembleRank(en, rets); },
+      capRank: (code, c) => megaAt(c, LE_RANK_DEPTH).rank.get(code) ?? Number.POSITIVE_INFINITY,
+      mult: (c, codes) => rawMult(c, codes.map((code) => ({ code }))),
     };
-    runLV1 = (o) => simSlots(env(cS), cfgOf(o.smooth), hooks, { lag: o.lag, replace: o.replace, detail: true, onDay: o.onDay });
-    randLV1 = (rng, ob, smooth) => simSlots(env(cS), cfgOf(smooth), {
+    runLV1 = (o) => simSlots(env(cS), cfgOf(o.smooth, o.slots), o.slots === undefined && o.keepRank === undefined && o.stop === undefined ? hooks : hooksOf(o.slots ?? LE2.slots, o.keepRank ?? LE2.keepRank, o.stop), { lag: o.lag, replace: o.replace, detail: true, onDay: o.onDay });
+    randLV1 = (rng, ob, smooth, rv) => simSlots(env(cS), cfgOf(smooth, rv?.slots), {
       candsOf: (c, held, blocked) => {
         const n = ob.get(c) ?? 0;
         if (!n) return [];
@@ -177,7 +187,7 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo, opts: { runStart?: 
         while (out.length < n && pool.length) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
         return out;
       },
-      exitReason: hooks.exitReason,
+      exitReason: rv ? hooksOf(rv.slots, rv.keepRank, rv.stop).exitReason : hooks.exitReason,
     }, { lag: 1 });
   }
 
@@ -817,5 +827,5 @@ export function makeDs13Engine(h: Harness, k200p: K200PInfo, opts: { runStart?: 
     return { res: combineN(sls, [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet), sat, core: cx.run, sls, sigSet, from };
   };
 
-  return { runLV1, simCore, megaAt, cPE, NW, FULL, W, env, label, randLV1, mcapNear, slice, lv1Of, nDays, zeroSl, bhRet, coreOf, coreReplSet, combineCS, DS6D, build, rank200, al, nRows, rowAt, bL, filterMult, retFill, medianOf, sdOf, monthEndIdx, isQuarterEnd, pickKeep, equalW, rmSorted, rmScore, RM1, mvCov, mvStats, MV1, sigDays, startOf, runS, sliceSl, slFromRun, combine2, combineN, d13Of, mkRMS, rmsLog, stopNext, FIP1, fipList, fip1cOf, rm1scOf, meSet, cFirstME, makeStopper };
+  return { runLV1, lvKit, simCore, megaAt, cPE, NW, FULL, W, env, label, randLV1, mcapNear, slice, lv1Of, nDays, zeroSl, bhRet, coreOf, coreReplSet, combineCS, DS6D, build, rank200, al, nRows, rowAt, bL, filterMult, retFill, medianOf, sdOf, monthEndIdx, isQuarterEnd, pickKeep, equalW, rmSorted, rmScore, RM1, mvCov, mvStats, MV1, sigDays, startOf, runS, sliceSl, slFromRun, combine2, combineN, d13Of, mkRMS, rmsLog, stopNext, FIP1, fipList, fip1cOf, rm1scOf, meSet, cFirstME, makeStopper };
 }

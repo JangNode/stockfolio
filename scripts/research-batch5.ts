@@ -34,6 +34,9 @@ import { AX18_HYPS, AX18_IDS, R18_FILES, R18_DATA_VERSION } from "@/lib/autoRoun
 import { AX19_HYPS, AX19_IDS, R19_FILES, R19_DATA_VERSION } from "@/lib/autoRound19Config";
 import { AX20_HYPS } from "@/lib/autoRound20Config";
 import { smallAcctPre, smallAcctJ } from "@/scripts/smallAcct";
+import { smallAcct2Pre, smallAcct2J } from "@/scripts/smallAcct2";
+import { SM_HYPS, SM_FIRST_TRIAL, SM_KEEP_MULT, SM_FIP_N_ALONE, SM_LV_SLOTS, SM_LV_KEEP, SM_STOP, SM_DS13L_REF, type SmHyp } from "@/lib/autoRound21Config";
+import { LE_CANDS } from "@/lib/momentumEnsembleConfig";
 import { fnt1Ranked, fnt1RankedIndep } from "@/lib/fnt1Signal";
 import { buildR19, shbAt, lbrAt, type R19Data, type R19Rec } from "@/lib/autoRound19Sig";
 import { buildR18, windowMean, exportItemOf, exmAt, releaseOf, latestYm, type R18Data } from "@/lib/autoRound18Sig";
@@ -104,7 +107,7 @@ import { fip1MechChars, fip1MechRegress, fip1MechSpec, type MechCtx } from "./fi
 import { fip1cExecRun } from "./fip1cExec";
 import { fip1cRiskRun } from "./fip1cRisk";
 import { fip1TheoryRun } from "./fip1Theory";
-import { FIP1_P0 } from "@/lib/fip1cForwardConfig";
+import { FIP1_P0, type FipP } from "@/lib/fip1cForwardConfig";
 import { fip1cVirtualCheckRun } from "./fip1cVirtualCheck";
 import { PIT_MIN_AVG_TRADING_VALUE_WON } from "@/lib/strategyBacktestSummaryConfig";
 import { evaluate, summaryReport, mtCaptureOn, type CandSpec, type Verdict, type Windows } from "./researchGates";
@@ -116,7 +119,7 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "hsigtheory", "hsigfnt", "axsmallpre", "axsmall", "fmech", "ftheory", "fexec", "frisk", "fvirt"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "hsigtheory", "hsigfnt", "axsmallpre", "sm21pre", "sm21test", "sm21j", "axsmall", "fmech", "ftheory", "fexec", "frisk", "fvirt"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
   if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx|ax)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo" || MODE === "axinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
@@ -507,7 +510,7 @@ async function main(): Promise<void> {
     const nbs: { label: string; run: () => SimRun }[] = def.nbs.map(([lb, ch]) => ({ label: lb, run: () => runS(def, { ...P0, ...ch }, cS, FC(B5_MA_DAYS), { lag: 1 }) }));
     if (F) for (const ma of B5_MA_NB) nbs.push({ label: `이동평균 ${ma}일`, run: () => runS(def, P0, cS, FC(ma), { lag: 1 }) });
     return {
-      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => runS(def, P0, cS, FC(B5_MA_DAYS), o),
       neighbors: nbs,
@@ -544,7 +547,7 @@ async function main(): Promise<void> {
     };
     const nbs: { label: string; run: () => SimRun }[] = def.nbs.map(([lb, ch]) => ({ label: lb, run: () => build({ ...P0, ...ch }, { lag: 1 }).res.run }));
     return {
-      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => (o.replace ? merge(build(P0, { lag: 1, replSat: true })) : merge(build(P0, { lag: o.lag }))),
       neighbors: nbs,
@@ -876,7 +879,7 @@ async function main(): Promise<void> {
     ];
     let kLv = 0;
     return {
-      id, trial, title, defense: false, capFrac: 0.015, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title, defense: false, capFrac: 0.015, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => (o.replace ? d.merge(d.build({ lag: 1, repl: topRepl2() })) : d.merge(d.build({ lag: o.lag }))),
       neighbors: nbs,
@@ -1056,7 +1059,7 @@ async function main(): Promise<void> {
     const P0 = B5_TS_P0;
     const nbs = B5_TS_NB.map(([lb, ch]) => ({ label: lb, run: () => runTS({ ...P0, ...ch }, { lag: 1 }) }));
     return {
-      id, trial, title: `${id}: K200P 종목이 252거래일 신고가(직전 251거래일 종가 최댓값 초과)를 내면 다음 거래일 종가에 평가액의 5% 매수(슬롯 20), 종가가 진입 후 최고 종가의 75% 이하이면 청산`, defense: false, capFrac: B5_TS_CAP, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title: `${id}: K200P 종목이 252거래일 신고가(직전 251거래일 종가 최댓값 초과)를 내면 다음 거래일 종가에 평가액의 5% 매수(슬롯 20), 종가가 진입 후 최고 종가의 75% 이하이면 청산`, defense: false, capFrac: B5_TS_CAP, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => runTS(P0, o), neighbors: nbs, random: (rng, ob) => randomTS(P0, rng, ob),
       reasons: [`손절(고점 −${f2(P0.stop * 100)}%)`], label,
@@ -6818,6 +6821,190 @@ async function main(): Promise<void> {
     console.log(`\n정보용 실행 종료(시험 아님) | ${storageLine()} | 외부 요청 0 | DART·KRX 호출 0 | 연구 DB 쓰기 0`);
     return;
   }
+  // =====================================================================================================================
+  // 회차 21(SM1 541·SM2 542·SM3 543): 8종목 이하 소액 가설. 사전등록 docs/research/queue-small.md(첫 시험 전 커밋 b0fb168), 기준값 lib/autoRound21Config.ts
+  // =====================================================================================================================
+  const rowOnB = (s: S, d: string): number => { let lo = 0, hi = s.dates.length - 1; while (lo <= hi) { const m = (lo + hi) >> 1; if (s.dates[m] === d) return m; if (s.dates[m] < d) lo = m + 1; else hi = m - 1; } return -1; };
+  type SmP = FipP & { keepMult: number; stop: number };
+  const smFipDef = (hy: SmHyp): { def: Strat<any>; P0: any; stopper?: ReturnType<typeof makeStopper>; nb: any } => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const base: FipP = { n: hy.fip.n, keepRank: hy.fip.keepRank, a: hy.fip.a, minA: hy.fip.minA };
+    if (hy.fip.stop === undefined) return { def: E.FIP1 as Strat<any>, P0: base, nb: { ...base, ...(hy.nb.fip ?? {}) } }; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const stopper = makeStopper(), P0: SmP = { ...base, keepMult: SM_KEEP_MULT, stop: hy.fip.stop };
+    const def = stopper.mk<SmP>(`${hy.id}F`, E.FIP1 as unknown as Strat<SmP>, (c, P) => E.fipList(c, P).map((x) => x.code), P0, hy.nb.stop !== undefined ? [[hy.nb.label, { stop: hy.nb.stop }]] : [], { firstC: E.cFirstME });
+    return { def: def as Strat<any>, P0, stopper, nb: { ...P0, stop: hy.nb.stop ?? P0.stop } }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  };
+  const smSetup = async (): Promise<{ cN: number; Wx: Windows; from: string; sigSet: Set<string> }> => {
+    await axPrep(AX2_HYPS.FIP1);
+    if (!PRICE_CORRECTION_ON || !ZERO_SUSPECT_ON) throw new Error("보정 또는 의심 종목-일 0% 처리 미적용(correct=k200p17 zero=1 필요) — 중단");
+    const sat0 = mkAX(AX2_HYPS.FIP1, "FIP1", AX2_HYPS.FIP1.P0, []), cN = startOf(sat0, false), Wx = axWindows(cN), from = Wx.FULL.from;
+    if (CAL[cN] !== AX2_HYPS.FIP1.startSignal || from !== CAL[cN + 1]) throw new Error(`첫 신호일 ${CAL[cN]}·집계 시작 ${from} ≠ 사전등록 — 중단`);
+    return { cN, Wx, from, sigSet: new Set(monthEndIdx.filter((c) => c > cN).map((c) => CAL[c])) };
+  };
+  /** SM1·SM3(코어 + FIP 슬리브 + LV 슬리브, combineN) 시험 명세. SM2는 mkC(FIP 손절 위성) 그대로. */
+  const mkSM3 = (hy: SmHyp, cN: number, Wx: Windows, sigSet: ReadonlySet<string>): CandSpec & { stops: { fip: number; lv: number } } => {
+    const from = Wx.FULL.from, lvO = hy.lv as NonNullable<SmHyp["lv"]>, W0 = [B5_CORE_W, hy.wFip, hy.wLv], fd = smFipDef(hy);
+    const parts = (o: { lag: number; P?: unknown; lvStop?: number; replFip?: Set<string>; replLv?: Set<string> }) => {
+      const fip = runS(fd.def, (o.P ?? fd.P0) as never, cN, null, { lag: o.lag, detail: true, replace: o.replFip });
+      const nStops = fd.stopper ? fd.stopper.log.filter((e) => CAL[e.c] >= from).length : 0;
+      const lv = E.runLV1({ lag: o.lag, slots: lvO.slots, keepRank: lvO.keepRank, stop: o.lvStop ?? lvO.stop, replace: o.replLv });
+      const cx = coreOf(2, undefined, o.lag, {}), coreSl = sliceSl(cx.sl, from), lvSl = sliceSl(E.slice(lv), from), fipSl = slFromRun(fip);
+      if (fipSl.dates[0] !== from || lvSl.dates[0] !== from || coreSl.dates[0] !== from) throw new Error(`${hy.id}: 슬리브 시작일이 ${from}과 다르다`);
+      return { fip, lv, core: cx.run, res: combineN([coreSl, fipSl, lvSl], W0, CS_MOVE_COST, sigSet), nStops };
+    };
+    const merge = (b: ReturnType<typeof parts>): SimRun => {
+      const r: SimRun = { ...b.res.run };
+      r.trades = [...b.fip.trades.map((t) => ({ ...t, vAtEntry: t.vAtEntry / hy.wFip })), ...b.lv.trades.map((t) => ({ ...t, vAtEntry: t.vAtEntry / hy.wLv })), ...b.core.trades.map((t) => ({ ...t, vAtEntry: t.vAtEntry / B5_CORE_W }))];
+      r.entryCs = [...b.fip.entryCs, ...b.lv.entryCs, ...b.core.entryCs]; r.haltSkip = b.fip.haltSkip + b.lv.haltSkip + b.core.haltSkip; r.exitDefer = b.fip.exitDefer + b.lv.exitDefer + b.core.exitDefer;
+      return r;
+    };
+    const base = parts({ lag: 1 });
+    const fipHold = holdSamplesOf(fd.def, false, cN, base.fip), fipOrders = new Map<number, number>(), lvOrders = new Map<number, number>();
+    for (const c of base.fip.entryCs) fipOrders.set(c - 1, (fipOrders.get(c - 1) ?? 0) + 1);
+    for (const c of base.lv.entryCs) lvOrders.set(c - 1, (lvOrders.get(c - 1) ?? 0) + 1);
+    const coreFixed = sliceSl(coreOf(2, undefined, 1, {}).sl, from);
+    const topReplSm = (): { fip: Set<string>; lv: Set<string> } => {
+      const arr: { k: "fip" | "lv"; key: string; pnl: number }[] = [];
+      for (const t of base.fip.trades) if (CAL[t.exitC] >= from) arr.push({ k: "fip", key: `${t.code}|${t.entryC}`, pnl: pnlS(t) * hy.wFip });
+      for (const t of base.lv.trades) if (CAL[t.exitC] >= from) arr.push({ k: "lv", key: `${t.code}|${t.entryC}`, pnl: pnlS(t) * hy.wLv });
+      arr.sort((a, b) => b.pnl - a.pnl);
+      const top = arr.slice(0, F_E_TOP_TRADES);
+      return { fip: new Set(top.filter((x) => x.k === "fip").map((x) => x.key)), lv: new Set(top.filter((x) => x.k === "lv").map((x) => x.key)) };
+    };
+    const nbRun = (): SimRun => merge(parts({ lag: 1, P: fd.nb, lvStop: hy.nb.stop !== undefined ? hy.nb.stop : undefined }));
+    return {
+      id: hy.id, trial: hy.trial, title: hy.title, defense: false, capFrac: 0.015, fDenominator: AX_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
+      run: (o) => (o.replace ? (() => { const r = topReplSm(); return merge(parts({ lag: 1, replFip: r.fip, replLv: r.lv })); })() : merge(parts({ lag: o.lag }))),
+      neighbors: [{ label: hy.nb.label, run: nbRun }],
+      random: (rng) => {
+        const fr = randomS(fd.def, fd.P0, cN, null, rng, fipOrders, fipHold);
+        const lr = E.randLV1(rng, lvOrders, undefined, { slots: lvO.slots, keepRank: lvO.keepRank, stop: lvO.stop });
+        return combineN([coreFixed, slFromRun(fr), sliceSl(E.slice(lr), from)], W0, CS_MOVE_COST, sigSet).run;
+      },
+      reasons: ["순위 밖", "목표 0", "폐지", "폐지(전액 손실)", "시총 순위 밖", "앙상블 순위 밖", "손절", "기간 끝 평가"], label,
+      stops: { fip: base.nStops, lv: base.lv.trades.filter((t) => t.reason === "손절" && CAL[t.exitC] >= from).length },
+      extra: (run) => {
+        gateNotes(hy.id, hy.trial, 1);
+        console.log(`${hy.id} 게이트 E 해석(사전등록): 두 위성(FIP 슬리브 + LV 슬리브)의 닫힌 거래 중 계좌 기준 손익 상위 3개를 069500 수익률로 바꾸고 코어는 실제 그대로 돌린 연속 전체 CAGR ≥ 069500. F: 위성별 무작위 대조(FIP 슬리브: 실제 진입 수·보유 기간 분포, LV 슬리브: 실제 진입 수, 같은 매도·손절 규칙)를 실제 코어와 ${W0.join("/")}로 합성, 시드 ${KSS_R3_SEED} ${KSS_R3_DRAWS}회, 백분위 ≥ 95. G: 코어 + 두 위성 진입 합.`);
+        const contrib = new Map<string, { pct: number; days: number }>();
+        for (const [code, v] of base.fip.contrib) contrib.set(code, { pct: v.pct * hy.wFip, days: v.days });
+        reportCommon({ id: hy.id, trial: hy.trial, cS: cN, Wx, sleeveW: 1, contrib, trades: [...base.fip.trades, ...base.lv.trades], open: [...base.fip.open], extraLines: (r) => ds6GateLine(hy.id, Wx, r) }, run);
+      },
+    };
+  };
+  /** 가설별 시험 명세와 엔진 합성 실행(관문 J·사전 점검용). */
+  const smSpecOf = (hy: SmHyp, cN: number, Wx: Windows, sigSet: ReadonlySet<string>): { spec: CandSpec; stops: { fip: number; lv: number }; fd: ReturnType<typeof smFipDef> } => {
+    const fd = smFipDef(hy);
+    if (hy.id === "SM2") {
+      runS(fd.def, fd.P0 as never, cN, null, { lag: 1, detail: true });
+      const nStops = (fd.stopper as NonNullable<typeof fd.stopper>).log.filter((e) => CAL[e.c] >= Wx.FULL.from).length;
+      return { spec: mkC(fd.def, hy.id, hy.trial, cN, Wx, hy.title, sigSet), stops: { fip: nStops, lv: 0 }, fd };
+    }
+    const s = mkSM3(hy, cN, Wx, sigSet);
+    return { spec: s, stops: s.stops, fd };
+  };
+  if (MODE === "sm21pre" || MODE === "sm21j") {
+    const { cN, Wx, from, sigSet } = await smSetup();
+    const ids = (["SM1", "SM2", "SM3"] as const).filter((id) => !IDS || IDS.has(id));
+    const st = (r: { dates: string[]; ret: number[] }, w: Win) => h.st(r, w);
+    const d13b = d13Of("LV1", cN, Wx).base.res.run;
+    if (MODE === "sm21pre") {
+      const fails: string[] = [];
+      console.log(`회차 21 사전 점검(성과 수준은 출력하지 않는다): 첫 신호일 ${CAL[cN]}, 집계 ${from}~${h.dataEnd} | 데이터: K200P 17건 보정 + 의심 종목-일 0% 처리 ${suspectLog.length}건`);
+      // 점검 1: 엔진 확장 무변경(DS13L 재현 + LV1 명시 5슬롯 = 기본)
+      {
+        const sD = st(d13b, Wx.FULL), dC = Math.abs(sD.cagr - SM_DS13L_REF.cagr), dM = Math.abs(sD.mdd - SM_DS13L_REF.mdd);
+        const a = E.runLV1({ lag: 1 }), b = E.runLV1({ lag: 1, slots: 5, keepRank: 10 });
+        const same = a.ret.length === b.ret.length && a.ret.every((v, i) => v === b.ret[i]);
+        console.log(`[점검 1] 엔진 확장 무변경: DS13L 기록값과 CAGR 차이 ${dC.toFixed(3)}%p · MDD 차이 ${dM.toFixed(3)}%p(허용 ${SM_DS13L_REF.tol}) | LV1 명시 5슬롯·유지 10 = 기본 일수익 ${same ? "일치" : "불일치"}(${a.ret.length}일)`);
+        if (dC > SM_DS13L_REF.tol || dM > SM_DS13L_REF.tol || !same) fails.push("엔진 확장이 기존 결과를 바꿈");
+      }
+      // 점검 3·5: LV 3슬롯 불변식, 손절 없음 = 손절 발동 불가(stop 1), 손절 거래 독립 재계산
+      {
+        const lv3 = E.runLV1({ lag: 1, slots: SM_LV_SLOTS, keepRank: SM_LV_KEEP }), lv3n = E.runLV1({ lag: 1, slots: SM_LV_SLOTS, keepRank: SM_LV_KEEP, stop: 1 });
+        const mxPos = Math.max(...lv3.nPos), same = lv3.ret.length === lv3n.ret.length && lv3.ret.every((v, i) => v === lv3n.ret[i]);
+        console.log(`[점검 3] LV 3슬롯: 동시 보유 최댓값 ${mxPos}(≤ ${SM_LV_SLOTS}) | 손절 비활성(stop 1) = 손절 없음 일수익 ${same ? "일치" : "불일치"}`);
+        if (mxPos > SM_LV_SLOTS || !same) fails.push("LV 3슬롯 불변식");
+        // 유지 순위·시총 순위 불변식(무작위 보유일 표본: 보유 중이던 날의 순위 ≤ 유지 순위, 시총 순위 ≤ 40)
+        const rr = mulberry32(20261221);
+        let bad = 0, n = 0;
+        for (const t of lv3.trades) {
+          if (t.reason === "기간 끝 평가" || t.exitC - t.entryC < 3) continue;
+          const c = t.entryC + 1 + Math.floor(rr() * (t.exitC - t.entryC - 2));
+          const s = byCode.get(t.code) as S, i = s.idx.get(CAL[c]);
+          if (i === undefined) continue;
+          const r = E.lvKit.rankOf(t.code, c, i), cap = E.lvKit.capRank(t.code, c);
+          n++; if ((r !== null && r > SM_LV_KEEP) || cap > LE_CANDS.LE2.keepCap) bad++;
+          if (n >= 400) break;
+        }
+        console.log(`[점검 3b] LV 3슬롯 보유일 표본 ${n}개: 앙상블 순위 > ${SM_LV_KEEP} 또는 시총 순위 > ${LE_CANDS.LE2.keepCap} 위반 ${bad}개`);
+        if (bad > 0) fails.push(`LV 3슬롯 보유일 순위 위반 ${bad}`);
+        const lv3s = E.runLV1({ lag: 1, slots: SM_LV_SLOTS, keepRank: SM_LV_KEEP, stop: SM_STOP });
+        let badS = 0, nS = 0, missed = 0, nOther = 0;
+        for (const t of lv3s.trades) {
+          const s = byCode.get(t.code) as S;
+          let pk = 0, b = -1;
+          for (let c = t.entryC; c < Math.min(t.exitC, CAL.length); c++) { const r0 = rowOnB(s, CAL[c]); if (r0 < 0) continue; pk = Math.max(pk, s.close[r0]); if (b < 0 && s.close[r0] <= pk * (1 - SM_STOP)) b = c; }
+          if (t.reason === "손절") { nS++; if (b < 0 || t.exitC < b + 1 || t.exitC - b > 6) badS++; }
+          else if (t.reason !== "기간 끝 평가") { nOther++; if (b >= 0 && b < t.exitC - 6) missed++; }
+        }
+        console.log(`[점검 5] LV 손절(−${SM_STOP * 100}%): 손절 거래 ${nS}건 독립 재계산(진입 후 최고 종가 대비 −20% 이하 첫 날 b, 체결일 ∈ [b+1, b+6]) 위반 ${badS}건 | 손절 아닌 거래 ${nOther}건 중 보유 중 −20% 이하가 6거래일 넘게 방치된 건 ${missed}건`);
+        if (badS > 0 || missed > 0) fails.push(`LV 손절 위반 ${badS} / 방치 ${missed}`);
+      }
+      // 점검 4: FIP 손절 위성
+      {
+        const hy2 = SM_HYPS.SM2, fd = smFipDef(hy2), P0 = fd.P0 as SmP;
+        const none = runS(E.FIP1, { n: P0.n, keepRank: P0.keepRank, a: P0.a, minA: P0.minA }, cN, null, { lag: 1, detail: true });
+        const never = (() => { const fdN = smFipDef({ ...hy2, fip: { ...hy2.fip, stop: 1 } }); return runS(fdN.def, fdN.P0 as never, cN, null, { lag: 1, detail: true }); })();
+        const same = none.ret.length === never.ret.length && none.ret.every((v, i) => Math.abs(v - never.ret[i]) < 1e-9);
+        console.log(`[점검 4a] FIP 손절 위성: stop 1(발동 불가) = 손절 없는 FIP 위성(n ${P0.n}) 일수익 ${same ? "일치" : "불일치"}(${none.ret.length}일)`);
+        if (!same) fails.push("FIP 손절 구현이 stop 1에서 FIP와 다름");
+        const run = runS(fd.def, P0 as never, cN, null, { lag: 1, detail: true });
+        const ev = (fd.stopper as NonNullable<typeof fd.stopper>).log.filter((e) => CAL[e.c] >= from), all = [...run.trades, ...run.open];
+        let bad = 0;
+        for (const e of ev) {
+          const s = byCode.get(e.code) as S, t = all.find((q) => q.code === e.code && q.entryC <= e.c && q.exitC >= e.c + 1);
+          if (!t) { bad++; continue; }
+          let pk = 0, first = -1;
+          for (let c = t.entryC; c <= e.c; c++) { const r0 = rowOnB(s, CAL[c]); if (r0 < 0) continue; pk = Math.max(pk, s.close[r0]); if (first < 0 && s.close[r0] <= pk * (1 - SM_STOP)) first = c; }
+          if (first !== e.c || t.exitC < e.c + 1 || t.exitC - e.c > 6) bad++;
+        }
+        const reentry = (() => { // 손절 매도 체결일 이후 다음 월말 전까지 같은 종목 재진입 없음
+          let n = 0;
+          for (const e of ev) { const nextME = monthEndIdx.find((c) => c > e.c) ?? CAL.length; if (all.some((q) => q.code === e.code && q.entryC > e.c + 1 && q.entryC <= nextME)) n++; }
+          return n;
+        })();
+        console.log(`[점검 4b] FIP 손절 이벤트 ${ev.length}건 독립 재계산(첫 −20% 이하 일 = 발동일, 매도 체결일 ∈ [발동+1, 발동+6]) 위반 ${bad}건 | 다음 월말 전 재진입 ${reentry}건`);
+        if (bad > 0 || ev.length === 0 || reentry > 0) fails.push(`FIP 손절 위반 ${bad} / 재진입 ${reentry} / 이벤트 ${ev.length}`);
+      }
+      // 점검 2·6·7: 가설별 합성·소액 시뮬레이터
+      for (const id of ids) {
+        const hy = SM_HYPS[id], { spec, stops } = smSpecOf(hy, cN, Wx, sigSet);
+        const run = spec.run({ lag: 1, detail: true });
+        const dates = run.dates;
+        console.log(`[점검 6] ${id} 엔진 합성: 일수 ${dates.length}(${dates[0]}~${dates[dates.length - 1]}), 손절 FIP ${stops.fip}·LV ${stops.lv}건 기록`);
+        if (dates[0] !== from) fails.push(`${id} 합성 시작일 ${dates[0]} ≠ ${from}`);
+        const f = smallAcct2Pre(h, E, cN, hy, run);
+        fails.push(...f);
+      }
+      if (fails.length) { console.log(`회차 21 사전 점검 실패 ${fails.length}건: ${fails.join(" | ")}`); throw new Error("회차 21 사전 점검 실패 — 시험하지 않고 중단해 보고한다"); }
+      console.log(`회차 21 사전 점검 통과(성과 수준은 출력하지 않았다) | ${storageLine()}`);
+      return;
+    }
+    // sm21j: 관문 J + 정보용 비교(시험 번호는 sm21test에서 센다)
+    const rm = rm1scOf(cN, Wx), fip1c = E.fip1cOf(cN, Wx);
+    const fipsP = { n: SM_FIP_N_ALONE, keepRank: SM_FIP_N_ALONE * SM_KEEP_MULT, a: FIP1_P0.a, minA: FIP1_P0.minA };
+    const fipsC = combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(runS(E.FIP1, fipsP, cN, null, { lag: 1, detail: true }))], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
+    const info = [{ nm: "FIP1C(32종목)", run: fip1c.res.run }, { nm: "FIPS1C(8종목)", run: fipsC }, { nm: "DS13L", run: d13b }, { nm: "RM1SC", run: rm.res.run }];
+    const okAll: Record<string, { ok1: boolean; ok2: boolean }> = {};
+    for (const id of ids) {
+      const hy = SM_HYPS[id], { spec, stops } = smSpecOf(hy, cN, Wx, sigSet);
+      const engRun = spec.run({ lag: 1, detail: true });
+      okAll[id] = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy, engRun, info: [...info], bh: h.bhP, engStops: stops });
+    }
+    console.log(`\n관문 J 요약(1,000만 원): ${ids.map((id) => `${id} ① ${okAll[id].ok1 ? "통과" : "불통과"} · ② ${okAll[id].ok2 ? "통과" : "불통과"}`).join(" | ")}\n외부 요청 0 | 시험 번호는 sm21test(541~543)에서 센다`);
+    return;
+  }
   if (MODE === "axsmallpre" || MODE === "axsmall") {
     // 회차 20 첫 가설 FIPS1(소액판) 관문 J 점검·측정(사전등록 docs/research/small-fip1c-prereg.md §3~§5, 정의 첫 시험 전 커밋 d4e654d). 소액 시뮬레이터는 lib/smallAcctSim.ts.
     const HY = axHyp();
@@ -10795,6 +10982,33 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     for (const [nm, w] of Wx.ALL) console.log(`| ${nm} | ${rows.map((r) => `${f2(h.st(r.run, w).cagr)} / ${f2(h.st(r.run, w).mdd)}`).join(" | ")} |`);
     console.log(`\n=== [R6] 연 회전율 % / 비용 합계 %(연속) ===\n${rows.map((r) => { const x = h.st(r.run, Wx.FULL); return `${r.nm} ${f2(x.turnover)} / ${f2(x.cost)}`; }).join(" | ")}`);
     if (order.includes("WKS1")) { const ws = runS(mkWKS(fip), WKS_P0, cS, null, { lag: 1, detail: true }), fs = runS(sat, fip.P0, cS, null, { lag: 1, detail: true }); console.log(`[R15-I] WKS1 위성 단독 연 회전율 ${f2(h.st(ws, Wx.FULL).turnover)}% vs FIP1 월 리밸 위성 ${f2(h.st(fs, Wx.FULL).turnover)}% | 위성 단독 CAGR/MDD ${f2(h.st(ws, Wx.FULL).cagr)} / ${f2(h.st(ws, Wx.FULL).mdd)} vs FIP1 ${f2(h.st(fs, Wx.FULL).cagr)} / ${f2(h.st(fs, Wx.FULL).mdd)}`); }
+    const ser = rows.filter((r) => r.nm !== "069500" && r.nm !== "DS6").map((r) => ({ nm: r.nm, m: new Map(r.run.dates.map((d, i) => [d, r.run.ret[i]])) }));
+    const dd = rows[rows.length - 1].run.dates.filter((d) => d >= from && ser.every((x) => x.m.has(d)));
+    const corr = (x: Map<string, number>, y: Map<string, number>): number => { const xs = dd.map((d) => x.get(d) as number), ys = dd.map((d) => y.get(d) as number), mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < xs.length; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; } return sxy / Math.sqrt(sxx * syy); };
+    console.log(`\n=== [H2] 일간 수익률 상관(공통 ${dd.length}일, ${dd[0]}~) ===\n| | ${ser.map((x) => x.nm).join(" | ")} |\n|---|${ser.map(() => "---").join("|")}|`);
+    for (const x of ser) console.log(`| ${x.nm} | ${ser.map((y) => f2(corr(x.m, y.m))).join(" | ")} |`);
+  } else if (MODE === "sm21test") {
+    const { cN, Wx, from, sigSet } = await smSetup();
+    const order = (["SM1", "SM2", "SM3"] as const).filter((id) => !IDS || IDS.has(id));
+    console.log(`회차 21 시험 설정(queue-small.md, 사전등록 커밋 b0fb168): 데이터: K200P 17건 보정 + 의심 종목-일 0% 처리 ${suspectLog.length}건, 소멸 관례 vbVanishLoss | 첫 신호일 ${CAL[cN]}, 수익률 집계 ${from}~${h.dataEnd} | 구간 ${Wx.NW.map(([n, w]) => `${n} ${w.from}~${w.to === "9999-12-31" ? h.dataEnd : w.to}`).join(" / ")}`);
+    const stopsOf = new Map<string, { fip: number; lv: number }>();
+    for (const id of order) {
+      const hy = SM_HYPS[id], trial = tn++;
+      if (trial !== hy.trial) throw new Error(`${id} 시험 번호 ${trial} ≠ 사전등록 ${hy.trial}(before=${SM_FIRST_TRIAL}과 전체 순서 필요) — 중단`);
+      trialNums.push(trial);
+      console.log(`\n연속 평가(${id}, 시험 ${trial})`);
+      const x = smSpecOf(hy, cN, Wx, sigSet);
+      stopsOf.set(id, x.stops);
+      verdicts.push(evaluate(h, Wx, x.spec));
+    }
+    const d13 = d13Of("LV1", cN, Wx), rmc = rm1scOf(cN, Wx), fip1c = E.fip1cOf(cN, Wx);
+    const fipsP = { n: SM_FIP_N_ALONE, keepRank: SM_FIP_N_ALONE * SM_KEEP_MULT, a: FIP1_P0.a, minA: FIP1_P0.minA };
+    const fipsC = combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(runS(E.FIP1, fipsP, cN, null, { lag: 1, detail: true }))], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
+    const rows: { nm: string; run: { dates: string[]; ret: number[] } }[] = [{ nm: "069500", run: { dates: h.bhP.dates, ret: h.bhP.ret } }, { nm: "DS6", run: b6.res.run }, { nm: "DS13L", run: d13.base.res.run }, { nm: "RM1SC", run: rmc.res.run }, { nm: "FIP1C(32)", run: fip1c.res.run }, { nm: "FIPS1C(8)", run: fipsC }, ...order.map((id) => ({ nm: id, run: verdicts.find((v) => v.id === id)?.run as SimRun }))];
+    console.log(`\n=== [R5] 같은 데이터 나란히 비교 (CAGR % / MDD %; 같은 시작일 ${from}~, 세 구간; DS6은 일별 40:60 재조정, 나머지는 월 1회 재조정) ===\n| 구간 | ${rows.map((r) => r.nm).join(" | ")} |\n|---|${rows.map(() => "---").join("|")}|`);
+    for (const [nm, w] of Wx.ALL) console.log(`| ${nm} | ${rows.map((r) => `${f2(h.st(r.run, w).cagr)} / ${f2(h.st(r.run, w).mdd)}`).join(" | ")} |`);
+    console.log(`\n=== [R6] 연 회전율 % / 비용 합계 %(연속) ===\n${rows.map((r) => { const x = h.st(r.run, Wx.FULL); return `${r.nm} ${f2(x.turnover)} / ${f2(x.cost)}`; }).join(" | ")}`);
+    console.log(`손절 발동 횟수(엔진 A~H, ${from}~): ${order.map((id) => `${id} FIP ${stopsOf.get(id)?.fip ?? 0}건 · LV ${stopsOf.get(id)?.lv ?? 0}건`).join(" | ")}`);
     const ser = rows.filter((r) => r.nm !== "069500" && r.nm !== "DS6").map((r) => ({ nm: r.nm, m: new Map(r.run.dates.map((d, i) => [d, r.run.ret[i]])) }));
     const dd = rows[rows.length - 1].run.dates.filter((d) => d >= from && ser.every((x) => x.m.has(d)));
     const corr = (x: Map<string, number>, y: Map<string, number>): number => { const xs = dd.map((d) => x.get(d) as number), ys = dd.map((d) => y.get(d) as number), mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < xs.length; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; } return sxy / Math.sqrt(sxx * syy); };

@@ -43,18 +43,24 @@ export interface Sa2Opts {
   /** 기준 실행용: 코어에 매수 가능 조건을 적용하지 않는다(소수 주 가정의 "정확 비중" 기준). */
   coreFree?: boolean;
   snapDays?: ReadonlySet<number>; holdLimit?: number;
+  /** 포워드 기록·앱 대조용(회차 21 이후 추가, 시뮬레이션에는 영향 없음): true면 주문 로그·손절 로그·LV 변동성 배율 로그를 남긴다. */
+  log?: boolean;
 }
 export interface Sa2Run {
   dates: string[]; ret: number[]; equity: number[];
   errSum: number; errN: number; zeroSum: number; zeroExecs: number;
   coreAtMonth: Map<number, string>;
   holdDaySum: number; holdDays: number; costSum: number; tradedSum: number;
-  snaps: { c: number; cash: number; hold: { role: string; code: string; units: number }[]; equity: number }[];
+  snaps: { c: number; cash: number; hold: { role: string; code: string; units: number; /** 그날 원 종가 기준 주수·원 종가·진입 후 최고 수정 종가(로그용) */ qty: number; rawPx: number; peak: number }[]; equity: number }[];
   buyLog: { sigC: number; code: string; role: string; rawSig: number; vSig: number }[];
   coreEvents: number; haltDefer: number; minCash: number; overDays: number; maxHold: number;
   /** 체결(매수·매도 주문) 건수, 손절 발동 건수(FIP·LV), 소수 주 코어 체결 로그(독립 재계산용: 체결일 c·종목·사용한 체결가(수정)). */
   orders: number; stopsFip: number; stopsLv: number; lvEntries: number; lvResizes: number;
   fracFills: { c: number; code: string; adjPx: number; kind: "open" | "close" }[];
+  /** 로그(opts.log일 때만 채운다): 주문(체결일 c, 수량 = 원 종가 기준 주수, 사유), 손절 발생(신호일 c; 매도는 다음 거래일), LV 변동성 배율(신호일 c, 배율 m, 대상 종목). */
+  orderLog: { c: number; role: string; code: string; side: "buy" | "sell"; qty: number; rawPx: number; adjPx: number; why: string }[];
+  stopLog: { c: number; role: string; code: string }[];
+  lvMLog: { c: number; m: number; codes: string[] }[];
 }
 
 type Role = "core" | "fip" | "lv";
@@ -65,7 +71,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
   const pos = new Map<string, Pos>(); // 키 = 역할|종목
   const kOf = (role: Role, code: string): string => `${role}|${code}`;
   let cash = o.account, prevV = o.account;
-  const out: Sa2Run = { dates: [], ret: [], equity: [], errSum: 0, errN: 0, zeroSum: 0, zeroExecs: 0, coreAtMonth: new Map(), holdDaySum: 0, holdDays: 0, costSum: 0, tradedSum: 0, snaps: [], buyLog: [], coreEvents: 0, haltDefer: 0, minCash: o.account, overDays: 0, maxHold: 0, orders: 0, stopsFip: 0, stopsLv: 0, lvEntries: 0, lvResizes: 0, fracFills: [] };
+  const out: Sa2Run = { dates: [], ret: [], equity: [], errSum: 0, errN: 0, zeroSum: 0, zeroExecs: 0, coreAtMonth: new Map(), holdDaySum: 0, holdDays: 0, costSum: 0, tradedSum: 0, snaps: [], buyLog: [], coreEvents: 0, haltDefer: 0, minCash: o.account, overDays: 0, maxHold: 0, orders: 0, stopsFip: 0, stopsLv: 0, lvEntries: 0, lvResizes: 0, fracFills: [], orderLog: [], stopLog: [], lvMLog: [] };
   const buyMultOf = (slip: number): number => (env.stockBuyMult * (1 + slip)) / (1 + env.baseSlip);
   const sellRateOf = (d: string, slip: number): number => 1 - ((1 - env.sellRate(d)) * (1 - slip)) / (1 - env.baseSlip);
   const val = (p: Pos): number => p.units * p.lastAdj;
@@ -95,6 +101,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
   let coreSet: string[] = [], coreMc = new Map<string, number>();
   const sigRef = new Map<string, number>();
   const equityAt: number[] = [];
+  let why = ""; // 주문 로그용 사유(시뮬레이션에 영향 없음)
 
   /** 한 키를 목표 금액(0이면 전량)으로 줄인다(체결 직전 평가 기준). 반환: 거래 대금. frac = 코어 소수 주(정확 금액). */
   const sellTo = (k: string, wantAmt: number, d: string, c: number, openMode: boolean): { traded: number; cost: number } => {
@@ -112,6 +119,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
     if (!full && frac && amt < SM_FRAC_MIN_ORDER_WON) return { traded: 0, cost: 0 };
     const sr = sellRateOf(d, slipFor(p.role, p.code, c)), net = amt * (1 - sr);
     cash += net; out.orders++;
+    if (o.log) out.orderLog.push({ c, role: p.role, code: p.code, side: "sell", qty: amt / f.raw, rawPx: f.raw, adjPx: f.adj, why });
     p.units = full ? 0 : p.units - amt / f.adj;
     if (frac) out.fracFills.push({ c, code: p.code, adjPx: f.adj, kind: f.kind });
     if (full || p.units * f.adj < 1e-6) { pos.delete(k); deferred.delete(k); if (p.role === "core") outCnt.delete(p.code); if (p.role === "lv") lvLastExit.set(p.code, c); }
@@ -135,6 +143,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
     }
     if (!(buyUnits > 0)) return { traded: 0, cost: 0, zero };
     cash -= outlay; out.orders++;
+    if (o.log) out.orderLog.push({ c, role, code, side: "buy", qty: (buyUnits * f.adj) / f.raw, rawPx: f.raw, adjPx: f.adj, why });
     if (frac) out.fracFills.push({ c, code, adjPx: f.adj, kind: f.kind });
     if (p0) p0.units += buyUnits;
     else {
@@ -154,7 +163,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
       if (i !== undefined) p.lastAdj = p.s.close[i];
       else if (p.s.last < d && p.s.last < env.endedBefore) {
         const v = val(p), k = kOf(p.role, p.code);
-        if (!x.vanishLoss(p.code)) { const sr = sellRateOf(d, slipFor(p.role, p.code, c)); cash += v * (1 - sr); costF += (v * sr) / prevV; traded += v; out.orders++; }
+        if (!x.vanishLoss(p.code)) { const sr = sellRateOf(d, slipFor(p.role, p.code, c)); cash += v * (1 - sr); costF += (v * sr) / prevV; traded += v; out.orders++; if (o.log) out.orderLog.push({ c, role: p.role, code: p.code, side: "sell", qty: p.units * p.lastAdj / (p.s.raw[p.s.raw.length - 1] || 1), rawPx: p.s.raw[p.s.raw.length - 1], adjPx: p.lastAdj, why: "폐지" }); }
         pos.delete(k); deferred.delete(k);
         if (p.role === "core") { coreSet = coreSet.filter((q) => q !== p.code); outCnt.delete(p.code); }
         if (p.role === "lv") lvLastExit.set(p.code, c);
@@ -165,6 +174,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
     const fs = pendFipStop.get(c);
     if (fs) {
       pendFipStop.delete(c);
+      why = "손절(FIP)";
       for (const code of fs) {
         const k = kOf("fip", code);
         if (!pos.has(k)) { fipStopped.delete(code); continue; }
@@ -176,7 +186,8 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
     const lx = pendLvExit.get(c);
     if (lx) {
       pendLvExit.delete(c);
-      for (const [code] of lx) {
+      for (const [code, lxWhy] of lx) {
+        why = lxWhy === "손절" ? "손절(LV)" : `LV 청산(${lxWhy})`;
         const k = kOf("lv", code);
         if (!pos.has(k)) continue;
         const r = sellTo(k, 0, d, c, false);
@@ -215,6 +226,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
         out.coreAtMonth.set(c, [...coreSet].sort().join(","));
       }
       for (const k of deferred) want.set(k, 0);
+      why = mx ? "월 리밸런스" : ce ? "코어 교체" : "순연 매도";
       for (const [k, amt] of want) if (amt > 1e-9) tgtAmt.set(k, amt);
       // 매도 → 매수(코어 먼저, FIP는 순위 순; want 삽입 순서 = 코어 → FIP)
       for (const [k, wantAmt] of want) { const r = sellTo(k, wantAmt, d, c, openMode); traded += r.traded; costF += r.cost / prevV; }
@@ -236,6 +248,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
       if (rs !== undefined) {
         pendLvResize.delete(c);
         const V0 = stockValue(), target = (1 / lv.slots) * rs * lv.w * V0;
+        why = "LV 배율 조정";
         const lps = [...pos.values()].filter((p) => p.role === "lv" && !p.sched && live(p.s, d) !== undefined);
         let did = false;
         for (const p of lps) { const k = kOf("lv", p.code), before = out.orders; const r = sellTo(k, target, d, c, false); traded += r.traded; costF += r.cost / prevV; if (out.orders > before) did = true; }
@@ -246,6 +259,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
       if (en) {
         pendLvEnt.delete(c);
         const V0 = stockValue();
+        why = "LV 편입";
         for (const { codes, free, m, sigC, vSig } of en) {
           lvReserved -= free;
           let filled = 0;
@@ -282,7 +296,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
     const nHold = new Set([...pos.values()].map((p) => p.code)).size;
     out.holdDaySum += nHold; out.holdDays++; out.maxHold = Math.max(out.maxHold, nHold); out.minCash = Math.min(out.minCash, cash);
     if (o.holdLimit !== undefined && nHold > o.holdLimit + deferred.size) out.overDays++;
-    if (o.snapDays?.has(c)) out.snaps.push({ c, cash, hold: [...pos.values()].map((p) => ({ role: p.role, code: p.code, units: p.units })), equity: V });
+    if (o.snapDays?.has(c)) out.snaps.push({ c, cash, hold: [...pos.values()].map((p) => { const i = p.s.idx.get(d), rp = i === undefined ? Number.NaN : p.s.raw[i]; return { role: p.role, code: p.code, units: p.units, qty: (p.units * p.lastAdj) / rp, rawPx: rp, peak: p.peak }; }), equity: V });
     // 4. 신호
     if (c + 1 < nCal) {
       const okBuy = (s: S): boolean => { if (!o.buyable) return true; const i = s.idx.get(d); return i !== undefined && s.raw[i] > 0 && s.raw[i] <= SA_BUYABLE_FRAC * V; };
@@ -307,7 +321,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
             if (p.role !== "fip" || fipStopped.has(p.code)) continue;
             const i = p.s.idx.get(d);
             if (i === undefined) continue;
-            if (p.s.close[i] <= p.peak * (1 - fp.stop)) { fipStopped.add(p.code); out.stopsFip++; const nx = pendFipStop.get(c + 1) ?? new Set<string>(); nx.add(p.code); pendFipStop.set(c + 1, nx); }
+            if (p.s.close[i] <= p.peak * (1 - fp.stop)) { fipStopped.add(p.code); out.stopsFip++; if (o.log) out.stopLog.push({ c, role: "fip", code: p.code }); const nx = pendFipStop.get(c + 1) ?? new Set<string>(); nx.add(p.code); pendFipStop.set(c + 1, nx); }
           }
         }
         if (x.isMonthEnd(c)) {
@@ -338,7 +352,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
           }
           if (reason) {
             p.sched = true;
-            if (reason === "손절") out.stopsLv++;
+            if (reason === "손절") { out.stopsLv++; if (o.log) out.stopLog.push({ c, role: "lv", code: p.code }); }
             const m1 = pendLvExit.get(c + 1) ?? new Map<string, string>();
             m1.set(p.code, reason); pendLvExit.set(c + 1, m1);
           }
@@ -363,6 +377,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
         const setCodes = [...kept.map((p) => p.code), ...list.slice(0, Math.max(free, 0)).map((code) => code)];
         if (setCodes.length) {
           m = lv.mult(c, setCodes);
+          if (o.log) out.lvMLog.push({ c, m, codes: setCodes });
           if (kept.length && V > 0) {
             let w = 0; for (const p of kept) w += val(p);
             const a = w / (lv.w * V) / (kept.length * (1 / lv.slots));

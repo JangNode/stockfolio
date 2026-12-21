@@ -1929,6 +1929,11 @@ jobs:
             docs/research/fip1c-forward-log.csv
             docs/research/fip1c-forward-signals.csv
             docs/research/fip1c-forward-holdings.csv
+            docs/research/sm3-forward-log.csv
+            docs/research/sm3-forward-signals.csv
+            docs/research/sm3-forward-holdings.csv
+            docs/research/sm3-forward-orders.csv
+            docs/research/sm3-forward-stops.csv
           retention-days: 90
 
       - name: 연구 진단 MDD 해부 (시험 아님, 읽기 전용, 고정 스냅샷, 외부 요청 0건)
@@ -2030,15 +2035,15 @@ jobs:
           name: ds6-forward-log
           path: .ds6fwd-artifact
 
-      - name: 포워드 로그 12개 파일만 커밋·푸시(DS6·DS13 5개 + RM1SC 4개 + FIP1C 3개)
+      - name: 포워드 로그 17개 파일만 커밋·푸시(DS6·DS13 5개 + RM1SC 4개 + FIP1C 3개 + SM3 5개)
         run: |
           set -e
-          for f in ds6-forward-log.csv ds13-forward-log.csv ds13-forward-signals.csv ds13-forward-dq.csv ds13-forward-holdings.md rm1sc-forward-log.csv rm1sc-forward-state.csv rm1sc-forward-signals.csv rm1sc-forward-stops.csv fip1c-forward-log.csv fip1c-forward-signals.csv fip1c-forward-holdings.csv; do
+          for f in ds6-forward-log.csv ds13-forward-log.csv ds13-forward-signals.csv ds13-forward-dq.csv ds13-forward-holdings.md rm1sc-forward-log.csv rm1sc-forward-state.csv rm1sc-forward-signals.csv rm1sc-forward-stops.csv fip1c-forward-log.csv fip1c-forward-signals.csv fip1c-forward-holdings.csv sm3-forward-log.csv sm3-forward-signals.csv sm3-forward-holdings.csv sm3-forward-orders.csv sm3-forward-stops.csv; do
             cp ".ds6fwd-artifact/$f" "docs/research/$f"
           done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/research/ds6-forward-log.csv docs/research/ds13-forward-log.csv docs/research/ds13-forward-signals.csv docs/research/ds13-forward-dq.csv docs/research/ds13-forward-holdings.md docs/research/rm1sc-forward-log.csv docs/research/rm1sc-forward-state.csv docs/research/rm1sc-forward-signals.csv docs/research/rm1sc-forward-stops.csv docs/research/fip1c-forward-log.csv docs/research/fip1c-forward-signals.csv docs/research/fip1c-forward-holdings.csv
+          git add docs/research/ds6-forward-log.csv docs/research/ds13-forward-log.csv docs/research/ds13-forward-signals.csv docs/research/ds13-forward-dq.csv docs/research/ds13-forward-holdings.md docs/research/rm1sc-forward-log.csv docs/research/rm1sc-forward-state.csv docs/research/rm1sc-forward-signals.csv docs/research/rm1sc-forward-stops.csv docs/research/fip1c-forward-log.csv docs/research/fip1c-forward-signals.csv docs/research/fip1c-forward-holdings.csv docs/research/sm3-forward-log.csv docs/research/sm3-forward-signals.csv docs/research/sm3-forward-holdings.csv docs/research/sm3-forward-orders.csv docs/research/sm3-forward-stops.csv
           if git diff --cached --quiet; then echo "로그 변경 없음 — 커밋하지 않음"; exit 0; fi
           git diff --cached --stat
           rows=$(($(wc -l < docs/research/ds6-forward-log.csv) - 1))

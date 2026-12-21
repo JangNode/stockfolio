@@ -656,7 +656,9 @@ export function simSm3(kit: Sm3Kit, env: Sm3Env, o: Sm3Opts): Sm3Run {
   const coreFinal = pendCore.cur && pendCore.cur.c >= nx ? [...coreSet.filter((q) => !pendCore.cur!.sells.includes(q)), ...pendCore.cur.buys] : coreSet;
   const coreMcFinal = pendCore.cur && pendCore.cur.c >= nx ? pendCore.cur.mc : coreMc;
   const sumMc = coreFinal.reduce((a, code) => a + (coreMcFinal.get(code) ?? 0), 0);
-  for (const code of coreFinal) out.targets.push({ role: "core", code, weight: sumMc > 0 ? (SM3_CORE_W * (coreMcFinal.get(code) ?? 0)) / sumMc : 0 });
+  // 연구 정의대로 coreSet에는 사도 수량이 0주라 못 산 코어 종목이 날마다 겹쳐 쌓일 수 있고, 비중의 분모(sumMc)에는 그 겹침이 들어간다(체결 비중과 같게 두려고 분모는 그대로).
+  // 화면에는 종목당 한 줄만 보이도록 목표 줄만 중복을 뺀다.
+  for (const code of new Set(coreFinal)) out.targets.push({ role: "core", code, weight: sumMc > 0 ? (SM3_CORE_W * (coreMcFinal.get(code) ?? 0)) / sumMc : 0 });
   const fipTargets = nextM ? nextM.codes : [...pos.values()].filter((p) => p.role === "fip" && !fipStopped.has(p.code)).map((p) => p.code);
   for (const code of fipTargets) out.targets.push({ role: "fip", code, weight: SM3_FIP_W / SM3_FIP_N });
   const exiting = new Set([...(pendLvExit.get(nx)?.keys() ?? [])]);

@@ -1,0 +1,59 @@
+name: SM3 소액 8종목(관찰) 일일 기록
+
+# SM3(코어 2 + FIP1 3 + LV1 3, 손절 −20%) 신호로 앱 안에서 가상 매매를 기록한다(외부 주문 없음, scripts/sm3-daily.ts). 운영 문서: docs/ops/sm3-observe.md
+# 정식 후보가 아니다: 관문 I 미확인, 관찰용, 매매 권유 아님. 시작: 2026-12-30 신호 → 2027-01-04 종가 체결(빈 계좌 1,000만 원).
+# 전날 종가는 연도별 Parquet(시장 국면 배치가 다음 거래일 10:00 KST에 갱신)에서 읽으므로 그 뒤에 돈다.
+# 몇 시간 밀려도 결과가 같아(매번 첫 신호일부터 다시 계산) GitHub schedule로 충분하다(SKILLS.md 배치 스케줄링 방식).
+# 외부 호출: KRX Open API 069500 종가(새 날짜마다 1회)와 새 월말 KOSPI 목록(월 1회, 이미 저장돼 있으면 없음)만. KIS 호출 없음.
+on:
+  schedule:
+    # 평일 12:55 KST(03:55 UTC) — FIP1C 가상 포트폴리오(12:40)와 겹치지 않게
+    - cron: "55 3 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      dry_from:
+        description: "확인 실행: 이 월말 신호일(YYYY-MM-DD)을 첫 신호일로 빈 계좌에서 시작해 저장 없이 계산만. 비우면 정상 실행(2026-12-30 신호부터, 저장)."
+        type: string
+        default: ""
+
+concurrency:
+  group: sm3-daily
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PARQUET_CACHE_DIR: ${{ github.workspace }}/.parquet-cache
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 연도별 Parquet을 매번 다 받지 않도록 다른 배치(시장 국면 등)가 저장한 캐시를 복원만 한다(바뀐 연도 파일만 다시 받음, 저장하지 않음).
+      - name: Restore Parquet cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: .parquet-cache
+          key: parquet-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            parquet-v1-${{ runner.os }}-
+
+      - name: Run SM3 daily record
+        run: npm run sm3:daily
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          SM3_DRY_FROM: ${{ inputs.dry_from }}
+          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

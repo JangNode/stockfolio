@@ -68,11 +68,11 @@ export interface Fip1cLoaded {
  * 제외 규칙(우선주·ETF·스팩·리츠·명시 코드), 월말 KOSPI 목록을 읽어 엔진 입력을 만든다. 연구 loadHarness·loadK200P와 같은 순서·규칙이다.
  * 과거 신호일 계산은 엔진이 그날 뒤 행을 없는 것으로 보고 처리한다(여기서는 자르지 않음).
  */
-export async function loadFip1cData(kospiSnapshots: Fip1cData["kospiSnapshots"]): Promise<Fip1cLoaded> {
+export async function loadFip1cData(kospiSnapshots: Fip1cData["kospiSnapshots"], fromYear: number = FIP1C_DATA_START_YEAR): Promise<Fip1cLoaded> {
   const adjustments = await loadAppliedAdjustments();
   const overrides = new Map<string, { date: string; ret: number }[]>();
   for (const o of FIP1C_PRICE_OVERRIDES) overrides.set(o.code, [...(overrides.get(o.code) ?? []), o]);
-  const series = await loadAllStockSeriesFromParquet(FIP1C_DATA_START_YEAR, new Date().getUTCFullYear());
+  const series = await loadAllStockSeriesFromParquet(fromYear, new Date().getUTCFullYear());
   const stocks: Fip1cSeries[] = [];
   const calSet = new Set<string>();
   const rawByCode = new Map<string, { dates: string[]; raw: Float64Array }>();
@@ -82,7 +82,8 @@ export async function loadFip1cData(kospiSnapshots: Fip1cData["kospiSnapshots"])
     const adj = rows.map((r) => ({ ...r }));
     const al = adjustments.get(code);
     if (al) applyAdjustmentsInPlace(adj, al);
-    for (const o of overrides.get(code) ?? []) applyReturnOverride(adj, o.date, o.ret);
+    // fromYear가 기본(2010)보다 늦으면 읽은 구간 앞의 보정(그 행이 없음)은 건너뛴다(기본값에서는 건너뛰는 보정 없음).
+    for (const o of overrides.get(code) ?? []) if (o.date >= `${fromYear}-01-01`) applyReturnOverride(adj, o.date, o.ret);
     for (const r of rows) if (r.tradeDate >= FIP1C_CALENDAR_FROM) calSet.add(r.tradeDate);
     if (!rows.some((r) => r.tradeDate >= FIP1C_CALENDAR_FROM)) continue;
     const s: Fip1cSeries = {

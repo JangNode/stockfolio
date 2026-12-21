@@ -1,4 +1,5 @@
 import type { Market } from "@/lib/market";
+import { SM3_PAPER_LABEL, SM3_PAPER_STYLE } from "@/lib/sm3Config";
 
 /** AI 모의투자 스타일(포트폴리오 슬롯) 공통 정의. 서버/클라이언트 양쪽에서 다 쓰므로
  * (lib/paperStrategy.ts는 server-only) 순수 상수만 여기 따로 둔다 — 화면에 전략이
@@ -29,7 +30,9 @@ export const PAPER_STYLE_MARKETS: Record<PaperStyle, readonly Market[]> = {
  * 고정 전략 계좌다(scripts/fip1c-virtual.ts가 기록, 시작 1억 원, 국내 전용). 매일 도는 AI 모의투자 배치(scripts/paper-trade.ts)는 이 계좌를 건드리지
  * 않으므로 PaperStyle·PAPER_STYLE_ORDER에는 넣지 않고, 화면용 목록에만 더한다. */
 export const FIP1C_PAPER_STYLE = "fip1c";
-export type PaperDisplayStyle = PaperStyle | typeof FIP1C_PAPER_STYLE;
-export const PAPER_DISPLAY_STYLE_ORDER: PaperDisplayStyle[] = [...PAPER_STYLE_ORDER, FIP1C_PAPER_STYLE];
-export const PAPER_DISPLAY_STYLE_LABEL: Record<PaperDisplayStyle, string> = { ...PAPER_STYLE_LABEL, fip1c: "FIP1C" };
-export const PAPER_DISPLAY_STYLE_MARKETS: Record<PaperDisplayStyle, readonly Market[]> = { ...PAPER_STYLE_MARKETS, fip1c: ["KR"] };
+/** SM3 소액 8종목 계좌(사용자 결정 2026-12-21). 정식 후보가 아니다(관문 I 미확인) — 관찰용 가상 계좌(scripts/sm3-daily.ts가 기록, 시작 1,000만 원, 국내 전용).
+ * FIP1C와 마찬가지로 AI 모의투자 배치는 이 계좌를 건드리지 않아 PaperStyle·PAPER_STYLE_ORDER에는 넣지 않고 화면용 목록에만 더한다. */
+export type PaperDisplayStyle = PaperStyle | typeof FIP1C_PAPER_STYLE | typeof SM3_PAPER_STYLE;
+export const PAPER_DISPLAY_STYLE_ORDER: PaperDisplayStyle[] = [...PAPER_STYLE_ORDER, FIP1C_PAPER_STYLE, SM3_PAPER_STYLE];
+export const PAPER_DISPLAY_STYLE_LABEL: Record<PaperDisplayStyle, string> = { ...PAPER_STYLE_LABEL, fip1c: "FIP1C", sm3: SM3_PAPER_LABEL };
+export const PAPER_DISPLAY_STYLE_MARKETS: Record<PaperDisplayStyle, readonly Market[]> = { ...PAPER_STYLE_MARKETS, fip1c: ["KR"], sm3: ["KR"] };

@@ -1,0 +1,116 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { prepareFip1c, type Fip1cData, type Fip1cSeries } from "@/lib/fip1cEngine";
+import { alignCloses, equalWeightSigma, makeSm3Kit, outsiderEnsembleRank, rankEnsemble, simSm3, volMultiplier, type Sm3Env } from "@/lib/sm3Engine";
+import { SM3_BUYABLE_FRAC, SM3_CAPITAL, SM3_ENDED_GRACE_DAYS, SM3_MAX_STOCKS, SM3_STOP } from "@/lib/sm3Config";
+
+// 합성 자료: 2010-01-04~2011-12-30 평일 달력. 종목 i는 i가 작을수록 상승일이 많고(FIP 신호), 시총은 i가 클수록 크다(코어 = 큰 i).
+// 가격 수준은 종목마다 달라 일부(고가주)는 매수 가능 조건(1주 ≤ 계좌의 15%)에 걸린다.
+function weekdays(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = new Date(`${from}T00:00:00Z`); d <= new Date(`${to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
+    const w = d.getUTCDay();
+    if (w !== 0 && w !== 6) out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
+}
+function series(code: string, cal: string[], px0: number, step: (k: number) => number, mcapEok: number): Fip1cSeries {
+  const close = new Float64Array(cal.length);
+  close[0] = px0;
+  for (let k = 1; k < cal.length; k++) close[k] = close[k - 1] * (1 + step(k));
+  return { code, dates: [...cal], close, raw: Float64Array.from(close), mcapEok: new Float64Array(cal.length).fill(mcapEok), vol: new Float64Array(cal.length).fill(1000) };
+}
+const env: Sm3Env = { buyMult: 1.001, sellRate: () => 0.002, baseSlip: 0.001, feeRate: 0.00015, taxRate: () => 0.0018 };
+
+function makeData(extra?: (stocks: Fip1cSeries[], cal: string[]) => void, end = "2011-12-30"): Fip1cData {
+  const cal = weekdays("2010-01-04", end);
+  const stocks: Fip1cSeries[] = [];
+  for (let i = 0; i < 40; i++) stocks.push(series(String(100000 + i), cal, 2_000 + i * 700, (k) => ((k + i) % 40 < 40 - i ? 0.01 : -0.01), (i + 1) * 100));
+  // 고가주: 시총 1위지만 1주가 1,000만 원의 15%(150만 원)를 넘는다 → 매수 불가
+  stocks.push(series("100999", cal, 2_000_000, () => 0.0005, 99_999));
+  extra?.(stocks, cal);
+  return { cal, stocks, excluded: new Set(), kospiSnapshots: [{ date: "2010-01-04", codes: new Set(stocks.map((s) => s.code)) }], buyMult: env.buyMult, sellRate: env.sellRate, baseSlip: env.baseSlip };
+}
+const run = (data: Fip1cData, startDate = "2011-06-30", finalIsMonthEnd = false) => {
+  const p = prepareFip1c(data), kit = makeSm3Kit(p, SM3_ENDED_GRACE_DAYS), cS = kit.calIdx.get(startDate) as number;
+  return { kit, r: simSm3(kit, env, { startIdx: cS, capital: SM3_CAPITAL, finalIsMonthEnd }) };
+};
+
+test("rankEnsemble·outsiderEnsembleRank: 점수 내림차순, 풀 밖 종목은 1 + 더 높은 점수 수", () => {
+  const r = rankEnsemble([{ code: "a", rets: [0.1, 0.2, 0.3] }, { code: "b", rets: [0.3, 0.1, 0.2] }, { code: "c", rets: [0.2, 0.3, 0.1] }, { code: "d", rets: [-0.1, -0.1, -0.1] }]);
+  assert.equal(r.items[r.items.length - 1].code, "d");
+  assert.equal(outsiderEnsembleRank(r, [0.5, 0.5, 0.5]), 1);
+  // 풀 꼴찌 d와 점수가 같으면(동점) 더 높은 쪽으로 세지 않는다 → 1 + 3
+  assert.equal(outsiderEnsembleRank(r, [-0.5, -0.5, -0.5]), 4);
+});
+
+test("volMultiplier·equalWeightSigma·alignCloses", () => {
+  assert.equal(volMultiplier(0.4, 0.2, 2), 0.5);
+  assert.equal(volMultiplier(0.1, 0.2, 2), 1);
+  assert.equal(volMultiplier(Number.NaN, 0.2, 2), 1);
+  const cal = ["d1", "d2", "d3"], idx = new Map([["d1", 0], ["d3", 1]]);
+  assert.deepEqual([...alignCloses(cal, idx, [10, 12])], [10, 10, 12]);
+  const flat = new Float64Array(30).fill(100);
+  assert.equal(equalWeightSigma([flat], 29, 20, 252), 0);
+  assert.ok(Number.isNaN(equalWeightSigma([flat], 5, 20, 252)));
+});
+
+test("simSm3: 불변식 — 현금 ≥ 0, 보유 8종목 이하, 정수 주, 매수 불가 종목 미매수, 평가액 재계산", () => {
+  const { r } = run(makeData());
+  assert.ok(r.days.length > 100);
+  assert.ok(r.maxHold <= SM3_MAX_STOCKS, `보유 ${r.maxHold}종목`);
+  for (const t of r.trades) {
+    assert.ok(Number.isInteger(t.qty) && t.qty >= 1, `${t.date} ${t.code} qty ${t.qty}`);
+    assert.ok(t.price > 0 && t.amount > 0);
+    if (t.side === "buy") assert.ok(t.code !== "100999", "1주가 계좌의 15%를 넘는 종목은 사지 않는다");
+  }
+  for (const d of r.days) {
+    assert.ok(d.cash >= -1e-6, `${d.date} 현금 ${d.cash}`);
+    const sum = d.holdings.reduce((a, h) => a + h.qty * h.close, 0);
+    assert.ok(Math.abs(d.cash + sum - d.total) <= 1, `${d.date} 평가액 ${d.total} ≠ 현금+보유 ${d.cash + sum}`);
+  }
+  const first = r.trades[0];
+  assert.equal(first.date > "2011-06-30", true);
+  assert.equal(first.side, "buy");
+});
+
+test("simSm3: 같은 입력이면 같은 결과, 마지막 날 뒤 자료를 없는 것으로 봐도 앞 날짜 결과가 같다", () => {
+  const a = run(makeData()).r, b = run(makeData()).r;
+  assert.deepEqual(a.days.map((d) => d.total), b.days.map((d) => d.total));
+  const cut = run(makeData(undefined, "2011-09-30")).r;
+  const n = cut.days.length - 1; // 마지막 날은 신호 비교에서 제외(체결은 같지만 안전하게 앞 날짜만)
+  assert.deepEqual(cut.days.slice(0, n).map((d) => d.total), a.days.slice(0, n).map((d) => d.total));
+});
+
+test("simSm3: FIP1 위성 손절 — 편입 뒤 최고가 대비 −20% 이하 종가가 나오면 다음 거래일 종가에 전량 매도하고 월말 신호까지 다시 사지 않는다", () => {
+  // 상승 추세 최상위 종목 100000이 2011-08-15에 급락(−30%)
+  const crash = "2011-08-15";
+  const { r } = run(makeData((stocks, cal) => {
+    const s = stocks.find((x) => x.code === "100000") as Fip1cSeries, k0 = cal.indexOf(crash);
+    for (let k = k0; k < cal.length; k++) { s.close[k] *= 0.7; s.raw[k] = s.close[k]; }
+  }));
+  const stopSell = r.trades.find((t) => t.code === "100000" && t.side === "sell" && t.reason.startsWith("손절"));
+  assert.ok(r.stopsFip >= 1);
+  assert.ok(stopSell, "FIP 손절 매도 기록이 있어야 한다");
+  assert.ok(stopSell.date > crash, `손절 체결 ${stopSell.date}은 급락일 ${crash} 다음 거래일 이후`);
+  const dates = new Set(r.days.map((d) => d.date));
+  assert.ok(dates.has(stopSell.date));
+  // 손절 뒤 그 달 안에는 100000을 다시 사지 않는다(FIP 슬리브 기준: 다음 월말 신호 전까지)
+  const rebuy = r.trades.find((t) => t.code === "100000" && t.side === "buy" && t.role === "fip" && t.date > stopSell.date && t.date.slice(0, 7) === stopSell.date.slice(0, 7));
+  assert.equal(rebuy, undefined);
+  assert.ok(SM3_STOP === 0.2);
+});
+
+test("simSm3: 마지막 데이터일 종가 판단은 체결 없이 다음 거래일 주문·목표로만 남는다", () => {
+  const { r, kit } = run(makeData(undefined, "2011-09-30"), "2011-06-30", true);
+  const last = kit.cal[kit.nCal - 1];
+  assert.equal(last, "2011-09-30");
+  assert.ok(r.trades.every((t) => t.date <= last));
+  assert.ok(r.lastMonthEnd?.date === last, "마지막 데이터일이 월말이면 그날 신호가 남는다");
+  const fipTargets = r.targets.filter((t) => t.role === "fip");
+  assert.equal(fipTargets.length, 3);
+  assert.ok(r.targets.filter((t) => t.role === "core").length === 2);
+  const wCore = r.targets.filter((t) => t.role === "core").reduce((a, t) => a + t.weight, 0);
+  assert.ok(Math.abs(wCore - 0.4) < 1e-9);
+  assert.ok(SM3_BUYABLE_FRAC === 0.15);
+});

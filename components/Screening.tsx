@@ -4,8 +4,9 @@ import { useMemo, useState } from "react";
 import useSWR from "swr";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import { describeStrategy, isFip1cStrategy, useListedStrategies } from "@/components/StrategyManager";
+import { describeStrategy, isFip1cStrategy, isSm3Strategy, useListedStrategies } from "@/components/StrategyManager";
 import Fip1cCandidates from "@/components/Fip1cCandidates";
+import Sm3Candidates from "@/components/Sm3Candidates";
 import { ScoreValue } from "@/components/ScoreValue";
 import { useMarket } from "@/components/MarketContext";
 import { formatPrice, MARKET_LABELS, type Market } from "@/lib/market";
@@ -87,6 +88,7 @@ export default function Screening({ user }: { user: User }) {
 
   const selectedStrategy = marketStrategies.find((s) => s.id === strategyId);
   const selectedIsFip1c = isFip1cStrategy(selectedStrategy);
+  const selectedIsSm3 = isSm3Strategy(selectedStrategy);
   const selectedIsMaCross = selectedStrategy?.rule_type === "ma_cross";
 
   const { data: lastRun } = useSWR("screening-last-run", async () => {
@@ -106,7 +108,7 @@ export default function Screening({ user }: { user: User }) {
     error: resultsError,
     isLoading: resultsLoading,
   } = useSWR(
-    strategyId && !selectedIsFip1c ? ["screening-results", strategyId, statusTab, market] : null,
+    strategyId && !selectedIsFip1c && !selectedIsSm3 ? ["screening-results", strategyId, statusTab, market] : null,
     async ([, sid, tab, mkt]: [string, string, StatusTab, Market]) => {
       let query = supabase
         .from("screening_results")
@@ -198,6 +200,8 @@ export default function Screening({ user }: { user: User }) {
         <p className="text-sm text-ink-muted">전략을 선택해주세요.</p>
       ) : selectedIsFip1c ? (
         <Fip1cCandidates />
+      ) : selectedIsSm3 ? (
+        <Sm3Candidates />
       ) : (
         <div className="rounded-card border border-border bg-surface p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">

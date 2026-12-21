@@ -32,6 +32,8 @@
     "kodex:sector-signal": "tsx --conditions=react-server scripts/kodex-sector-signal.ts",
     "fip1c:signal": "tsx --conditions=react-server scripts/fip1c-signal.ts",
     "fip1c:virtual": "tsx --conditions=react-server scripts/fip1c-virtual.ts",
+    "sm3:daily": "tsx --conditions=react-server scripts/sm3-daily.ts",
+    "test:sm3": "tsx --test lib/sm3Engine.test.ts lib/sm3Account.test.ts",
     "update:stock-daily-prices-recent": "tsx --conditions=react-server scripts/update-stock-daily-prices-recent.ts",
     "archive:stock-daily-prices": "tsx --conditions=react-server scripts/archive-stock-daily-prices.ts",
     "migrate:stock-prices-bucket": "tsx --conditions=react-server scripts/migrate-stock-prices-bucket.ts",

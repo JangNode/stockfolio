@@ -5,11 +5,13 @@ import useSWR from "swr";
 import { supabase } from "@/lib/supabase";
 import { authJsonFetcher } from "@/lib/authFetch";
 import Fip1cVirtualPortfolio from "@/components/Fip1cVirtualPortfolio";
+import Sm3VirtualPortfolio from "@/components/Sm3VirtualPortfolio";
 import { ScoreValue } from "@/components/ScoreValue";
 import { useMarket } from "@/components/MarketContext";
 import { formatNumber, type Market } from "@/lib/market";
 import { formatPercent, formatMoney } from "@/lib/formatNumber";
 import { FIP1C_PAPER_STYLE, PAPER_DISPLAY_STYLE_LABEL, PAPER_DISPLAY_STYLE_MARKETS, PAPER_DISPLAY_STYLE_ORDER, type PaperDisplayStyle } from "@/lib/paperStyles";
+import { SM3_BADGE, SM3_FIRST_SIGNAL, SM3_PAPER_STYLE, SM3_START } from "@/lib/sm3Config";
 import {
   toKstDateString as toKstDate,
   todayKstDateString as todayKstDate,
@@ -427,6 +429,8 @@ function OverviewScreen({
                 <span className="inline-flex items-center rounded-full bg-black/[.04] px-2 py-0.5 text-xs font-medium text-ink-muted dark:bg-white/[.08]">
                   월 1회 신호
                 </span>
+              ) : style === SM3_PAPER_STYLE ? (
+                <span className="inline-flex items-center rounded-full bg-est-soft px-2 py-0.5 text-xs font-medium text-est">관찰</span>
               ) : (
                 <TodayBadge todayTradeCount={todayTradeCount} ranToday={ranToday} />
               )}
@@ -437,7 +441,9 @@ function OverviewScreen({
                 {PAPER_DISPLAY_STYLE_MARKETS[style].includes(market)
                   ? style === FIP1C_PAPER_STYLE
                     ? "2027-01-04 체결(2026-12-30 신호)부터 기록합니다."
-                    : "아직 실행된 배치가 없습니다."
+                    : style === SM3_PAPER_STYLE
+                      ? `${SM3_START} 체결(${SM3_FIRST_SIGNAL} 신호, 빈 계좌 시작)부터 기록합니다. ${SM3_BADGE}.`
+                      : "아직 실행된 배치가 없습니다."
                   : "이 스타일은 국내(KR) 전용입니다."}
               </p>
             ) : (
@@ -541,6 +547,15 @@ function DetailScreen({
 
       {style === FIP1C_PAPER_STYLE && portfolio && (
         <Fip1cVirtualPortfolio
+          snapshots={snapshots.filter((s) => s.portfolio_id === portfolio.id)}
+          cash={portfolio.cash}
+          holdingCount={holdings.length}
+          trades={trades.filter((t) => t.portfolio_id === portfolio.id)}
+        />
+      )}
+
+      {style === SM3_PAPER_STYLE && portfolio && (
+        <Sm3VirtualPortfolio
           snapshots={snapshots.filter((s) => s.portfolio_id === portfolio.id)}
           cash={portfolio.cash}
           holdingCount={holdings.length}

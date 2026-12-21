@@ -189,15 +189,15 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
   if (mode === "hsigfnt") {
     // 사전 점검(성과 미계산): 독립 구현과 순위표 대조(기본 + 이웃 4개 × 월말 24개 이상), 첫 신호일, 비중 합
     const cS0 = E.startOf(FNT1, false), mes = E.monthEndIdx.filter((c) => c >= cS0), step = Math.max(1, Math.floor(mes.length / 24));
-    let chk = 0, bad = 0, short = 0;
+    let chk = 0, bad = 0, short = 0; const shortNb: string[] = [];
     const psets: AxP[] = [fntHy.P0, ...fntHy.nbs.map(([, ch]) => ({ ...fntHy.P0, ...ch }))];
     for (const P of psets) for (let j = 0; j < mes.length; j += step) {
       const c = mes[j], rk = E.rank200(c), got = fnt1Ranked(CAL, rk.list, rk.rank, c, { a: P.a, minA: P.minA }), exp = fnt1RankedIndep(CAL, rk.list, c, { a: P.a, minA: P.minA }, rk.rank);
       chk++; if (got.length !== exp.length || !got.every((z, k) => z.code === exp[k].code && Math.abs(z.x - exp[k].x) <= 1e-9)) bad++;
-      if (got.length < P.n) short++;
+      if (got.length < P.n) { if (P === fntHy.P0) short++; else shortNb.push(`${CAL[c]}(창 ${P.a}·종목 ${P.n}: 순위표 ${got.length})`); }
     }
     let wBad = 0; for (const c of mes) { const t = FNT1.targets(c, new Set(), fntHy.P0, 1, true), w = [...t.values()].reduce((a, x) => a + x, 0); if (Math.abs(w - 1) > 1e-9 || t.size !== fntHy.P0.n) wBad++; }
-    console.log(`[점검 FNT1] 첫 신호일 ${CAL[cS0]}(첫 체결 ${CAL[cS0 + 1]}) | 독립 구현 대조 ${chk}건 불일치 ${bad} | 순위표가 종목 수 미만인 경우 ${short} | 비중 합 ≠ 1 또는 목표 종목 수 ≠ ${fntHy.P0.n}인 월말 ${wBad}`);
+    console.log(`[점검 FNT1] 첫 신호일 ${CAL[cS0]}(첫 체결 ${CAL[cS0 + 1]}) | 독립 구현 대조 ${chk}건 불일치 ${bad} | 기본 순위표가 종목 수 미만인 경우 ${short}(이웃은 정보용: ${shortNb.length}건${shortNb.length ? " " + shortNb.slice(0, 6).join(", ") : ""}) | 비중 합 ≠ 1 또는 목표 종목 수 ≠ ${fntHy.P0.n}인 월말 ${wBad}`);
     if (bad || wBad || short) throw new Error("FNT1 사전 점검 실패 — 중단");
   }
   const sigs: { id: string; def: Strat<any>; P0: any; nbs: [string, Record<string, number>][] }[] = mode === "hsigfnt" ? [ // eslint-disable-line @typescript-eslint/no-explicit-any

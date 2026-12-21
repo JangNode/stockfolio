@@ -16,6 +16,9 @@ import { SAT_REIT_EXPLICIT_CODES } from "@/lib/satelliteV1Config";
 import { FIP1_P0 } from "@/lib/fip1cForwardConfig";
 import { B5_RM_P0, B5_RM_NB } from "@/lib/batch5Config";
 import { AX2_HYPS } from "@/lib/autoRound2Config";
+import type { AxP } from "@/lib/autoRound1Config";
+import { AX20_HYPS } from "@/lib/autoRound20Config";
+import { fnt1Ranked, fnt1RankedIndep } from "@/lib/fnt1Signal";
 import {
   HSIG_PREFIX, HSIG_UNIV_N, HSIG_TV_WINDOW, HSIG_DELIST_MATCH_DAYS, HSIG_SPAC_NAME_RE, HSIG_REIT_NAME_RE, HSIG_SPLICE_LAST_K200, HSIG_W1_TO, HSIG_W2_FROM,
   HSIG_DRAWS, HSIG_SEED, HSIG_PCT_MIN, HSIG_NOT_REIT_CODES, HSIG2_PROBE_CODES, HSIG_SURV_SAMPLE, HSIG_SURV_MIN_OK, HSIG_SURV_MAX_GAP_DAYS, HSIG_RECALC_MONTHS, HSIG_RECALC_TOL, HSIG_UNIV_RECALC_MONTHS,
@@ -139,7 +142,7 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
   if (holdout) { extra = await loadHoldout(); h = extra.h; k = extra.k; }
   else { h = hMain; k = kMain; setAvgTv(h, (s, i) => s.raw[i] * s.vol[i]); }
   let nZero = 0;
-  if (mode === "hsig2tab" || mode === "hsig2run" || mode === "hsigchar" || mode === "hsigtheory") {
+  if (mode === "hsig2tab" || mode === "hsig2run" || mode === "hsigchar" || mode === "hsigtheory" || mode === "hsigfnt") {
     // 검증 2차(holdout-sig2-prereg.md): 기존 의심 종목-일 0% 처리 대신, 정지 뒤 재개일까지 포함한 정정 규칙(기업 행위 기록 없을 때만 0%)
     const ca = await loadCaDates(), flags = flagGap(h, k.excluded, ca.by);
     if (mode === "hsig2tab") { await tab2(h, k, flags, ca.n, (extra as NonNullable<typeof extra>).k200); return; }
@@ -170,7 +173,36 @@ export async function hsigRun(mode: string, hMain: Harness, kMain: K200PInfo): P
     console.log(`\n외부 요청 0 | 시험 번호 없음(정보용)`);
     return;
   }
-  const sigs: { id: string; def: Strat<any>; P0: any; nbs: [string, Record<string, number>][] }[] = [ // eslint-disable-line @typescript-eslint/no-explicit-any
+  // 관문 I(PROTOCOL §4, 2026-12-21): FNT1 위성 신호를 같은 2001~2010 확인 방식으로. 정의는 lib/fnt1Signal.ts(시험과 같은 모듈), 사전 점검에서 독립 구현과 대조한다.
+  const fntHy = AX20_HYPS.FNT1, fntMemo = new Map<string, string[]>();
+  const fntList = (c: number, P: AxP): string[] => {
+    const key = `${c}|${P.a}|${P.minA}`; let l = fntMemo.get(key);
+    if (!l) { const rk = E.rank200(c); l = fnt1Ranked(CAL, rk.list, rk.rank, c, { a: P.a, minA: P.minA }).map((z) => z.code); fntMemo.set(key, l); }
+    return l;
+  };
+  const FNT1: Strat<AxP> = {
+    id: "FNT1", P0: fntHy.P0, nbs: fntHy.nbs, signalDays: E.monthEndIdx, isSwap: () => true,
+    targets: (c, held, P, m) => E.equalW(E.pickKeep(fntList(c, P), held, P.n, P.keepRank), 1 / P.n, m),
+    pool: (c, P) => fntList(c, P),
+    slip: E.FIP1.slip, vanish: E.FIP1.vanish, vanishLoss: E.FIP1.vanishLoss, wOf: (P) => 1 / P.n,
+  };
+  if (mode === "hsigfnt") {
+    // 사전 점검(성과 미계산): 독립 구현과 순위표 대조(기본 + 이웃 4개 × 월말 24개 이상), 첫 신호일, 비중 합
+    const cS0 = E.startOf(FNT1, false), mes = E.monthEndIdx.filter((c) => c >= cS0), step = Math.max(1, Math.floor(mes.length / 24));
+    let chk = 0, bad = 0, short = 0;
+    const psets: AxP[] = [fntHy.P0, ...fntHy.nbs.map(([, ch]) => ({ ...fntHy.P0, ...ch }))];
+    for (const P of psets) for (let j = 0; j < mes.length; j += step) {
+      const c = mes[j], rk = E.rank200(c), got = fnt1Ranked(CAL, rk.list, rk.rank, c, { a: P.a, minA: P.minA }), exp = fnt1RankedIndep(CAL, rk.list, c, { a: P.a, minA: P.minA }, rk.rank);
+      chk++; if (got.length !== exp.length || !got.every((z, k) => z.code === exp[k].code && Math.abs(z.x - exp[k].x) <= 1e-9)) bad++;
+      if (got.length < P.n) short++;
+    }
+    let wBad = 0; for (const c of mes) { const t = FNT1.targets(c, new Set(), fntHy.P0, 1, true), w = [...t.values()].reduce((a, x) => a + x, 0); if (Math.abs(w - 1) > 1e-9 || t.size !== fntHy.P0.n) wBad++; }
+    console.log(`[점검 FNT1] 첫 신호일 ${CAL[cS0]}(첫 체결 ${CAL[cS0 + 1]}) | 독립 구현 대조 ${chk}건 불일치 ${bad} | 순위표가 종목 수 미만인 경우 ${short} | 비중 합 ≠ 1 또는 목표 종목 수 ≠ ${fntHy.P0.n}인 월말 ${wBad}`);
+    if (bad || wBad || short) throw new Error("FNT1 사전 점검 실패 — 중단");
+  }
+  const sigs: { id: string; def: Strat<any>; P0: any; nbs: [string, Record<string, number>][] }[] = mode === "hsigfnt" ? [ // eslint-disable-line @typescript-eslint/no-explicit-any
+    { id: "FNT1", def: FNT1, P0: fntHy.P0, nbs: fntHy.nbs as [string, Record<string, number>][] },
+  ] : [
     { id: "FIP1", def: E.FIP1, P0: FIP1_P0, nbs: AX2_HYPS.FIP1.nbs as [string, Record<string, number>][] },
     { id: "RM1", def: E.RM1, P0: B5_RM_P0, nbs: B5_RM_NB as [string, Record<string, number>][] },
   ];

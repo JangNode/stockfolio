@@ -32,6 +32,8 @@ import { r13Pct, r13Avg, r13RoundRobin } from "@/lib/autoRound13Sig";
 import { RBB_P0, RBB_NB, STG_P0, STG_NB, OVX_P0, OVX_NB, type RbbP, type StgP, type OvxP } from "@/lib/autoRound16Config";
 import { AX18_HYPS, AX18_IDS, R18_FILES, R18_DATA_VERSION } from "@/lib/autoRound18Config";
 import { AX19_HYPS, AX19_IDS, R19_FILES, R19_DATA_VERSION } from "@/lib/autoRound19Config";
+import { AX20_HYPS } from "@/lib/autoRound20Config";
+import { fnt1Ranked, fnt1RankedIndep } from "@/lib/fnt1Signal";
 import { buildR19, shbAt, lbrAt, type R19Data, type R19Rec } from "@/lib/autoRound19Sig";
 import { buildR18, windowMean, exportItemOf, exmAt, releaseOf, latestYm, type R18Data } from "@/lib/autoRound18Sig";
 import { R17_KSP_FROM_RANK, R17_KSP_TO_RANK, R17_KSQ_TOP, R17_LIQ_WON, R17_UNIV_SIGNALS, SLM_P0, SLM_NB, OPN_MAX_GAP, type SlmP } from "@/lib/autoRound17Config";
@@ -113,7 +115,7 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "hsigtheory", "fmech", "ftheory", "fexec", "frisk", "fvirt"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "hsigtheory", "hsigfnt", "fmech", "ftheory", "fexec", "frisk", "fvirt"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
   if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx|ax)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo" || MODE === "axinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
@@ -164,7 +166,7 @@ async function main(): Promise<void> {
     return;
   }
   if (MODE === "h01check" || MODE === "h01gate") { await h01Gate(MODE, h, k200pInfo); return; }
-  if (MODE === "hsigpre" || MODE === "hsigrun" || MODE === "hsigmain" || MODE === "hsiginfo" || MODE === "hsig2tab" || MODE === "hsig2run" || MODE === "hsigchar" || MODE === "hsigtheory") { await hsigRun(MODE, h, k200pInfo); return; }
+  if (MODE === "hsigpre" || MODE === "hsigrun" || MODE === "hsigmain" || MODE === "hsiginfo" || MODE === "hsig2tab" || MODE === "hsig2run" || MODE === "hsigchar" || MODE === "hsigtheory" || MODE === "hsigfnt") { await hsigRun(MODE, h, k200pInfo); return; }
   if (ZERO_SUSPECT_ON) zeroSuspects(h, excluded);
   const E = makeDs13Engine(h, k200pInfo);
   const { cPE, NW, FULL, W, env, label, randLV1, mcapNear, lv1Of, zeroSl, coreOf, coreReplSet, combineCS, DS6D, build, rank200, al, nRows, rowAt, bL, filterMult, retFill, medianOf, sdOf, monthEndIdx, isQuarterEnd, pickKeep, equalW, rmSorted, rmScore, RM1, mvCov, mvStats, MV1, sigDays, startOf, runS, sliceSl, slFromRun, combine2, combineN, d13Of, mkRMS, rmsLog, rm1scOf, makeStopper } = E;
@@ -2186,7 +2188,7 @@ async function main(): Promise<void> {
   // =====================================================================================================================
   const axHyp = (): AxHyp => axHypOf(IDS ? [...IDS][0] : "");
   const axHypOf = (id: string): AxHyp => {
-    const hy = AX_HYPS[id] ?? AX2_HYPS[id] ?? AX3_HYPS[id] ?? AX4_HYPS[id] ?? AX5_HYPS[id] ?? AX6_HYPS[id] ?? AX7_HYPS[id] ?? AX8_HYPS[id] ?? AX9_HYPS[id] ?? AX10_HYPS[id] ?? AX11_HYPS[id] ?? AX12_HYPS[id] ?? AX13_HYPS[id] ?? AX14_HYPS[id] ?? AX18_HYPS[id] ?? AX19_HYPS[id];
+    const hy = AX_HYPS[id] ?? AX2_HYPS[id] ?? AX3_HYPS[id] ?? AX4_HYPS[id] ?? AX5_HYPS[id] ?? AX6_HYPS[id] ?? AX7_HYPS[id] ?? AX8_HYPS[id] ?? AX9_HYPS[id] ?? AX10_HYPS[id] ?? AX11_HYPS[id] ?? AX12_HYPS[id] ?? AX13_HYPS[id] ?? AX14_HYPS[id] ?? AX18_HYPS[id] ?? AX19_HYPS[id] ?? AX20_HYPS[id];
     if (!hy) throw new Error(`ids=${id || "(없음)"}: AX_HYPS·AX2_HYPS·AX3_HYPS·AX4_HYPS에 없는 가설 — 중단`);
     // LTM1: 첫 계산 가능 월말 = 달력 인덱스 ≥ AX2_LTM_START_MIN_IDX인 첫 월말(queue-20261204.md H2)
     if (hy.startSignal === "") { const c0 = monthEndIdx.find((x) => x >= AX2_LTM_START_MIN_IDX); if (c0 === undefined) throw new Error(`${id}: 첫 계산 가능 월말 없음`); return { ...hy, startSignal: CAL[c0] }; }
@@ -2601,6 +2603,12 @@ async function main(): Promise<void> {
     return out;
   };
   const axScore = (hy: AxHyp, s: S, c: number, P: AxP): number => {
+    if (hy.id === "FNT1") { // 직전 수익 5분위 층화 FIP(queue-theory.md §2): 신호일·창마다 K200P 전체를 한 번에 층화해 종목별 점수를 돌려준다
+      const key = `${c}|${P.a}|${P.minA}`;
+      let m = fntMemo.get(key);
+      if (!m) { const rk = rank200(c); m = new Map(fnt1Ranked(CAL, rk.list, rk.rank, c, { a: P.a, minA: P.minA }).map((z) => [z.code, z.x])); fntMemo.set(key, m); }
+      return m.get(s.code) ?? Number.NaN;
+    }
     if ((AX18_IDS as readonly string[]).includes(hy.id)) return r18Score(axR18, hy.id, s, c, P);
     if ((AX19_IDS as readonly string[]).includes(hy.id)) return r19Score(axR19, hy.id, s, c, P);
     const cl = mxClose(s);
@@ -3146,6 +3154,12 @@ async function main(): Promise<void> {
   };
   /** 독립 재계산(사전 점검 전용): 달력 인덱스 맵·캐시 없이 날짜 문자열·행 맵·월말 날짜를 CAL에서 다시 도출해 계산한다. */
   const axIndep = (hy: AxHyp, s: S, c: number, P: AxP): number => {
+    if (hy.id === "FNT1") { // 독립 구현(lib/fnt1Signal.ts fnt1RankedIndep): 날짜 문자열·행 배열에서 직접, 시총 큰 쪽 먼저 동순위 처리
+      const key = `${c}|${P.a}|${P.minA}`;
+      let m = fntIndepMemo.get(key);
+      if (!m) { m = new Map(fnt1RankedIndep(CAL, rank200(c).list, c, { a: P.a, minA: P.minA }).map((z) => [z.code, z.x])); fntIndepMemo.set(key, m); }
+      return m.get(s.code) ?? Number.NaN;
+    }
     const rowOf = new Map<string, number>();
     for (let i = 0; i < s.dates.length; i++) rowOf.set(s.dates[i], i);
     const cl = mxClose(s), wd = (len: number): string[] => CAL.slice(c - len, c + 1);
@@ -3826,6 +3840,8 @@ async function main(): Promise<void> {
     throw new Error(`알 수 없는 가설 ${hy.id}`);
   };
   const axMemo = new Map<string, { code: string; x: number }[]>();
+  const fntMemo = new Map<string, Map<string, number>>();
+  const fntIndepMemo = new Map<string, Map<string, number>>();
   /** 창이 신호일 이력보다 길면(BAB1 창 315의 2011-01~03 신호일, LTM1 L 882 등) 기본 파라미터로 대신 계산한다(queue-20261203.md §6, queue-20261204.md §1). */
   const axEff = (hy: AxHyp, c: number, P: AxP): AxP => {
     if (hy.id === "DRS1" || hy.id === "RWM1" || hy.id === "TOM1" || hy.id === "KPS1") return h.monthEnds.indexOf(CAL[c]) - P.a < 0 ? { ...P, a: hy.P0.a, minA: hy.P0.minA, b: hy.P0.b, minB: hy.P0.minB } : P; // 월 이력이 창(개월)보다 짧은 신호일(queue-20261205.md H3)
@@ -6912,7 +6928,7 @@ async function main(): Promise<void> {
         for (const j of [...picks].sort((a, b) => a - b)) {
           const { c, t } = pt[j], held: ReadonlySet<string> = j > 0 ? new Set(pt[j - 1].t.keys()) : new Set(), exp = indep(c, P, held), got = axList(HY, c, P);
           nCk++;
-          const lsOk = exp.list.length === got.length && exp.list.every((x, k) => x.code === got[k].code && Math.abs(x.x - got[k].x) <= (AX2_HYPS[HY.id] || AX3_HYPS[HY.id] || AX4_HYPS[HY.id] || AX5_HYPS[HY.id] || AX6_HYPS[HY.id] || AX7_HYPS[HY.id] || AX8_HYPS[HY.id] || AX9_HYPS[HY.id] || AX10_HYPS[HY.id] || AX11_HYPS[HY.id] || AX12_HYPS[HY.id] || AX13_HYPS[HY.id] || AX14_HYPS[HY.id] ? AX2_RECALC_REL_TOL : 1e-12) * Math.max(1, Math.abs(x.x)));
+          const lsOk = exp.list.length === got.length && exp.list.every((x, k) => x.code === got[k].code && Math.abs(x.x - got[k].x) <= (AX2_HYPS[HY.id] || AX3_HYPS[HY.id] || AX4_HYPS[HY.id] || AX5_HYPS[HY.id] || AX6_HYPS[HY.id] || AX7_HYPS[HY.id] || AX8_HYPS[HY.id] || AX9_HYPS[HY.id] || AX10_HYPS[HY.id] || AX11_HYPS[HY.id] || AX12_HYPS[HY.id] || AX13_HYPS[HY.id] || AX14_HYPS[HY.id] || AX20_HYPS[HY.id] ? AX2_RECALC_REL_TOL : 1e-12) * Math.max(1, Math.abs(x.x)));
           const tgOk = exp.tg.size === t.size && [...exp.tg.keys()].every((code) => t.has(code));
           if (!lsOk) fails.push(`신호값·순위 불일치 ${CAL[c]} [${lb}]: 모듈 ${got.length}개 독립 ${exp.list.length}개`);
           if (!tgOk) fails.push(`목표표 불일치 ${CAL[c]} [${lb}]: 모듈 ${t.size}종목 독립 ${exp.tg.size}종목`);
@@ -10809,7 +10825,7 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     const lv1Run = lv1Of(1).run, mv1Run = d13Of("MV1", cN, Wx).base.low;
     // ---- [R5] 나란히 비교 ----
     // 회차 2 재개 후(멈춤 조건 ① 변경, queue-20261204.md §4): FIP1C를 같은 시작일로 새로 계산해 비교·상관표에 넣는다(FIP1 자신은 제외).
-    const fipcRun: { dates: string[]; ret: number[] } | null = (AX2_HYPS[HY.id] || AX3_HYPS[HY.id] || AX4_HYPS[HY.id] || AX5_HYPS[HY.id] || AX6_HYPS[HY.id] || AX7_HYPS[HY.id] || AX8_HYPS[HY.id] || AX9_HYPS[HY.id] || AX10_HYPS[HY.id] || AX11_HYPS[HY.id] || AX12_HYPS[HY.id] || AX13_HYPS[HY.id] || AX14_HYPS[HY.id]) && HY.id !== "FIP1" ? (() => {
+    const fipcRun: { dates: string[]; ret: number[] } | null = (AX2_HYPS[HY.id] || AX3_HYPS[HY.id] || AX4_HYPS[HY.id] || AX5_HYPS[HY.id] || AX6_HYPS[HY.id] || AX7_HYPS[HY.id] || AX8_HYPS[HY.id] || AX9_HYPS[HY.id] || AX10_HYPS[HY.id] || AX11_HYPS[HY.id] || AX12_HYPS[HY.id] || AX13_HYPS[HY.id] || AX14_HYPS[HY.id] || AX20_HYPS[HY.id]) && HY.id !== "FIP1" ? (() => {
       const f1 = AX2_HYPS.FIP1, fs1 = runS(mkAX(f1, "FIP1-cmp", f1.P0, []), f1.P0, cN, null, { lag: 1, detail: true });
       return combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(fs1)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
     })() : null;

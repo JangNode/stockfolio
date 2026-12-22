@@ -71,27 +71,29 @@ def post(sn):
     links = [(n, plain(x)) for n, x in re.findall(r'href="[^"]*downloadBbsFile\.do\?atchmnflNo=(\d+)"[^>]*>(.*?)</a>', t, re.S)]
     return reg, title, links
 
-# 2015년 4월 지정 게시물 찾기
-cands = {38346}
-for kw in ("61개", "1,696", "2015년 상호출자제한", "상호출자·채무보증 제한 기업집단", "상호출자제한기업집단 61", "기업집단 61개 지정"):
-    for page in range(1, 5):
+# 2015년 소속회사 명단 게시물 찾기(월별 변동현황 포함)
+cands = {}
+for kw in ("소속회사 변동현황", "소속회사 변동", "대기업 계열사", "대기업집단 계열사", "상호출자제한기업집단 소속회사", "2015년 4월 상호출자", "2015년 5월 상호출자", "2015년 상호출자제한기업집단 주식소유"):
+    for page in range(1, 9):
         u = BASE + "selectBbsNttList.do?" + urllib.parse.urlencode({"bordCd": "3", "key": "12", "searchCtgry": "01,02", "searchCnd": "all", "searchKrwd": kw, "pageIndex": page})
         t = get(u).decode("utf-8", "replace")
         rows = re.findall(r'href="[^"]*selectBbsNttView\.do[^"]*nttSn=(\d+)[^"]*"[^>]*>(.*?)</a>', t, re.S)
         for sn, title in rows:
             title = plain(title)
-            if 37500 <= int(sn) <= 39000 and "집단" in title:
-                cands.add(int(sn)); print(f"  검색 '{kw}': {sn} {title[:70]}")
-        time.sleep(0.5)
+            if 38900 <= int(sn) <= 39700 and re.search(r"집단|계열", title): cands[int(sn)] = title
+        time.sleep(0.4)
         if not rows: break
-for sn in sorted(cands):
+print(f"  후보 {len(cands)}건: " + " / ".join(f"{k} {v[:40]}" for k, v in sorted(cands.items())))
+done = 0
+for sn in sorted(cands, key=lambda k: abs(k - 39200)):
+    if not re.search(r"소속회사|계열사|지정", cands[sn]): continue
     reg, title, links = post(sn)
-    print(f"  게시물 {sn} {reg} {title[:70]} | 첨부 {[(n, l[:50]) for n, l in links]}")
-    if reg[:4] != "2015" or reg[5:7] not in ("04", "03") or "지정" not in title: continue
+    print(f"  게시물 {sn} {reg} {cands[sn][:60]} | 첨부 {[(n, l[:45]) for n, l in links]}")
+    if reg[:4] != "2015" or done >= 3: continue
     all_text, names = "", []
     for i, label in links:
         data = get(BASE + f"downloadBbsFile.do?atchmnflNo={i}")
-        ext = "hwp" if data.startswith(b"\xd0\xcf\x11\xe0") else None
+        ext = "hwp" if data.startswith(b"\xd0\xcf\x11\xe0") and ".xls " not in label + " " else None
         if ext is None and data.startswith(b"PK"):
             inner = zipfile.ZipFile(io.BytesIO(data)).namelist()
             ext = "xlsx" if any(n.startswith("xl/") for n in inner) else "hwpx" if any(n.startswith("Contents/") for n in inner) else "zip"
@@ -101,4 +103,6 @@ for sn in sorted(cands):
             print(f"    첨부 {i} 읽기 실패: {type(e).__name__} {str(e)[:100]} 머리 {data[:8]!r} ({label[:60]})")
     ids = set(re.findall(r"(?<!\d)\d{6}-?\d{7}(?!\d)", all_text))
     flat = re.sub(r"[\s㈜]", "", all_text)
-    print(f"  F2 2015 게시물 {sn} ({reg}): 읽은 파일 {len(names)}, 법인등록번호 {len(ids)}개, 글자 {len(all_text)} | F4 {sum(any(re.sub(r'\s', '', a) in flat for a in al) for al in F4)}/{len(F4)}")
+    f4 = sum(any(re.sub(r"\s", "", a) in flat for a in al) for al in F4)
+    print(f"  F2 2015 게시물 {sn} ({reg}): 읽은 파일 {len(names)}, 법인등록번호 {len(ids)}개, '(주)' {all_text.count('(주)') + all_text.count('㈜')}, 글자 {len(all_text)} | F4 {f4}/{len(F4)}")
+    done += 1

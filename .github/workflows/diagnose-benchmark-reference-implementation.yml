@@ -1432,6 +1432,34 @@ jobs:
           DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
 
+      - name: 자율 회차 1 공정위 기업집단 공개 페이지 확인 (which=vequity, only=r26ftc; 약관·robots·안내 페이지만, 자료 저장 없음)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'r26ftc' }}
+        run: |
+          for u in "https://www.egroup.go.kr/robots.txt" "https://www.egroup.go.kr/" "https://www.egroup.go.kr/egps/wi/site/infoApiPage.do" "https://www.ftc.go.kr/robots.txt" "https://www.ftc.go.kr/www/ReportUserList.do?key=4995&tribu_type_cd_S=031" "https://www.data.go.kr/data/15091886/openapi.do" "https://www.data.go.kr/data/15050991/fileData.do"; do
+            echo "=== $u ($(date -u +%FT%TZ)) ==="
+            code=$(curl -sL -m 30 -A research-probe -o /tmp/page.html -w "%{http_code} %{size_download}B %{url_effective}" "$u" || echo "curl 실패")
+            echo "HTTP/크기/최종 주소: $code"
+            python3 - <<'PY'
+          import re,html
+          try:
+              raw=open('/tmp/page.html','rb').read()
+              t=raw.decode('utf-8','replace')
+              if t.count('\ufffd')>50: t=raw.decode('cp949','replace')
+          except Exception as e:
+              print('읽기 실패',e); raise SystemExit
+          links=sorted(set(re.findall(r'href=["\']([^"\']*(?:[Cc]opyright|[Pp]olicy|[Tt]erms|agree|stplat|cpyrht|infoApi|Download|download)[^"\']*)["\']',t)))
+          print('관련 링크:',links[:20])
+          b=re.sub(r'(?is)<(script|style)[^>]*>.*?</\1>',' ',t)
+          b=re.sub(r'(?s)<[^>]+>',' ',b)
+          b=html.unescape(re.sub(r'\s+',' ',b)).strip()
+          print('본문',len(b),'자:',b[:1800])
+          last=-600; n=0
+          for m in re.finditer(r'저작권|공공누리|이용허락|자동화|크롤|수집|무단|Disallow|인증키|활용신청|로그인',b):
+              if m.start()-last<400 or n>=8: continue
+              print('  …',b[max(0,m.start()-150):m.start()+250],'…'); last=m.start(); n+=1
+          PY
+          done
+
       - name: 자동 회차 19 경로 점검 (which=vequity, only=r19probe; DART 정기보고서 비재무 항목·생존 편향·연구개발비·elestock, 호출 500건 이내, 저장 없음)
         id: r19_probe
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'r19probe' }}

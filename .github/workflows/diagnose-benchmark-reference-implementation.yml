@@ -1460,6 +1460,10 @@ jobs:
           PY
           done
 
+      - name: 자율 회차 1 공정위 보도자료 약관·첨부 확인 (which=vequity, only=r26ftc2; 첨부 본문 받지 않음)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'r26ftc2' }}
+        run: python3 -I scripts/probe-r26-ftc.py
+
       - name: 자동 회차 19 경로 점검 (which=vequity, only=r19probe; DART 정기보고서 비재무 항목·생존 편향·연구개발비·elestock, 호출 500건 이내, 저장 없음)
         id: r19_probe
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'r19probe' }}

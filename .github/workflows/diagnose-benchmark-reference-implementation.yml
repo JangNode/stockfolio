@@ -1467,8 +1467,9 @@ jobs:
       - name: 자율 회차 1 공정위 첨부 명단 확인 (which=vequity, only=r26ftc3; 4개 연도 첨부, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'r26ftc3' }}
         run: |
-          pip install --quiet --break-system-packages olefile==0.47 || pip install --quiet olefile==0.47
-          python3 -I scripts/probe-r26-ftc-att.py
+          python3 -m venv /tmp/r26venv
+          /tmp/r26venv/bin/pip install --quiet olefile==0.47
+          /tmp/r26venv/bin/python -I scripts/probe-r26-ftc-att.py
 
       - name: 자동 회차 19 경로 점검 (which=vequity, only=r19probe; DART 정기보고서 비재무 항목·생존 편향·연구개발비·elestock, 호출 500건 이내, 저장 없음)
         id: r19_probe

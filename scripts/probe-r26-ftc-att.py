@@ -40,6 +40,11 @@ def texts(name, data):
     elif low.endswith(".hwpx"):
         z = zipfile.ZipFile(io.BytesIO(data))
         yield name, "\n".join(re.sub(r"<[^>]+>", "", z.read(n).decode("utf-8", "replace").replace("</hp:p>", "\n")) for n in z.namelist() if re.match(r"Contents/section\d+\.xml", n))
+    elif low.endswith(".xls"):
+        import xlrd
+        wb = xlrd.open_workbook(file_contents=data)
+        print("    xls 시트:", [(sh.name, sh.nrows, sh.ncols) for sh in wb.sheets()])
+        yield name, "\n".join(" ".join(str(v) for v in sh.row_values(r)) for sh in wb.sheets() for r in range(sh.nrows))
     elif low.endswith(".xlsx"):
         z = zipfile.ZipFile(io.BytesIO(data))
         parts = [n for n in z.namelist() if n == "xl/sharedStrings.xml" or n.startswith("xl/worksheets/sheet")]
@@ -85,15 +90,15 @@ for kw in ("소속회사 변동현황", "소속회사 변동", "대기업 계열
         if not rows: break
 print(f"  후보 {len(cands)}건: " + " / ".join(f"{k} {v[:40]}" for k, v in sorted(cands.items())))
 done = 0
-for sn in sorted(cands, key=lambda k: abs(k - 39200)):
+for sn in sorted(cands, key=lambda k: abs(k - 39330)):
     if not re.search(r"소속회사|계열사|지정", cands[sn]): continue
     reg, title, links = post(sn)
     print(f"  게시물 {sn} {reg} {cands[sn][:60]} | 첨부 {[(n, l[:45]) for n, l in links]}")
-    if reg[:4] != "2015" or done >= 3: continue
+    if reg[:4] != "2015" or done >= 2: continue
     all_text, names = "", []
     for i, label in links:
         data = get(BASE + f"downloadBbsFile.do?atchmnflNo={i}")
-        ext = "hwp" if data.startswith(b"\xd0\xcf\x11\xe0") and ".xls " not in label + " " else None
+        ext = ("xls" if ".xls" in label else "hwp") if data.startswith(b"\xd0\xcf\x11\xe0") else None
         if ext is None and data.startswith(b"PK"):
             inner = zipfile.ZipFile(io.BytesIO(data)).namelist()
             ext = "xlsx" if any(n.startswith("xl/") for n in inner) else "hwpx" if any(n.startswith("Contents/") for n in inner) else "zip"

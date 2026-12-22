@@ -1468,7 +1468,7 @@ jobs:
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'r26ftc3' }}
         run: |
           python3 -m venv /tmp/r26venv
-          /tmp/r26venv/bin/pip install --quiet olefile==0.47
+          /tmp/r26venv/bin/pip install --quiet olefile==0.47 xlrd==2.0.1
           /tmp/r26venv/bin/python -I scripts/probe-r26-ftc-att.py
 
       - name: 자동 회차 19 경로 점검 (which=vequity, only=r19probe; DART 정기보고서 비재무 항목·생존 편향·연구개발비·elestock, 호출 500건 이내, 저장 없음)

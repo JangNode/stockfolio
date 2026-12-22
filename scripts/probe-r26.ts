@@ -18,6 +18,7 @@ async function page(url: string): Promise<void> {
     const r = await fetch(url, { headers: { "User-Agent": "research-probe" }, signal: AbortSignal.timeout(30_000) });
     const t = (await r.text()).replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
     console.log(`=== ${url} → HTTP ${r.status}, 본문 ${t.length}자 ===`);
+    if (url.endsWith("terms.do")) { const i = t.indexOf("제1조"); console.log(t.slice(Math.max(0, i), Math.max(0, i) + 8500)); return; }
     const hits = [...t.matchAll(/(자동|수집|크롤|스크래|Open ?API|오픈 ?API|제공받은|재배포|2만|20,000|일일)/g)].map((m) => m.index ?? 0);
     let last = -500, shown = 0;
     for (const i of hits) { if (i - last < 300 || shown >= 8) continue; console.log(`  …${t.slice(Math.max(0, i - 120), i + 220)}…`); last = i; shown++; }
@@ -27,12 +28,20 @@ async function page(url: string): Promise<void> {
 
 interface Row { [k: string]: string }
 async function dart(corp: string, fy: number, rc: string): Promise<{ status: string; list: Row[] }> {
-  if (calls >= CAP) throw new Error("표본 호출 상한");
-  calls++;
-  const r = await fetch(`${DART}/otrCprInvstmntSttus.json?crtfc_key=${process.env.DART_API_KEY_3}&corp_code=${corp}&bsns_year=${fy}&reprt_code=${rc}`);
-  const j = (await r.json()) as { status?: string; list?: Row[] };
-  await sleep(200);
-  return { status: j.status ?? "?", list: j.list ?? [] };
+  for (let a = 1; ; a++) {
+    if (calls >= CAP) throw new Error("표본 호출 상한");
+    calls++;
+    try {
+      const r = await fetch(`${DART}/otrCprInvstmntSttus.json?crtfc_key=${process.env.DART_API_KEY_3}&corp_code=${corp}&bsns_year=${fy}&reprt_code=${rc}`, { signal: AbortSignal.timeout(30_000) });
+      const j = (await r.json()) as { status?: string; list?: Row[] };
+      await sleep(150);
+      return { status: j.status ?? "?", list: j.list ?? [] };
+    } catch (e) {
+      console.log(`  (요청 실패 ${corp} ${fy} ${rc} ${a}회: ${(e as Error).name})`);
+      if (a >= 3) throw new Error(`DART 요청 3회 실패: ${(e as Error).name}`);
+      await sleep(2000);
+    }
+  }
 }
 const isItem = (r: Row): boolean => { const n = String(r.inv_prm ?? "").trim(); return n !== "" && n !== "-" && !/^(합\s*계|소\s*계|계)$/.test(n); };
 const isNum = (v: unknown): boolean => { const s = String(v ?? "").replace(/[,%\s]/g, ""); return s !== "" && s !== "-" && Number.isFinite(Number(s)); };
@@ -92,6 +101,14 @@ async function main(): Promise<void> {
     }
   };
 
+  // 원자료 확인: 항목 0으로 보인 칸의 실제 행
+  console.log(`\n=== 원자료 확인(항목 0으로 보인 칸) ===`);
+  for (const [code, fy] of [["005930", 2016], ["005930", 2021], ["005380", 2018], ["000030", 2016], ["003550", 2015], ["000660", 2016]] as [string, number][]) {
+    const j = await dart(corpOf.get(code)!, fy, "11011");
+    console.log(`  ${code} ${fy}: status ${j.status}, 행 ${j.list.length}, 항목 ${j.list.filter(isItem).length}`);
+    for (const r of j.list.slice(0, 3)) console.log(`    ${JSON.stringify(r).slice(0, 600)}`);
+  }
+
   // ① 사라진 K200P 표본 20개
   const gone = [...univ].filter((c) => { const last = h.byCode.get(c)?.last ?? ""; return last < h.dataEnd && last >= "2016-04-01" && corpOf.has(c); }).sort();
   const sample = Array.from({ length: Math.min(20, gone.length) }, (_, i) => gone[Math.floor((i * gone.length) / Math.min(20, gone.length))]);
@@ -124,6 +141,7 @@ async function main(): Promise<void> {
   let want = 0, got = 0;
   const miss: string[] = [];
   for (const [p, kids] of pairs) {
+    console.log(`  … ${p} 진행(호출 ${calls})`);
     for (let fy = 2016; fy <= 2024; fy++) {
       const j = await dart(corpOf.get(p)!, fy, "11011"); const items = j.list.filter(isItem); tally(j.list, fy);
       if (!items.length) continue;

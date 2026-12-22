@@ -3,8 +3,13 @@ import html, io, re, struct, urllib.parse, time, urllib.request, zipfile, zlib
 import olefile
 
 def get(u):
-    r = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "research-probe"}), timeout=60)
-    return r.read()
+    for a in range(1, 4):
+        try:
+            return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "research-probe"}), timeout=60).read()
+        except OSError as e:
+            print(f"  (요청 실패 {a}회: {e})")
+            if a == 3: raise
+            time.sleep(10 * a)
 
 def hwp_text(data):
     o = olefile.OleFileIO(io.BytesIO(data))

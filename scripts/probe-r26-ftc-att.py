@@ -42,7 +42,13 @@ def texts(name, data):
     elif low.endswith(".zip"):
         z = zipfile.ZipFile(io.BytesIO(data))
         for n in z.infolist():
-            fixed = n.filename if n.flag_bits & 0x800 else n.filename.encode("cp437").decode("cp949", "replace")
+            fixed = n.filename
+            if not n.flag_bits & 0x800:
+                try:
+                    raw = n.filename.encode("cp437")
+                    try: fixed = raw.decode("utf-8")
+                    except UnicodeDecodeError: fixed = raw.decode("cp949", "replace")
+                except UnicodeEncodeError: pass
             yield from texts(fixed, z.read(n))
     else: print("    (읽지 않는 형식)", name, len(data))
 
@@ -52,7 +58,7 @@ F4 = [["LG화학", "엘지화학"], ["LG전자", "엘지전자"], ["SK이노베�
 BASE = "https://www.ftc.go.kr/www/"
 def plain(t): return html.unescape(re.sub(r"\s+", " ", re.sub(r"(?s)<[^>]+>", " ", t))).strip()
 found = {}
-for kw in ("대기업집단 지정", "기업집단 지정 결과", "공시대상기업집단 지정", "상호출자제한기업집단 지정", "기업집단 지정 현황"):
+for kw in ("대기업집단 지정", "기업집단 지정 결과", "공시대상기업집단 지정", "상호출자제한기업집단 지정", "기업집단 지정 현황", "2015년도 상호출자제한기업집단", "2015년 상호출자제한", "2025년 공시대상기업집단", "2025년도 공시대상기업집단", "2026년 공시대상기업집단", "2026년도 공시대상기업집단"):
     for page in range(1, 9):
         u = BASE + "selectBbsNttList.do?" + urllib.parse.urlencode({"bordCd": "3", "key": "12", "searchCtgry": "01,02", "searchCnd": "all", "searchKrwd": kw, "pageIndex": page})
         t = get(u).decode("utf-8", "replace")
@@ -74,7 +80,7 @@ for sn in sorted(found):
     if annual: posts.setdefault(reg[:4], []).append((sn, reg, links))
     time.sleep(0.5)
 
-for year in sorted(posts):
+for year in sorted(set(posts) & {"2015", "2024", "2025", "2026"}):
     for sn, reg, links in posts[year]:
         all_text, names = "", []
         # hwpx·pdf 중복본은 hwp가 있으면 건너뛴다

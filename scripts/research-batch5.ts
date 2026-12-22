@@ -38,6 +38,7 @@ import { smallAcct2Pre, smallAcct2J, mkSa2Ctx, type RankedOf } from "@/scripts/s
 import { simSmallAcct2 } from "@/lib/smallAcctSim2";
 import { SA_REQUIRED_ACCOUNT, SA_MAX_STOCKS } from "@/lib/smallAcctConfig";
 import { R22_IDS, R22_HYPS, R22_N, R22_KEEP_MULT, R22_FIRST_TRIAL, R22_CXF_REFS, R22_CORR_WIN, R22_CORR_MIN, R22_CORR_TOL, R22_OFF_TOL, R22_SECTOR_MIN_COVER, R22_GATE_I_UNKNOWN, type R22Id, type R22P } from "@/lib/autoRound22Config";
+import { R23_TRIAL, R23_N, R23_KEEP_MULT, R23_MIN_DAYS, R23_P0, R23_NBS, R23_TITLE, R23_SCORE_TOL, R23_OFF_TOL, type R23P } from "@/lib/autoRound23Config";
 import { pearsonPaired, dedupeBySector, greedyLowCorrOrder, excludeCoreCorrelated } from "@/lib/autoRound22Sel";
 import { SM_HYPS, SM_FIRST_TRIAL, SM_KEEP_MULT, SM_FIP_N_ALONE, SM_LV_SLOTS, SM_LV_KEEP, SM_STOP, SM_DS13L_REF, type SmHyp } from "@/lib/autoRound21Config";
 import { LE_CANDS } from "@/lib/momentumEnsembleConfig";
@@ -124,7 +125,7 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "hsigtheory", "hsigfnt", "axsmallpre", "sm21pre", "sm21test", "sm21j", "hsigsm", "r22pre", "r22test", "r22j", "ohlrun", "hsiglcf", "axsmall", "fmech", "ftheory", "fexec", "frisk", "fvirt"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "hsigtheory", "hsigfnt", "axsmallpre", "sm21pre", "sm21test", "sm21j", "hsigsm", "r22pre", "r22test", "r22j", "ohlrun", "hsiglcf", "r23pre", "r23test", "r23j", "axsmall", "fmech", "ftheory", "fexec", "frisk", "fvirt"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
   if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx|ax)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo" || MODE === "axinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
@@ -516,7 +517,7 @@ async function main(): Promise<void> {
     const nbs: { label: string; run: () => SimRun }[] = def.nbs.map(([lb, ch]) => ({ label: lb, run: () => runS(def, { ...P0, ...ch }, cS, FC(B5_MA_DAYS), { lag: 1 }) }));
     if (F) for (const ma of B5_MA_NB) nbs.push({ label: `이동평균 ${ma}일`, run: () => runS(def, P0, cS, FC(ma), { lag: 1 }) });
     return {
-      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" || MODE === "r22test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" || MODE === "r22test" || MODE === "r23test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => runS(def, P0, cS, FC(B5_MA_DAYS), o),
       neighbors: nbs,
@@ -553,7 +554,7 @@ async function main(): Promise<void> {
     };
     const nbs: { label: string; run: () => SimRun }[] = def.nbs.map(([lb, ch]) => ({ label: lb, run: () => build({ ...P0, ...ch }, { lag: 1 }).res.run }));
     return {
-      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" || MODE === "r22test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title, defense: false, capFrac: def.wOf(P0), fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" || MODE === "r22test" || MODE === "r23test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => (o.replace ? merge(build(P0, { lag: 1, replSat: true })) : merge(build(P0, { lag: o.lag }))),
       neighbors: nbs,
@@ -885,7 +886,7 @@ async function main(): Promise<void> {
     ];
     let kLv = 0;
     return {
-      id, trial, title, defense: false, capFrac: 0.015, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" || MODE === "r22test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title, defense: false, capFrac: 0.015, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" || MODE === "r22test" || MODE === "r23test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => (o.replace ? d.merge(d.build({ lag: 1, repl: topRepl2() })) : d.merge(d.build({ lag: o.lag }))),
       neighbors: nbs,
@@ -1065,7 +1066,7 @@ async function main(): Promise<void> {
     const P0 = B5_TS_P0;
     const nbs = B5_TS_NB.map(([lb, ch]) => ({ label: lb, run: () => runTS({ ...P0, ...ch }, { lag: 1 }) }));
     return {
-      id, trial, title: `${id}: K200P 종목이 252거래일 신고가(직전 251거래일 종가 최댓값 초과)를 내면 다음 거래일 종가에 평가액의 5% 매수(슬롯 20), 종가가 진입 후 최고 종가의 75% 이하이면 청산`, defense: false, capFrac: B5_TS_CAP, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" || MODE === "r22test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
+      id, trial, title: `${id}: K200P 종목이 252거래일 신고가(직전 251거래일 종가 최댓값 초과)를 내면 다음 거래일 종가에 평가액의 5% 매수(슬롯 20), 종가가 진입 후 최고 종가의 75% 이하이면 청산`, defense: false, capFrac: B5_TS_CAP, fDenominator: MODE === "vtest" ? VB_F_DENOMINATOR : MODE === "v2test" ? V2_F_DENOMINATOR : MODE === "v3test" ? V3_F_DENOMINATOR : MODE === "qtest" ? Q_F_DENOMINATOR : MODE === "htest" ? H_F_DENOMINATOR : MODE === "mtest" ? M_F_DENOMINATOR : MODE === "etest" ? E_F_DENOMINATOR : MODE === "stest" ? S_F_DENOMINATOR : MODE === "vbstest" ? VS_F_DENOMINATOR : MODE === "cmtest" ? CM_F_DENOMINATOR : MODE === "egtest" ? EG_F_DENOMINATOR : MODE === "rvtest" ? RV_F_DENOMINATOR : MODE === "dvtest" ? DV_F_DENOMINATOR : MODE === "imtest" ? IM_F_DENOMINATOR : MODE === "nstest" ? NS_F_DENOMINATOR : MODE === "mxtest" ? MX_F_DENOMINATOR : MODE === "axtest" || MODE === "r15test" || MODE === "r16test" || MODE === "r17test" || MODE === "r18test" || MODE === "r19test" || MODE === "sm21test" || MODE === "r22test" || MODE === "r23test" ? AX_F_DENOMINATOR : B5_F_DENOMINATOR, ref: { id: "069500", run: bhAll },
       hRule: (full, rb) => { const a = hVs(full, rb); return { ok: a.ok, note: `[사전등록: 069500만 판정] 069500 ${f2(rb.cagr)} / ${f2(rb.mdd)} → ${a.ok ? "O" : "X"} (${a.text})` }; },
       run: (o) => runTS(P0, o), neighbors: nbs, random: (rng, ob) => randomTS(P0, rng, ob),
       reasons: [`손절(고점 −${f2(P0.stop * 100)}%)`], label,
@@ -6965,6 +6966,160 @@ async function main(): Promise<void> {
   };
   const r22SpecOf = (id: R22Id, cN: number, Wx: Windows, sigSet: ReadonlySet<string>): CandSpec => mkC(mkR22(id), id, R22_HYPS[id].trial, cN, Wx, R22_HYPS[id].title, sigSet);
   const r22Ids = (): R22Id[] => R22_IDS.filter((id) => !IDS || IDS.has(id));
+  // =====================================================================================================================
+  // 회차 23(TOW1 547): 장중 반전 빈도. 사전등록 docs/research/queue-20261222.md(첫 시험 전 커밋 d92a06b), 기준값 lib/autoRound23Config.ts, 자료 정비 docs/research/ohl-correction.md
+  // =====================================================================================================================
+  let r23SusSet: Set<string> | null = null;
+  const r23Sus = (): Set<string> => (r23SusSet ??= new Set(suspectLog.map((x) => `${x.code}|${x.date}`)));
+  const r23Months = [...new Set(CAL.map((d) => d.slice(0, 7)))], r23MonthIdx = new Map(r23Months.map((m, i) => [m, i]));
+  const r23NrMemo = new Map<string, Float64Array>();
+  /** 종목의 월 NR(월 순번별, 값 있는 날 R23_MIN_DAYS 미만이면 NaN): (야간 > 0 ∧ 장중 < 0 인 날) ÷ 값 있는 날. */
+  const r23NrOf = (s: S): Float64Array => {
+    let a = r23NrMemo.get(s.code);
+    if (!a) {
+      const sus = r23Sus(), num = new Float64Array(r23Months.length), den = new Float64Array(r23Months.length);
+      for (let k = 1; k < nCal; k++) {
+        const d = CAL[k], i = s.idx.get(d), j = s.idx.get(CAL[k - 1]);
+        if (i === undefined || j === undefined || !(s.open[i] > 0 && s.close[i] > 0 && s.close[j] > 0) || sus.has(`${s.code}|${d}`)) continue;
+        const night = s.open[i] / s.close[j] - 1, day = s.close[i] / s.open[i] - 1;
+        if (Math.abs(night) > (d <= DQ_LIMIT_CHANGE_DATE ? DQ_LIMIT_BEFORE : DQ_LIMIT_AFTER) + DQ_LIMIT_TOL) continue;
+        const m = r23MonthIdx.get(d.slice(0, 7)) as number;
+        den[m]++; if (night > 0 && day < 0) num[m]++;
+      }
+      a = Float64Array.from(den, (n, m) => (n >= R23_MIN_DAYS ? num[m] / n : Number.NaN));
+      r23NrMemo.set(s.code, a);
+    }
+    return a;
+  };
+  /** AB_NR = 신호월 NR ÷ 직전 base개월 NR 평균(값 있는 달 baseMin개 이상, 평균 > 0). */
+  const r23Score = (s: S, c: number, base: number, baseMin: number): number => {
+    const nr = r23NrOf(s), m = r23MonthIdx.get(CAL[c].slice(0, 7)) as number;
+    let sum = 0, n = 0;
+    for (let k = Math.max(0, m - base); k < m; k++) if (Number.isFinite(nr[k])) { sum += nr[k]; n++; }
+    return n >= baseMin && sum > 0 && Number.isFinite(nr[m]) ? nr[m] / (sum / n) : Number.NaN;
+  };
+  const r23Order = (c: number, P: R23P, ok?: (code: string) => boolean): string[] => {
+    let L: string[];
+    if (P.src === "fip") L = E.fipList(c, P).map((x) => x.code);
+    else {
+      const rk = rank200(c);
+      L = rk.list.map((s) => ({ code: s.code, x: r23Score(s, c, P.base, P.baseMin), r: rk.rank.get(s.code) as number })).filter((z) => Number.isFinite(z.x)).sort((a, b) => b.x - a.x || a.r - b.r).map((z) => z.code);
+    }
+    return ok ? L.filter(ok) : L;
+  };
+  const mkR23 = (): Strat<R23P> => ({
+    id: "TOW1", P0: R23_P0, nbs: R23_NBS, signalDays: E.FIP1.signalDays, isSwap: () => true,
+    targets: (c, held, P, m) => equalW(pickKeep(r23Order(c, P), held, P.n, P.keepRank), 1 / P.n, m),
+    pool: (c, P) => r23Order(c, P),
+    slip: E.FIP1.slip, vanish: E.FIP1.vanish, vanishLoss: E.FIP1.vanishLoss, wOf: (P) => 1 / P.n,
+  });
+  const r23Hyp: SmHyp = { id: "TOW1", trial: R23_TRIAL, fip: { n: R23_N, keepRank: R23_N * R23_KEEP_MULT, a: FIP1_P0.a, minA: FIP1_P0.minA }, wFip: 1 - B5_CORE_W, wLv: 0, nb: { label: "" }, title: R23_TITLE };
+  const r23Spec = (cN: number, Wx: Windows, sigSet: ReadonlySet<string>): CandSpec => mkC(mkR23(), "TOW1", R23_TRIAL, cN, Wx, R23_TITLE, sigSet);
+  if (MODE === "r23pre" || MODE === "r23j") {
+    const { cN, Wx, from, sigSet } = await r22Setup([]);
+    const st = (r: { dates: string[]; ret: number[] }, w: Win) => h.st(r, w);
+    const fipsP = { n: R23_N, keepRank: R23_N * R23_KEEP_MULT, a: FIP1_P0.a, minA: FIP1_P0.minA };
+    const coreSl = sliceSl(coreOf(2, undefined, 1, {}).sl, from);
+    const fipsRun = runS(E.FIP1, fipsP, cN, null, { lag: 1, detail: true });
+    const fipsC = combineN([coreSl, slFromRun(fipsRun)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
+    const d13b = d13Of("LV1", cN, Wx).base.res.run, rm = rm1scOf(cN, Wx), fip1c = E.fip1cOf(cN, Wx);
+    const rankedOf: RankedOf = (c, ok) => r23Order(c, R23_P0, ok);
+    if (MODE === "r23j") {
+      const engRun = r23Spec(cN, Wx, sigSet).run({ lag: 1, detail: true });
+      const info = [{ nm: "FIP1C(32종목)", run: fip1c.res.run }, { nm: "FIPS1C(8종목)", run: fipsC }, { nm: "DS13L", run: d13b }, { nm: "RM1SC", run: rm.res.run }];
+      const ok = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy: r23Hyp, engRun, info, bh: h.bhP, engStops: { fip: 0, lv: 0 }, rankedOf });
+      console.log(`\n관문 J 요약(1,000만 원): TOW1 ① ${ok.ok1 ? "통과" : "불통과"} · ② ${ok.ok2 ? "통과" : "불통과"}\n외부 요청 0 | 시험 번호는 r23test(547)에서 센다`);
+      return;
+    }
+    const fails: string[] = [];
+    console.log(`회차 23 사전 점검(성과 수준은 출력하지 않는다; 기록값 재현 대조만): 첫 신호일 ${CAL[cN]}, 집계 ${from}~${h.dataEnd} | 데이터: K200P 17건 보정 + 의심 종목-일 0% 처리 ${suspectLog.length}건`);
+    {
+      const eq = (s: { cagr: number; mdd: number }, r: readonly number[]): boolean => f2(s.cagr) === f2(r[0]) && f2(s.mdd) === f2(r[1]);
+      const sD = st(d13b, Wx.FULL), sR = st(rm.res.run, Wx.FULL), sF = st(fip1c.res.run, Wx.FULL), sS = st(fipsC, Wx.FULL), s6 = st(b6.res.run, Wx.FULL);
+      const res: [string, boolean][] = [["DS6", eq(s6, [11.4, 39.15])], ["DS13L", eq(sD, AX_REF.ds13l)], ["RM1SC", eq(sR, AX_REF.rm1sc)], ["FIP1C", eq(sF, [13.49, 38.0])], ["FIPS1C", eq(sS, [15.12, 52.39])]];
+      console.log(`[점검 1] 기록값 재현: ${res.map(([n, v]) => `${n} ${v ? "일치" : "불일치"}`).join(" · ")}`);
+      for (const [n, v] of res) if (!v) fails.push(`${n} 재현 불일치`);
+    }
+    const def = mkR23();
+    {
+      const r = runS(def, { ...R23_P0, src: "fip" as const }, cN, null, { lag: 1, detail: true });
+      const d = r.ret.length === fipsRun.ret.length ? Math.max(...r.ret.map((x, k) => Math.abs(x - fipsRun.ret[k]))) : Number.POSITIVE_INFINITY;
+      console.log(`[점검 2] off-switch(FIP 순위표) ↔ FIP1 n=6 위성 일간 최대 차이 ${d.toExponential(2)}(< ${R23_OFF_TOL}, ${r.ret.length}일)`);
+      if (!(d < R23_OFF_TOL)) fails.push("off-switch 재현 불일치");
+    }
+    const days = monthEndIdx.filter((c) => c >= cN);
+    {
+      // 점검 3: 독립 재계산(월 문자열로 날짜를 모아 다시 계산, NR 캐시 안 씀). 월말 20개 × (기본 + 이웃)
+      const sus = r23Sus();
+      const prevMonth = (m: string, k: number): string => { const t = Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1 - k; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
+      const dayCache = new Map<string, number[]>();
+      const indepNr = (s: S, m: string): number => {
+        let ks = dayCache.get(m);
+        if (!ks) { ks = []; for (let k = 1; k < nCal; k++) if (CAL[k].startsWith(m)) ks.push(k); dayCache.set(m, ks); }
+        const flags: number[] = [];
+        for (const k of ks) {
+          const d = CAL[k], i = rowOnB(s, d), j = rowOnB(s, CAL[k - 1]);
+          if (i < 0 || j < 0 || sus.has(`${s.code}|${d}`)) continue;
+          const o = s.open[i], cl = s.close[i], pc = s.close[j];
+          if (!(o > 0) || !(cl > 0) || !(pc > 0) || Math.abs((o - pc) / pc) > (d <= "2015-06-14" ? 0.15 : 0.3) + 0.005) continue;
+          flags.push(o > pc && cl < o ? 1 : 0);
+        }
+        return flags.length >= 15 ? flags.reduce((a, b) => a + b, 0) / flags.length : Number.NaN;
+      };
+      const indepOrder = (c: number, P: R23P): { code: string; x: number }[] => {
+        const rk = rank200(c), m = CAL[c].slice(0, 7), e: { code: string; x: number; r: number }[] = [];
+        for (const s of rk.list) {
+          const cur = indepNr(s, m), hist: number[] = [];
+          for (let k = 1; k <= P.base; k++) { const v = indepNr(s, prevMonth(m, k)); if (Number.isFinite(v)) hist.push(v); }
+          const tot = hist.reduce((a, b) => a + b, 0);
+          if (Number.isFinite(cur) && hist.length >= P.baseMin && tot > 0) e.push({ code: s.code, x: (cur * hist.length) / tot, r: rk.rank.get(s.code) as number });
+        }
+        return e.sort((a, b) => (Math.abs(b.x - a.x) > 1e-12 ? b.x - a.x : a.r - b.r));
+      };
+      const rr = mulberry32(20261222), pick: number[] = [];
+      while (pick.length < 20) { const c = days[Math.floor(rr() * days.length)]; if (!pick.includes(c)) pick.push(c); }
+      pick.sort((a, b) => a - b);
+      const variants: Partial<R23P>[] = [{}, ...R23_NBS.map(([, ch]) => ch)];
+      let bad = 0, nCmp = 0, mx = 0;
+      for (const c of pick) for (const ch of variants) {
+        const P = { ...R23_P0, ...ch }, a = r23Order(c, P), b = indepOrder(c, P);
+        nCmp++;
+        const diff = a.length !== b.length || a.some((x, i) => x !== b[i].code);
+        if (diff) bad++;
+        else for (let i = 0; i < a.length; i++) mx = Math.max(mx, Math.abs(r23Score(h.byCode.get(a[i]) as S, c, P.base, P.baseMin) - b[i].x));
+      }
+      console.log(`[점검 3] 독립 재계산: 월말 ${pick.length}개 × 기본·이웃 ${variants.length}개 = ${nCmp}건 순위표 불일치 ${bad}건 | 점수 최대 차이 ${mx.toExponential(2)}(≤ ${R23_SCORE_TOL}) | 사용한 가격 날짜는 모두 신호일 이하`);
+      if (bad > 0) fails.push(`순위표 독립 재계산 불일치 ${bad}건`);
+      if (!(mx <= R23_SCORE_TOL)) fails.push(`점수 차이 ${mx}`);
+    }
+    {
+      let nShort = 0, wBad = 0, minList = 999, cover = 0, coverN = 0;
+      const byYr = new Map<string, { a: number; b: number }>();
+      for (const c of days) {
+        const order = r23Order(c, R23_P0), tg = def.targets(c, new Set(), R23_P0, 1, true), n = rank200(c).list.length;
+        minList = Math.min(minList, order.length); if (order.length < R23_N) nShort++;
+        cover += order.length; coverN += n;
+        const y = CAL[c].slice(0, 4), e = byYr.get(y) ?? { a: 0, b: 0 }; e.a += order.length; e.b += n; byYr.set(y, e);
+        if (tg.size > R23_N || [...tg.values()].some((v) => Math.abs(v - 1 / R23_N) > 1e-12)) wBad++;
+      }
+      const run = runS(def, R23_P0, cN, null, { lag: 1, detail: true }) as RebalRun, mxPos = Math.max(...run.nPos.map((x, k) => x - (run.nDefer?.[k] ?? 0)));
+      console.log(`[점검 4] 불변식: 신호일 ${days.length}개 중 순위표 ${R23_N}개 미만 ${nShort}개월(최소 길이 ${minList}) · 비중 위반 ${wBad}건 · 보유 최댓값 ${mxPos}(≤ ${R23_N}) · 첫 체결일 ${run.dates[0]}(기대 ${from}) | 점수 계산 가능 비율 ${((cover / coverN) * 100).toFixed(1)}%\n         연도별: ${[...byYr.entries()].map(([y, e]) => `${y} ${((e.a / e.b) * 100).toFixed(0)}%`).join(" ")}`);
+      if (nShort > 0 || wBad > 0 || mxPos > R23_N || run.dates[0] !== from) fails.push("불변식 위반");
+    }
+    {
+      const run = r23Spec(cN, Wx, sigSet).run({ lag: 1, detail: true });
+      console.log(`[점검 5] 엔진 합성: 일수 ${run.dates.length}(${run.dates[0]}~${run.dates[run.dates.length - 1]})`);
+      if (run.dates[0] !== from) fails.push("합성 시작일 불일치");
+      fails.push(...smallAcct2Pre(h, E, cN, r23Hyp, run, rankedOf));
+      const a = simSmallAcct2(mkSa2Ctx(h, E, cN, SM_HYPS.SM2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS });
+      const sa = st({ dates: a.dates, ret: a.ret }, Wx.FULL), same = f2(sa.cagr) === "15.05" && f2(sa.mdd) === "36.18";
+      console.log(`[점검 6] 시뮬레이터 무변경: SM2 1,000만 원 ① 회차 21 기록(15.05 / 36.18)과 ${same ? "일치" : "불일치"}`);
+      if (!same) fails.push("SM2 재현 불일치");
+    }
+    if (fails.length) { console.log(`회차 23 사전 점검 실패 ${fails.length}건: ${fails.join(" | ")}`); throw new Error("회차 23 사전 점검 실패 — 시험하지 않고 중단해 보고한다"); }
+    console.log(`회차 23 사전 점검 통과(성과 수준은 출력하지 않았다) | ${storageLine()} | 외부 요청 0`);
+    return;
+  }
   if (MODE === "r22pre" || MODE === "r22j") {
     const ids = r22Ids();
     const { cN, Wx, from, sigSet } = await r22Setup(ids);
@@ -11235,16 +11390,20 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     const corr = (x: Map<string, number>, y: Map<string, number>): number => { const xs = dd.map((d) => x.get(d) as number), ys = dd.map((d) => y.get(d) as number), mx = avg(xs), my = avg(ys); let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < xs.length; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; } return sxy / Math.sqrt(sxx * syy); };
     console.log(`\n=== [H2] 일간 수익률 상관(공통 ${dd.length}일, ${dd[0]}~) ===\n| | ${ser.map((x) => x.nm).join(" | ")} |\n|---|${ser.map(() => "---").join("|")}|`);
     for (const x of ser) console.log(`| ${x.nm} | ${ser.map((y) => f2(corr(x.m, y.m))).join(" | ")} |`);
-  } else if (MODE === "r22test") {
-    const ids = r22Ids();
-    const { cN, Wx, from, sigSet } = await r22Setup(ids);
-    console.log(`회차 22 시험 설정(queue-20261221b.md, 사전등록 커밋 fd6c265): 데이터: K200P 17건 보정 + 의심 종목-일 0% 처리 ${suspectLog.length}건, 소멸 관례 vbVanishLoss | 첫 신호일 ${CAL[cN]}, 수익률 집계 ${from}~${h.dataEnd} | 구간 ${Wx.NW.map(([n, w]) => `${n} ${w.from}~${w.to === "9999-12-31" ? h.dataEnd : w.to}`).join(" / ")}`);
+  } else if (MODE === "r22test" || MODE === "r23test") {
+    const r23 = MODE === "r23test";
+    const ids: string[] = r23 ? ["TOW1"] : r22Ids();
+    const trialOf = (id: string): number => (r23 ? R23_TRIAL : R22_HYPS[id as R22Id].trial);
+    const specOf = (id: string, c: number, W: Windows, sig: ReadonlySet<string>): CandSpec => (r23 ? r23Spec(c, W, sig) : r22SpecOf(id as R22Id, c, W, sig));
+    const satRunOf = (id: string, c: number): RebalRun => (r23 ? runS(mkR23(), R23_P0, c, null, { lag: 1, detail: true }) : runS(mkR22(id as R22Id), R22_HYPS[id as R22Id].P0, c, null, { lag: 1, detail: true })) as RebalRun;
+    const { cN, Wx, from, sigSet } = await r22Setup([]);
+    console.log(`${r23 ? "회차 23 시험 설정(queue-20261222.md, 사전등록 커밋 d92a06b)" : "회차 22 시험 설정(queue-20261221b.md, 사전등록 커밋 fd6c265)"}: 데이터: K200P 17건 보정 + 의심 종목-일 0% 처리 ${suspectLog.length}건, 소멸 관례 vbVanishLoss | 첫 신호일 ${CAL[cN]}, 수익률 집계 ${from}~${h.dataEnd} | 구간 ${Wx.NW.map(([n, w]) => `${n} ${w.from}~${w.to === "9999-12-31" ? h.dataEnd : w.to}`).join(" / ")}`);
     for (const id of ids) {
       const trial = tn++;
-      if (trial !== R22_HYPS[id].trial) throw new Error(`${id} 시험 번호 ${trial} ≠ 사전등록 ${R22_HYPS[id].trial}(before=${R22_FIRST_TRIAL}과 전체 순서 필요) — 중단`);
+      if (trial !== trialOf(id)) throw new Error(`${id} 시험 번호 ${trial} ≠ 사전등록 ${trialOf(id)}(before와 전체 순서 필요) — 중단`);
       trialNums.push(trial);
       console.log(`\n연속 평가(${id}, 시험 ${trial})`);
-      verdicts.push(evaluate(h, Wx, r22SpecOf(id, cN, Wx, sigSet)));
+      verdicts.push(evaluate(h, Wx, specOf(id, cN, Wx, sigSet)));
     }
     const d13 = d13Of("LV1", cN, Wx), rmc = rm1scOf(cN, Wx), fip1c = E.fip1cOf(cN, Wx);
     const fipsP = { n: R22_N, keepRank: R22_N * R22_KEEP_MULT, a: FIP1_P0.a, minA: FIP1_P0.minA };
@@ -11262,7 +11421,7 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     for (const x of ser) console.log(`| ${x.nm} | ${ser.map((y) => f2(corr(x.m, y.m))).join(" | ")} |`);
     // 멈춤 조건 ⓒ: 위성끼리의 일간 상관(FIP1·RM1S·DS13L 위성 합성; 참고로 FIPS1 위성)
     const refs = [...satRefs(cN, Wx), { nm: "FIPS1위성", run: fipsRun }];
-    for (const id of ids) console.log(satCorrLine(id, runS(mkR22(id), R22_HYPS[id].P0, cN, null, { lag: 1, detail: true }), refs, from).line);
+    for (const id of ids) console.log(satCorrLine(id, satRunOf(id, cN), refs, from).line);
     // 정보용: 월 보유 업종 수·위성 내 평균 쌍상관·최악 종목 1개가 계좌에 준 손실(근사)
     const days = monthEndIdx.filter((c) => c >= cN), coreTrades = coreOf(2, undefined, 1, {}).run.trades.filter((t) => CAL[t.exitC] >= from);
     const infoOf = (nm: string, sat: RebalRun): string => {
@@ -11286,8 +11445,8 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     console.log(`\n=== [R22-INFO] 위성 월말 보유(체결 후) 평균 종목 수 · 업종 수(PIT 복원, 업종 없음은 각각 1) · 종목 간 평균 쌍상관(직전 ${R22_CORR_WIN}거래일) · 종목별 누적 기여 손익 최솟값 · 단일 거래 최악(근사: 거래 손익 × 슬리브 몫, 계좌 대비 %p, 코어 포함) ===\n| 위성 | 평균 종목 수 | 업종 수 | 평균 쌍상관 | 최악 종목(누적) | 최악 거래 |\n|---|---|---|---|---|---|`);
     console.log(infoOf("FIP1(30종목)", runS(E.FIP1, FIP1_P0, cN, null, { lag: 1, detail: true }) as RebalRun));
     console.log(infoOf("FIPS1(6종목)", fipsRun as RebalRun));
-    for (const id of ids) console.log(infoOf(id, runS(mkR22(id), R22_HYPS[id].P0, cN, null, { lag: 1, detail: true }) as RebalRun));
-    console.log(`\n관문 I: ${ids.map((id) => (R22_GATE_I_UNKNOWN[id] ? `${id} 미확인(${R22_GATE_I_UNKNOWN[id]})` : `${id} 계산 가능(가격만; 구현은 A~H 통과 시에만 — 이번엔 A~H 탈락이라 실행하지 않음)`)).join(" | ")} | ${storageLine()} | 외부 요청 0`);
+    for (const id of ids) console.log(infoOf(id, satRunOf(id, cN)));
+    console.log(`\n관문 I: ${ids.map((id) => (r23 ? `${id} 계산 불가 → 미확인(2001~2010 자료에 시가 없음)` : R22_GATE_I_UNKNOWN[id] ? `${id} 미확인(${R22_GATE_I_UNKNOWN[id]})` : `${id} 계산 가능(가격만; 구현은 A~H 통과 시에만 — 이번엔 A~H 탈락이라 실행하지 않음)`)).join(" | ")} | ${storageLine()} | 외부 요청 0`);
   } else if (MODE === "mtax") {
     // 다중 검정 보정 연구(정보용, 2026-12-14 사용자 지시, 시험 번호 없음): 자동 회차 1~13(시험 355~512) 가설을 axtest와 같은 명세(axPrep → mkAX → mkS·mkC, 월말 sigSet)로
     // 다시 만들어 evaluate의 계열 저장 모드로 일간 수익 계열만 적는다. 정의·데이터·시드 변경 없음.

@@ -7003,7 +7003,8 @@ async function main(): Promise<void> {
     if (P.src === "fip") L = E.fipList(c, P).map((x) => x.code);
     else {
       const rk = rank200(c);
-      L = rk.list.map((s) => ({ code: s.code, x: r23Score(s, c, P.base, P.baseMin), r: rk.rank.get(s.code) as number })).filter((z) => Number.isFinite(z.x)).sort((a, b) => b.x - a.x || a.r - b.r).map((z) => z.code);
+      L = rk.list.map((s) => ({ code: s.code, x: r23Score(s, c, P.base, P.baseMin), r: rk.rank.get(s.code) as number }))// 수학적으로 같은 점수(빈도의 비)가 부동소수 오차로 갈리지 않게 1e-9 단위로 반올림해 비교(같으면 시총 순위, 사전등록 정의)
+        .filter((z) => Number.isFinite(z.x)).sort((a, b) => Math.round(b.x * 1e9) - Math.round(a.x * 1e9) || a.r - b.r).map((z) => z.code);
     }
     return ok ? L.filter(ok) : L;
   };

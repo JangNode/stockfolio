@@ -15,7 +15,8 @@ def cut(b, key, n=900):
 
 for key in ("520", "450"):
     b = text(get(f"https://www.ftc.go.kr/www/contents.do?key={key}"))
-    print(f"=== 저작권 정책 key={key} ===\n", cut(b, "저작권", 0), "\n", b[b.find("저작권 정책") + 3000: b.find("저작권 정책") + 5200] if key == "520" else cut(b, "서면", 700))
+    ms = [m.start() for m in re.finditer(r"저작재산권|서면|공공누리|사전 별도 협의", b)]
+    print(f"=== 저작권 정책 key={key} ({len(b)}자) ===\n", b[max(0, ms[0] - 300): ms[0] + 1600] if ms else "(관련 문구 없음)")
     for m in list(re.finditer(r"자동|크롤|로봇|수집", b))[:5]:
         print("  …", b[max(0, m.start() - 120): m.start() + 200])
     time.sleep(1)
@@ -34,14 +35,13 @@ for kw in ("상호출자제한기업집단 지정", "공시대상기업집단", 
 for sn, title, _ in sorted(seen, key=lambda x: int(x[0]))[:60]:
     print(f"  {sn} {title[:80]}")
 
-annual = [x for x in sorted(seen, key=lambda x: int(x[0])) if re.search(r"(20\d\d|올해).{0,40}(지정)", x[1]) and "집단" in x[1]]
-for sn, title, href in (annual[:2] + annual[-2:]):
-    t = get(urllib.parse.urljoin("https://www.ftc.go.kr/www/", href))
+for sn in ("39722", "40748", "41915", "42416"):
+    t = get(f"https://www.ftc.go.kr/www/selectBbsNttView.do?key=12&bordCd=3&nttSn={sn}")
     b = text(t)
-    files = [text(x) for x in re.findall(r"<a[^>]*download[^>]*>(.*?)</a>", t, re.S | re.I)]
-    names = sorted(set(re.findall(r"[^<>\"'\n]{2,80}\.(?:hwpx?|pdf|xlsx?|zip)", t)))
-    print(f"=== 게시물 {sn} {title[:70]} ===")
-    print("  등록일:", cut(b, "등록일", 30)[100:160])
-    print("  공공누리:", cut(b, "공공누리", 200))
-    print("  첨부 이름:", [html.unescape(n).strip()[-80:] for n in names][:12], files[:6])
+    print(f"=== 게시물 {sn} ===")
+    print("  머리:", cut(b, "지정", 200)[:300])
+    print("  공공누리:", [b[max(0, m.start() - 40): m.start() + 120] for m in re.finditer(r"공공누리", b)][:3])
+    links = re.findall(r'<a[^>]*href="([^"]*(?:[Dd]ownload)[^"]*)"[^>]*>(.*?)</a>', t, re.S)
+    print("  첨부:", [(html.unescape(h)[-60:], text(x)[:80]) for h, x in links][:12])
+    print("  파일 이름:", sorted(set(n.strip()[-90:] for n in re.findall(r"[^<>\"'\n=]{2,90}\.(?:hwpx?|pdf|xlsx?|zip)", html.unescape(t))))[:12])
     time.sleep(1)

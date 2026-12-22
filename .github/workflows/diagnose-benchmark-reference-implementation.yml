@@ -1422,6 +1422,7 @@ jobs:
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'r26probe' }}
         run: npx tsx --conditions=react-server scripts/probe-r26.ts
         env:
+          R26_PART: ${{ inputs.ids }}
           NODE_OPTIONS: --max-old-space-size=12288
           PARQUET_CACHE_FROZEN: "1"
           RESEARCH_DATA_END: "2026-10-26"

@@ -1,23 +1,26 @@
 /**
  * [임시 연구 — 병합 금지] 자율 회차 2: 위키백과 조회수 자료 점검(PROTOCOL §9-8 ③, 기준 docs/research/wiki-attention-probe.md, 결과 보기 전 고정).
- * 호출: Wikimedia 공개 API만(키·로그인 없음), 요청 간격 2초. 저장 없음, DB 쓰기 0.
+ * 호출: Wikimedia 공개 API만(키·로그인 없음). 저장: Storage research/wiki/probe.json(대응표·받은 조회수, 다시 요청하지 않기 위한 것), DB 쓰기 0.
+ * 2026-12-22 첫 실행은 조회수 API의 HTTP 429로 중단(W5 미확인) → §9-9에 따라 24시간 뒤 1회 재시도. 조회수 요청 간격 10초, 429의 Retry-After를 지킨다.
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { uploadBuf } from "@/lib/nBookStore";
 import { loadHarness, loadK200P, selectAll, SNAP_END } from "./researchHarness";
 
 const UA = "research-probe/0.1 (academic research)";
-const GAP_MS = 2000, SEED = 20261222, FROM = "2015-08-01", W5_FROM = "2016-08-01", SAMPLE = 100;
+const GAP_MS = 2000, VIEW_GAP_MS = 10_000, SEED = 20261222, FROM = "2015-08-01", W5_FROM = "2016-08-01", SAMPLE = 100;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 let calls = 0, last = 0, netFail = 0;
 /** 반환 null = 404(자료 없음). 그 밖의 실패는 3회 연속이면 중단. */
 async function get(url: string): Promise<string | null> {
   for (let a = 1; a <= 2; a++) {
-    const wait = last + GAP_MS - Date.now();
+    const wait = last + (url.includes("/metrics/pageviews/") ? VIEW_GAP_MS : GAP_MS) - Date.now();
     if (wait > 0) await sleep(wait);
     last = Date.now(); calls++;
     try {
       const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json,text/html" }, signal: AbortSignal.timeout(60_000) });
       if (r.status === 404) { netFail = 0; return null; }
+      if (r.status === 429) { const s = Number(r.headers.get("retry-after") ?? 0); console.log(`  (429, Retry-After ${s}초)`); if (s > 0 && s <= 600) await sleep(s * 1000); }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       netFail = 0;
       return await r.text();
@@ -126,14 +129,19 @@ async function main(): Promise<void> {
   const nRd = pick.reduce((a, c) => a + (redirects.get(map.get(c)!.title)?.length ?? 0), 0);
   console.log(`표본 ${pick.length}개 문서, 넘겨주기 ${nRd}개`);
   const have = new Map<string, Set<string>>();
+  const raw: Record<string, unknown> = {};
+  const save = (): Promise<void> => uploadBuf("research/wiki/probe.json", Buffer.from(JSON.stringify({ map: [...map], redirects: [...redirects], views: raw })));
+  await save();
   for (const c of pick) {
     const main = map.get(c)!.title, s = new Set<string>();
     for (const t of [main, ...(redirects.get(main) ?? [])]) {
       const u = await get(`https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/ko.wikipedia/all-access/user/${encodeURIComponent(t.replace(/ /g, "_"))}/monthly/2015070100/2026110100`);
       // 문서 생성 판정은 현재 제목과 넘겨주기 제목의 조회 기록이 있는 첫 달(생성 전에는 기록이 없거나 아주 적다).
+      raw[t] = JSON.parse(u ?? "{}");
       for (const it of (JSON.parse(u ?? "{}") as { items?: { timestamp: string; views: number }[] }).items ?? []) if (it.views > 0) s.add(`${it.timestamp.slice(0, 4)}-${it.timestamp.slice(4, 6)}`);
     }
     have.set(c, s);
+    await save();
   }
   const smS = sm.filter((x) => x.d >= W5_FROM && have.has(x.code));
   const ok = smS.filter((x) => { const s = have.get(x.code)!, ym = x.d.slice(0, 7); for (let k = 0; k < 12; k++) if (!s.has(ymAdd(ym, -k))) return false; return true; });

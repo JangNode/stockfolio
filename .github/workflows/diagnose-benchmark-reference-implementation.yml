@@ -1483,7 +1483,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
 
-      - name: 자율 회차 2 위키백과 조회수 점검 (which=vequity, only=wikiprobe; Wikimedia 공개 API, 요청 간격 2초, 저장 없음)
+      - name: 자율 회차 2 위키백과 조회수 점검 (which=vequity, only=wikiprobe; Wikimedia 공개 API, 조회수 요청 간격 10초, Storage research/wiki에 받은 자료 저장)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'wikiprobe' }}
         run: npx tsx --conditions=react-server scripts/probe-wiki.ts
         env:

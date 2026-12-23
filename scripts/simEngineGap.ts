@@ -57,7 +57,8 @@ export function simEngineGap<P>(x: { h: Harness; E: Eng; k200p: Parameters<typeo
     const ctx: Sa2Ctx = {
       ...c0, env: { ...c0.env, stockBuyMult: k.stockBuyMult, sellRate: k.sellRate, baseSlip: k.baseSlip },
       slipOf: k.slip ? c0.slipOf : () => 0, coreW: only === "core" ? 1 : only === "sat" ? 0 : c0.coreW,
-      fip: only === "core" ? undefined : { ...fip, slipOf: k.slip ? fip.slipOf : () => 0, w: only === "sat" ? 1 : fip.w },
+      // 코어만 돌릴 때도 월 체결(첫 매수 포함)이 있어야 하므로 위성 몫을 0으로 두고 월 신호는 유지한다.
+      fip: { ...fip, slipOf: k.slip ? fip.slipOf : () => 0, w: only === "core" ? 0 : only === "sat" ? 1 : fip.w },
     };
     const r = simSmallAcct2(ctx, { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS, coreMcap });
     return { dates: r.dates, ret: r.ret };

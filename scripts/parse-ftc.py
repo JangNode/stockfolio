@@ -85,7 +85,17 @@ for path in sorted(glob.glob("/tmp/ftc/files/*")):
     if year == 2015: rows, decl = parse_2015(path)
     else:
         tbs = list(cf.tables(str(year), open(path, "rb").read()))
-        if year in (2016, 2017): rows, decl = parse_hwp_paren([r[0] for r in tbs[0][1]])
+        if year in (2016, 2017):
+            L = [r[0].strip() for r in tbs[0][1]]
+            marks = [i for i, l in enumerate(L) if "소속회사명(법인등록번호)" in sq(l)]
+            heads = [i for i, l in enumerate(L) if "계열회사" in l and "현황" in l]
+            print(f"    [디버그] 줄 {len(L)} 표식 {marks} 현황 제목 {[(i, L[i][:40]) for i in heads]}")
+            for i in marks[:2] + marks[-1:]: print(f"    [디버그 {i}] " + " / ".join(x[:30] for x in L[max(0, i - 6):i + 12]))
+            idl = [i for i, l in enumerate(L) if ID.search(l)]
+            print(f"    [디버그] 번호 있는 줄 {len(idl)}: 처음 {idl[:3]} 끝 {idl[-3:]}")
+            trip = [(i, L[i], L[i + 1], L[i + 2]) for i in range(len(L) - 2) if re.fullmatch(r"\d{1,2}", L[i]) and re.fullmatch(r"\d{1,3}", L[i + 2]) and L[i + 1] and not re.search(r"[\d(□,]", L[i + 1])]
+            print(f"    [디버그] 머리 후보 {len(trip)}: " + " ".join(f"{t[0]}:{t[1]}.{t[2]}={t[3]}" for t in trip))
+            rows, decl = parse_hwp_paren(L)
         elif year == 2018: rows, decl = parse_2018([r[0] for r in tbs[0][1]])
         else: rows, decl = parse_xlsx(tbs)
     cnt = {}

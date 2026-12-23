@@ -39,11 +39,13 @@ def parse_hwp_paren(lines):
             rows.append((grp, name, m.group(1) + m.group(2)))
         buf = ""
     L = [l.strip() for l in lines]
-    while i < len(L):
-        if re.fullmatch(r"\d{1,2}", L[i]) and i + 2 < len(L) and re.fullmatch(r"\d{1,3}", L[i + 2]) and L[i + 1] and not re.search(r"[\d(□,]", L[i + 1]):
+    end = max(j for j, l in enumerate(L) if ID.search(l)) + 1  # 목록 뒤의 다른 표(전년 값)가 선언 수를 덮지 않게 마지막 번호 줄까지만 읽는다
+    while i < end:
+        if re.fullmatch(r"\d{1,2}", L[i]) and i + 2 < len(L) and re.fullmatch(r"\d{1,3}", L[i + 2]) and L[i + 1] and not L[i + 1].startswith("□") and not ID.search(L[i + 1]) and not re.fullmatch(r"[\d,.\s\-]+", L[i + 1]):
             flush(); grp = sq(L[i + 1]); decl[grp] = int(L[i + 2]); i += 3; continue
-        if grp and not L[i].startswith("□"): buf += L[i]
-        elif grp: flush()
+        if grp:
+            if L[i].startswith("□"): flush(); buf = re.sub(r"^□[^:：]*[:：]\s*\d*", "", L[i])
+            else: buf += L[i]
         i += 1
     flush()
     return rows, decl
@@ -85,17 +87,7 @@ for path in sorted(glob.glob("/tmp/ftc/files/*")):
     if year == 2015: rows, decl = parse_2015(path)
     else:
         tbs = list(cf.tables(str(year), open(path, "rb").read()))
-        if year in (2016, 2017):
-            L = [r[0].strip() for r in tbs[0][1]]
-            marks = [i for i, l in enumerate(L) if "소속회사명(법인등록번호)" in sq(l)]
-            heads = [i for i, l in enumerate(L) if "계열회사" in l and "현황" in l]
-            print(f"    [디버그] 줄 {len(L)} 표식 {marks} 현황 제목 {[(i, L[i][:40]) for i in heads]}")
-            for i in marks[:2] + marks[-1:]: print(f"    [디버그 {i}] " + " / ".join(x[:30] for x in L[max(0, i - 6):i + 12]))
-            idl = [i for i, l in enumerate(L) if ID.search(l)]
-            print(f"    [디버그] 번호 있는 줄 {len(idl)}: 처음 {idl[:3]} 끝 {idl[-3:]}")
-            trip = [(i, L[i], L[i + 1], L[i + 2]) for i in range(len(L) - 2) if re.fullmatch(r"\d{1,2}", L[i]) and re.fullmatch(r"\d{1,3}", L[i + 2]) and L[i + 1] and not re.search(r"[\d(□,]", L[i + 1])]
-            print(f"    [디버그] 머리 후보 {len(trip)}: " + " ".join(f"{t[0]}:{t[1]}.{t[2]}={t[3]}" for t in trip))
-            rows, decl = parse_hwp_paren(L)
+        if year in (2016, 2017): rows, decl = parse_hwp_paren([r[0] for r in tbs[0][1]])
         elif year == 2018: rows, decl = parse_2018([r[0] for r in tbs[0][1]])
         else: rows, decl = parse_xlsx(tbs)
     cnt = {}
@@ -105,5 +97,10 @@ for path in sorted(glob.glob("/tmp/ftc/files/*")):
     ids = len({j for _, _, j in rows}); noname = sum(1 for _, n, _ in rows if not n or len(n) > 60)
     print(f"    행 {len(rows)} · 고유 법인등록번호 {ids} · 집단 {len(cnt)} (선언 {len(decl)}, 선언 합 {sum(decl.values())}) · 선언과 다른 집단 {len(bad)} {dict(list(bad.items())[:12])} · 선언 없는 집단 {extra[:8]} · 이름 이상 {noname}")
     print("    예:", rows[:2], rows[-2:])
+    if bad and year in (2016, 2017):
+        L = [r[0].strip() for r in tbs[0][1]]
+        for g in list(bad)[:3]:
+            i = max(j for j, l in enumerate(L) if sq(l) == g)
+            print(f"    [다름 {g}] " + " / ".join(x[:400] for x in L[i - 1:i + 10]))
     out[year] = rows
 json.dump(out, open("/tmp/ftc/parsed.json", "w", encoding="utf-8"), ensure_ascii=False)

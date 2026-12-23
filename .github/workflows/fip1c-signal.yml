@@ -50,11 +50,28 @@ jobs:
           restore-keys: |
             parquet-v1-${{ runner.os }}-
 
+      - name: DB 상태 조회 (관리 API, SELECT만)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -uo pipefail
+          API="https://api.supabase.com/v1/projects/yxknesiiwhtjpgbwvggp/database/query"
+          P() { echo "--- $1"; jq -n --arg q "$2" '{query: $q}' | curl -sS -X POST "$API" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d @- | jq -c 'if type=="array" then .[] else . end'; }
+          P "cron.job" "select jobid, jobname, schedule, active from cron.job where jobname ilike '%fip1c%' or jobname ilike '%market-regime%' or jobname ilike '%sm3%' order by jobid"
+          P "cron 최근 실행" "select j.jobname, d.status, d.start_time from cron.job j join lateral (select status, start_time from cron.job_run_details x where x.jobid = j.jobid order by start_time desc limit 3) d on true where j.jobname ilike '%fip1c%' or j.jobname ilike '%market-regime%' order by 1, 3 desc"
+          P "PAT 존재 여부" "select count(*) as n from vault.decrypted_secrets where name = 'GITHUB_ACTIONS_PAT' and decrypted_secret is not null"
+          P "거래일 달력 12-28~1-06" "select trade_date::text as d, is_open from public.krx_trading_calendar where trade_date between '2026-12-28' and '2027-01-06' order by trade_date"
+          P "FIP1C 신호 예약 판정" "select d::text, public.fip1c_should_dispatch(d) as dispatch from unnest(array['2026-12-30','2026-12-31','2027-01-01','2027-01-04','2027-01-05']::date[]) as d"
+          P "계좌" "select p.style, p.initial_capital, p.cash, (select count(*) from public.paper_trades t where t.portfolio_id = p.id) as trades, (select count(*) from public.paper_positions x where x.portfolio_id = p.id) as positions, (select count(*) from public.paper_daily_snapshots s where s.portfolio_id = p.id) as snapshots from public.paper_portfolios p where p.style in ('fip1c','sm3')"
+          P "sm3_state 행" "select count(*) as n from public.sm3_state"
+          P "fip1c_signals" "select signal_date::text, exec_date::text, computed_at from public.fip1c_signals order by signal_date"
+          P "배치 상태" "select source, last_attempt_at, last_success_at, last_error from public.schedule_scrape_status where source ilike '%FIP1C%' or source = 'SM3'"
+
       - name: Compute FIP1C monthly signal
         run: npm run fip1c:signal
         env:
           NODE_OPTIONS: --max-old-space-size=12288
-          FIP1C_SIGNAL_DATE: ${{ inputs.signal_date }}
+          FIP1C_VERIFY_DATES: "2026-11-30"
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

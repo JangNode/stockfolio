@@ -1,7 +1,7 @@
 {
   "label": "모멘텀 집중 추종형",
-  "rationale": "지난 재생성(12/21, #529) 이후 SM3 소액 관찰 계좌가 추가됐지만(#530~#531), FIP1C와 같은 패턴의 별도 고정 계좌라 PAPER_STYLE_ORDER·source_rule_types와 무관합니다. 주간 백테스트도 12/21 배치(ma_cross CAGR +8.2%·peg_lynch +7.6%)가 최신이며 다음 재계산은 12/28(월)입니다. 새로운 판단 근거가 없어 공격형은 ma_cross+peg_lynch 구성과 기존 조건(5종목, 회당 30%, 손절 12%·익절 30%, 진입 -2%~37%, 후보 풀 10개)을 그대로 유지합니다.",
-  "generated_at": "2026-12-22T05:11:00Z",
+  "rationale": "지난 재생성(12/22, #532) 이후 새 커밋이 없고, 전략 관련 소스도 변경이 없습니다. 주간 백테스트는 여전히 12/21 배치(ma_cross CAGR +8.2%·peg_lynch +7.6%)가 최신이며 다음 재계산은 12/28(월)입니다. 새로운 판단 근거가 없어 공격형은 ma_cross+peg_lynch 구성과 기존 조건(5종목, 회당 30%, 손절 12%·익절 30%, 진입 -2%~37%, 후보 풀 10개)을 그대로 유지합니다.",
+  "generated_at": "2026-12-23T05:11:00Z",
   "entry_conditions": {
     "source_rule_types": ["ma_cross", "peg_lynch"],
     "min_signal_return_pct": -2,

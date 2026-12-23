@@ -43,6 +43,8 @@ export interface Sa2Opts {
   /** 기준 실행용: 코어에 매수 가능 조건을 적용하지 않는다(소수 주 가정의 "정확 비중" 기준). */
   coreFree?: boolean;
   snapDays?: ReadonlySet<number>; holdLimit?: number;
+  /** 월 신호 체결 때 코어 안 비중의 기준(sim-engine-gap.md §3 4a·§4). "event"(기본, 기존 동작) = 마지막 코어 교체 신호일 시총. "signal" = 그 달 신호일 시총(문서 정의, 결함 수정 옵션). "drift" = 현재 평가액 비율(차이 분해용, 시험·판정에 쓰지 않는다). */
+  coreMcap?: "event" | "signal" | "drift";
   /** 포워드 기록·앱 대조용(회차 21 이후 추가, 시뮬레이션에는 영향 없음): true면 주문 로그·손절 로그·LV 변동성 배율 로그를 남긴다. */
   log?: boolean;
 }
@@ -220,7 +222,15 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
       }
       if (mx) {
         pendM.delete(c);
-        if (x.coreW > 0) { const sumMc = coreSet.reduce((a, code) => a + (coreMc.get(code) ?? 0), 0); for (const code of coreSet) want.set(kOf("core", code), (x.coreW * V * (coreMc.get(code) ?? 0)) / sumMc); }
+        if (x.coreW > 0) {
+          let mcM = coreMc;
+          if (o.coreMcap === "signal" || (o.coreMcap === "drift" && !coreEv)) {
+            const alt = new Map(coreSet.map((code) => { const p = pos.get(kOf("core", code)); return [code, o.coreMcap === "signal" ? x.mcapNear(x.stockOf(code) as S, mx.sigC) : p ? val(p) : Number.NaN] as [string, number]; }));
+            if ([...alt.values()].every((v) => Number.isFinite(v) && v > 0)) mcM = alt;
+          }
+          const sumMc = coreSet.reduce((a, code) => a + (mcM.get(code) ?? 0), 0);
+          for (const code of coreSet) want.set(kOf("core", code), (x.coreW * V * (mcM.get(code) ?? 0)) / sumMc);
+        }
         if (x.fip) for (const code of mx.codes) { want.set(kOf("fip", code), (x.fip.w * V) / x.fip.n); if (!pos.has(kOf("fip", code))) sigRef.set(kOf("fip", code), mx.sigC); }
         for (const [k, p] of pos) if (p.role !== "lv" && !want.has(k)) want.set(k, 0);
         out.coreAtMonth.set(c, [...coreSet].sort().join(","));

@@ -5,7 +5,7 @@
 import type { makeDs13Engine } from "@/lib/ds13Engine";
 import type { Harness, S, Win } from "@/scripts/researchHarness";
 import type { SimEnv } from "@/lib/slotSim";
-import { simSmallAcct2, type Sa2Ctx, type Sa2Run } from "@/lib/smallAcctSim2";
+import { simSmallAcct2, type Sa2Ctx, type Sa2Opts, type Sa2Run } from "@/lib/smallAcctSim2";
 import { SA_ACCOUNTS, SA_REQUIRED_ACCOUNT, SA_BUYABLE_FRAC, SA_MAX_STOCKS, SA_CORE_N, SA_J_MAX_AVG_ERR_PP, SA_J_MAX_ZERO_PER_MONTH, SA_J_MAX_CAGR_GAP_PP } from "@/lib/smallAcctConfig";
 import { SM_REPRO_MIN_CORR, SM_REPRO_MAX_CAGR_PP, SM_REPRO_MAX_MDD_PP, type SmHyp } from "@/lib/autoRound21Config";
 import { CS_SWAP_CONFIRM_DAYS, CS_RANK_DEPTH } from "@/lib/coreSatelliteConfig";
@@ -68,7 +68,7 @@ const rowOn = (s: S, d: string): number => { const r = rowLE(s, d); return r >= 
 type StFn = (o: DR, w: Win) => { cagr: number; mdd: number };
 
 /** 사전 점검(성과 수준은 출력하지 않는다): queue-small.md §5-7. 실패 사유 목록을 돌려준다. */
-export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun: DR, rankedOf?: RankedOf): string[] {
+export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun: DR, rankedOf?: RankedOf, so: Pick<Sa2Opts, "coreMcap"> = {}): string[] {
   const fails: string[] = [], CAL = h.CAL, st = h.st as StFn;
   const hi = SA_REQUIRED_ACCOUNT, lo = SA_ACCOUNTS[0];
   const FULL: Win = { from: CAL[cS + 1], to: "9999-12-31" };
@@ -77,9 +77,9 @@ export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun:
   const snapDays = new Set(days);
   const ctx = (): Sa2Ctx => mkSa2Ctx(h, E, cS, hy, rankedOf);
   const runs: { nm: string; acc: number; lot: boolean; buyable: boolean; frac: boolean; r: Sa2Run }[] = [];
-  for (const acc of [lo, hi]) runs.push({ nm: "1주·매수가능", acc, lot: true, buyable: true, frac: false, r: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, snapDays, holdLimit: SA_MAX_STOCKS }) });
-  runs.push({ nm: "정확·무제약", acc: hi, lot: false, buyable: false, frac: false, r: simSmallAcct2(ctx(), { account: hi, lot: false, buyable: false, snapDays, holdLimit: SA_MAX_STOCKS }) });
-  for (const acc of [lo, hi]) runs.push({ nm: "코어소수주", acc, lot: true, buyable: true, frac: true, r: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, fracCore: true, snapDays, holdLimit: SA_MAX_STOCKS }) });
+  for (const acc of [lo, hi]) runs.push({ nm: "1주·매수가능", acc, lot: true, buyable: true, frac: false, r: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, snapDays, holdLimit: SA_MAX_STOCKS, ...so }) });
+  runs.push({ nm: "정확·무제약", acc: hi, lot: false, buyable: false, frac: false, r: simSmallAcct2(ctx(), { account: hi, lot: false, buyable: false, snapDays, holdLimit: SA_MAX_STOCKS, ...so }) });
+  for (const acc of [lo, hi]) runs.push({ nm: "코어소수주", acc, lot: true, buyable: true, frac: true, r: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, fracCore: true, snapDays, holdLimit: SA_MAX_STOCKS, ...so }) });
   // ① 현금·종목 수
   for (const x of runs) {
     const tol = -1e-6 * x.acc;
@@ -156,16 +156,17 @@ export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun:
   return fails;
 }
 
-export interface J2In { h: Harness; E: Eng; cS: number; FULL: Win; NW: readonly (readonly [string, Win])[]; hy: SmHyp; engRun: DR; info: { nm: string; run: DR }[]; bh: DR; engStops: { fip: number; lv: number }; rankedOf?: RankedOf }
+export interface J2In { h: Harness; E: Eng; cS: number; FULL: Win; NW: readonly (readonly [string, Win])[]; hy: SmHyp; engRun: DR; info: { nm: string; run: DR }[]; bh: DR; engStops: { fip: number; lv: number }; rankedOf?: RankedOf; /** 시뮬레이터 옵션(기본 없음 = 기존 동작) */ simOpts?: Pick<Sa2Opts, "coreMcap"> }
 
 /** 관문 J·정보용 측정(queue-small.md §3·§6). 표를 출력하고 1,000만 원 필수(①) 통과 여부를 돌려준다. */
 export function smallAcct2J(inp: J2In): { ok1: boolean; ok2: boolean } {
+  const so = inp.simOpts ?? {};
   const { h, E, cS, FULL, hy } = inp, st = h.st as StFn, CAL = h.CAL;
   const sf = (r: { dates: string[]; ret: number[] }, w: Win) => st({ dates: r.dates, ret: r.ret }, w);
   const ctx = (): Sa2Ctx => mkSa2Ctx(h, E, cS, hy, inp.rankedOf);
   const yrs = (r: Sa2Run): number => r.dates.length / 252;
   console.log(`\n=== 관문 J — ${hy.id}(${hy.trial}; 소액 시뮬레이터 2판, 시작 ${CAL[cS + 1]}~${h.dataEnd}) ===`);
-  const U = simSmallAcct2(ctx(), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS });
+  const U = simSmallAcct2(ctx(), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS, ...so });
   const su = sf(U, FULL), seng = sf(inp.engRun, FULL);
   console.log(`U(정확 비중·매수 가능 조건 미적용·한 계좌): CAGR ${f2(su.cagr)} / MDD ${f2(su.mdd)} | 엔진 A~H ${f2(seng.cagr)} / ${f2(seng.mdd)}(부계좌 합성, 이동 비용 0.25%) | 평균 보유 ${(U.holdDaySum / U.holdDays).toFixed(2)}종목 · 연 회전율 ${((U.tradedSum / yrs(U)) * 100).toFixed(1)}% · 월 주문 ${(U.orders / (yrs(U) * 12)).toFixed(1)}건 · 손절 FIP ${U.stopsFip}·LV ${U.stopsLv}건`);
   let ok1 = false, ok2 = false;
@@ -173,11 +174,11 @@ export function smallAcct2J(inp: J2In): { ok1: boolean; ok2: boolean } {
   const head = `| 계좌 | 오차 %p (≤${SA_J_MAX_AVG_ERR_PP}) | 0주 월평균 (≤${SA_J_MAX_ZERO_PER_MONTH}) | CAGR / MDD | 비교 기준 CAGR / MDD | CAGR 차이 %p (≥ −${SA_J_MAX_CAGR_GAP_PP}) | J | 월 주문 | 연 회전율 % | 손절 FIP / LV | 평균 보유 | 비용 합계 % | 코어 구성이 U와 다른 달 % |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|`;
   for (const acc of SA_ACCOUNTS) rows.push({
     acc,
-    L: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS }),
-    Ea: simSmallAcct2(ctx(), { account: acc, lot: false, buyable: true, holdLimit: SA_MAX_STOCKS }),
-    F: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, fracCore: true, holdLimit: SA_MAX_STOCKS }),
-    X: simSmallAcct2(ctx(), { account: acc, lot: false, buyable: true, coreFree: true, holdLimit: SA_MAX_STOCKS }),
-    Fc: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, fracCore: true, fracClose: true, holdLimit: SA_MAX_STOCKS }),
+    L: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, ...so }),
+    Ea: simSmallAcct2(ctx(), { account: acc, lot: false, buyable: true, holdLimit: SA_MAX_STOCKS, ...so }),
+    F: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, fracCore: true, holdLimit: SA_MAX_STOCKS, ...so }),
+    X: simSmallAcct2(ctx(), { account: acc, lot: false, buyable: true, coreFree: true, holdLimit: SA_MAX_STOCKS, ...so }),
+    Fc: simSmallAcct2(ctx(), { account: acc, lot: true, buyable: true, fracCore: true, fracClose: true, holdLimit: SA_MAX_STOCKS, ...so }),
   });
   const line = (acc: number, r: Sa2Run, ref: Sa2Run, req: boolean): { text: string; pass: boolean } => {
     const sl = sf(r, FULL), se = sf(ref, FULL), err = r.errSum / r.errN, zero = r.zeroSum / r.zeroExecs, gap = sl.cagr - se.cagr;

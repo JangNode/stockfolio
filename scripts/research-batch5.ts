@@ -36,7 +36,8 @@ import { AX20_HYPS } from "@/lib/autoRound20Config";
 import { smallAcctPre, smallAcctJ } from "@/scripts/smallAcct";
 import { smallAcct2Pre, smallAcct2J, mkSa2Ctx, type RankedOf } from "@/scripts/smallAcct2";
 import { simSmallAcct2 } from "@/lib/smallAcctSim2";
-import { SA_REQUIRED_ACCOUNT, SA_MAX_STOCKS } from "@/lib/smallAcctConfig";
+import { simEngineGap } from "@/scripts/simEngineGap";
+import { SA_REQUIRED_ACCOUNT, SA_MAX_STOCKS, SA_ACCOUNTS, SA_J_MAX_AVG_ERR_PP, SA_J_MAX_ZERO_PER_MONTH, SA_J_MAX_CAGR_GAP_PP } from "@/lib/smallAcctConfig";
 import { R22_IDS, R22_HYPS, R22_N, R22_KEEP_MULT, R22_FIRST_TRIAL, R22_CXF_REFS, R22_CORR_WIN, R22_CORR_MIN, R22_CORR_TOL, R22_OFF_TOL, R22_SECTOR_MIN_COVER, R22_GATE_I_UNKNOWN, type R22Id, type R22P } from "@/lib/autoRound22Config";
 import { R23_TRIAL, R23_N, R23_KEEP_MULT, R23_MIN_DAYS, R23_P0, R23_NBS, R23_TITLE, R23_SCORE_TOL, R23_OFF_TOL, type R23P } from "@/lib/autoRound23Config";
 import { R24_TRIAL, R24_N, R24_KEEP_MULT, R24_MIN_FRAC, R24_P0, R24_NBS, R24_TITLE, R24_SCORE_TOL, R24_OFF_TOL, type R24P } from "@/lib/autoRound24Config";
@@ -128,7 +129,7 @@ const sha = (b: Uint8Array | Buffer | string): string => createHash("sha256").up
 
 async function main(): Promise<void> {
   const MODE = (process.env.ALLOC_MODE ?? "").trim().toLowerCase();
-  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "hsigtheory", "hsigfnt", "axsmallpre", "sm21pre", "sm21test", "sm21j", "hsigsm", "r22pre", "r22test", "r22j", "ohlrun", "hsiglcf", "r23pre", "r23test", "r23j", "r24pre", "r24test", "r24j", "r27pre", "r27test", "r27j", "r28pre", "r28test", "r28j", "r28diag", "axsmall", "fmech", "ftheory", "fexec", "frisk", "fvirt"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
+  if (!["repro", "a", "b1", "b2", "b3", "b4", "c", "info", "bsv", "dq", "rtpre", "rt", "kcorr", "kcov", "ds13pre", "ds13", "ds13ex", "ds13rob", "vdata", "vcov", "vpre", "vinfo", "vtest", "v2pre", "v2info", "v2test", "v3pre", "v3info", "v3test", "mininsp", "mininsp2", "intpre", "inttest", "qdata", "qpre", "qinfo", "qtest", "hpre", "htest", "hinfo", "mpre", "mtest", "minfo", "epre", "etest", "einfo", "spre", "stest", "sinfo", "sinfo2", "vbspre", "vbstest", "vbsinfo", "vbsinfo2", "cmpre", "cmtest", "cminfo", "cminfo2", "egcov", "egpre", "egtest", "eginfo", "eginfo2", "rvpre", "rvtest", "rvinfo", "rvinfo2", "ds15pre", "ds15test", "ds15info", "ds15info2", "dvcov", "dvraw", "dvpre", "dvtest", "dvinfo", "dvinfo2", "wrpre", "wrtest", "wrinfo", "cfpre", "cftest", "cfinfo", "cfinfo2", "cwpre", "cwtest", "cwinfo", "cwinfo2", "imdata", "impre", "iminfo", "iminfo2", "imtest", "nsdata", "nspre", "nsinfo", "nsinfo2", "nstest", "mxpre", "mxinfo", "mxinfo2", "mxtest", "axpre", "axinfo", "axinfo2", "axtest", "axdata", "r9data", "r10data", "r11data", "r12data", "r13data", "r13sn", "r13info", "r14data", "r15pre", "r15info", "r15test", "r16pre", "r16info", "r16test", "r17data", "r17pre", "r17info", "r17test", "r18data", "r18pre", "r18info", "r18test", "r18sat", "r19data", "r19pre", "r19info", "r19test", "mtax", "h01mcap", "h01check", "h01gate", "hsigpre", "hsigrun", "hsigmain", "hsiginfo", "hsig2tab", "hsig2run", "hsigchar", "hsigtheory", "hsigfnt", "axsmallpre", "sm21pre", "sm21test", "sm21j", "hsigsm", "r22pre", "r22test", "r22j", "ohlrun", "hsiglcf", "r23pre", "r23test", "r23j", "r24pre", "r24test", "r24j", "r27pre", "r27test", "r27j", "r28pre", "r28test", "r28j", "r28diag", "r28diff", "r28pref", "r28jf", "smfix", "axsmall", "fmech", "ftheory", "fexec", "frisk", "fvirt"].includes(MODE)) throw new Error("ALLOC_MODE=repro|a|b1|b2|b3|b4|c|info|bsv|dq|rtpre|rt|kcorr|kcov|ds13pre|ds13|ds13ex|ds13rob|vdata|vcov|vpre|vinfo|vtest|v2pre|v2info|v2test|v3pre|v3info|v3test|mininsp|mininsp2|intpre|inttest|qdata 필요");
   const IDS = (process.env.B5_IDS ?? "").trim() ? new Set((process.env.B5_IDS as string).split(",").map((x) => x.trim())) : null;
   if (NEUTRALIZE_ON) console.log(`*** 정보용 중립화 모드(NEUTRALIZE_CODES=${process.env.NEUTRALIZE_CODES}): 해당 종목의 수정 수익률을 전 기간 0으로 둔다(시험 아님) ***`);
   if (PRICE_CORRECTION_ON && MODE !== "ds13pre" && MODE !== "ds13" && MODE !== "ds13ex" && MODE !== "ds13rob" && MODE !== "vdata" && MODE !== "vcov" && MODE !== "vpre" && MODE !== "vinfo" && MODE !== "vtest" && !/^v[23]/.test(MODE) && !(/^(q|h|m|e|s)(pre|info|test)$/.test(MODE) || /^(vbs|cm|eg|rv|ds15|dv|wr|cf|cw|im|ns|mx|ax)(pre|info|test|data)$/.test(MODE)) && !((MODE === "minfo" || MODE === "sinfo" || MODE === "vbsinfo" || MODE === "cminfo" || MODE === "rvinfo" || MODE === "ds15info" || MODE === "dvinfo" || MODE === "wrinfo" || MODE === "cfinfo" || MODE === "cwinfo" || MODE === "iminfo" || MODE === "nsinfo" || MODE === "mxinfo" || MODE === "axinfo") && NEUTRALIZE_ON)) console.log(`*** 보정 재채점 모드(PRICE_CORRECTION=k200p17): 정의·관문·이웃값·난수 시드는 그대로, 가격 입력만 보정. 시험 번호는 원 시험 번호 표지이며 누적 시험 횟수에 더하지 않는다. 대상 ID: ${IDS ? [...IDS].join(",") : "전체"} ***`);
@@ -7552,7 +7553,19 @@ async function main(): Promise<void> {
     console.log(`진단 끝(성과 수준은 출력하지 않았다) | ${storageLine()} | 외부 요청 0`);
     return;
   }
-  if (MODE === "r28pre" || MODE === "r28j") {
+  // 고친 옵션(sim-engine-gap.md §4): r28pref·r28jf = 코어 안 비중을 그 달 신호일 시총으로. r28pre·r28j는 기존 동작 그대로.
+  const r28So = MODE === "r28pref" || MODE === "r28jf" ? { coreMcap: "signal" as const } : {};
+  if (MODE === "r28diff") {
+    const { cN, Wx, from, sigSet } = await r28Setup();
+    console.log(`시뮬레이터 ↔ 엔진 차이 분해(sim-engine-gap.md, 시험 번호 없음): 첫 신호일 ${CAL[cN]}, 집계 ${from}~${h.dataEnd}. CAGR·MDD 값은 출력하지 않는다`);
+    for (const id of r28Ids) {
+      const P0 = r28P0(id);
+      simEngineGap({ h, E, k200p: k200pInfo, cS: cN, from, sigSet, id, def: mkR28(id), P: P0, ctx: () => mkSa2Ctx(h, E, cN, r28Hyp(id), (c, f) => r28Order(c, P0, f)), engRun: r28Spec(id, cN, Wx, sigSet).run({ lag: 1, detail: true }) });
+    }
+    console.log(`\n${storageLine()} | 외부 요청 0`);
+    return;
+  }
+  if (MODE === "r28pre" || MODE === "r28j" || MODE === "r28pref" || MODE === "r28jf") {
     const { base, cN, Wx, from, sigSet } = await r28Setup();
     const st = (r: { dates: string[]; ret: number[] }, w: Win) => h.st(r, w);
     const fipsP = { n: R28_N, keepRank: R28_N * R28_KEEP_MULT, a: FIP1_P0.a, minA: FIP1_P0.minA };
@@ -7560,11 +7573,11 @@ async function main(): Promise<void> {
       const sat = runS(E.FIP1, fipsP, x.cN, null, { lag: 1, detail: true });
       return { sat, acct: combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, x.from), slFromRun(sat)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, x.sigSet).run };
     };
-    if (MODE === "r28j") {
+    if (MODE === "r28j" || MODE === "r28jf") {
       const info = [{ nm: "FIP1C(32종목)", run: E.fip1cOf(cN, Wx).res.run }, { nm: "FIPS1C(8종목)", run: fipsOf({ cN, from, sigSet }).acct }, { nm: "DS13L", run: d13Of("LV1", cN, Wx).base.res.run }, { nm: "RM1SC", run: rm1scOf(cN, Wx).res.run }];
       for (const id of r28Ids) {
         const engRun = r28Spec(id, cN, Wx, sigSet).run({ lag: 1, detail: true });
-        const ok = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy: r28Hyp(id), engRun, info, bh: h.bhP, engStops: { fip: 0, lv: 0 }, rankedOf: (c, f) => r28Order(c, r28P0(id), f) });
+        const ok = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy: r28Hyp(id), engRun, info, bh: h.bhP, engStops: { fip: 0, lv: 0 }, rankedOf: (c, f) => r28Order(c, r28P0(id), f), simOpts: r28So });
         console.log(`\n관문 J 요약(1,000만 원): ${id} ① ${ok.ok1 ? "통과" : "불통과"} · ② ${ok.ok2 ? "통과" : "불통과"}\n외부 요청 0 | 시험 번호는 r28test에서 센다`);
       }
       return;
@@ -7653,7 +7666,7 @@ async function main(): Promise<void> {
         const run = r28Spec(id, cN, Wx, sigSet).run({ lag: 1, detail: true });
         console.log(`[점검 5] ${id} 엔진 합성: 일수 ${run.dates.length}(${run.dates[0]}~${run.dates[run.dates.length - 1]})`);
         if (run.dates[0] !== from) fails.push(`${id} 합성 시작일 불일치`);
-        fails.push(...smallAcct2Pre(h, E, cN, r28Hyp(id), run, (c, f) => r28Order(c, P0, f)));
+        fails.push(...smallAcct2Pre(h, E, cN, r28Hyp(id), run, (c, f) => r28Order(c, P0, f), r28So));
       }
     }
     {
@@ -7823,6 +7836,29 @@ async function main(): Promise<void> {
       okAll[id] = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy: r22Hyp(id), engRun, info: [...info], bh: h.bhP, engStops: { fip: 0, lv: 0 }, rankedOf: rankedOf(id) });
     }
     console.log(`\n관문 J 요약(1,000만 원): ${ids.map((id) => `${id} ① ${okAll[id].ok1 ? "통과" : "불통과"} · ② ${okAll[id].ok2 ? "통과" : "불통과"}`).join(" | ")}\n외부 요청 0 | 시험 번호는 r22test(544~546)에서 센다`);
+    return;
+  }
+  if (MODE === "smfix") {
+    // 정보용(sim-engine-gap.md §4): SM1~SM3와 관문 J를 고친 옵션으로 다시 잰다. 기존 판정·SM3 동결 정의·운영 앱은 바꾸지 않는다.
+    const { cN, Wx, from, sigSet } = await smSetup();
+    const st = (r: { dates: string[]; ret: number[] }) => h.st({ dates: r.dates, ret: r.ret }, Wx.FULL);
+    console.log(`정보용 재계산(시험 번호 없음): 집계 ${from}~${h.dataEnd}. 지금 = 기존 동작, 고침 = coreMcap "signal"\n| 전략 | 계좌 | 지금 CAGR / MDD | 고침 CAGR / MDD | 차이 %p | 오차 %p 지금 → 고침 | 0주 지금 → 고침 | 1주 − 정확 CAGR %p 지금 → 고침 | 관문 J 지금 → 고침 |\n|---|---|---|---|---|---|---|---|---|`);
+    for (const id of ["SM1", "SM2", "SM3"] as const) {
+      const hy = SM_HYPS[id];
+      const m = (acc: number, so: { coreMcap?: "signal" }) => {
+        const L = simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: acc, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, ...so }), Ea = simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: acc, lot: false, buyable: true, holdLimit: SA_MAX_STOCKS, ...so });
+        const s = st(L), err = L.errSum / L.errN, zero = L.zeroSum / L.zeroExecs, gap = s.cagr - st(Ea).cagr;
+        return { s, err, zero, gap, ok: err <= SA_J_MAX_AVG_ERR_PP && zero <= SA_J_MAX_ZERO_PER_MONTH && gap >= -SA_J_MAX_CAGR_GAP_PP };
+      };
+      for (const acc of SA_ACCOUNTS) {
+        const a = m(acc, {}), b = m(acc, { coreMcap: "signal" });
+        console.log(`| ${id} | ${acc / 10000}만 | ${f2(a.s.cagr)} / ${f2(a.s.mdd)} | ${f2(b.s.cagr)} / ${f2(b.s.mdd)} | ${f2(b.s.cagr - a.s.cagr)} / ${f2(b.s.mdd - a.s.mdd)} | ${f2(a.err)} → ${f2(b.err)} | ${f2(a.zero)} → ${f2(b.zero)} | ${f2(a.gap)} → ${f2(b.gap)} | ${a.ok ? "통과" : "불통과"} → ${b.ok ? "통과" : "불통과"} |`);
+      }
+      const eng = st(smSpecOf(hy, cN, Wx, sigSet).spec.run({ lag: 1, detail: true }));
+      const u = (so: { coreMcap?: "signal" }): number => st(simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS, ...so })).cagr - eng.cagr;
+      console.log(`${id} 점검 ④(정확·무제약 − 엔진) CAGR 차이 %p: 지금 ${u({}).toFixed(3)} → 고침 ${u({ coreMcap: "signal" }).toFixed(3)}`);
+    }
+    console.log(`\n${storageLine()} | 외부 요청 0`);
     return;
   }
   if (MODE === "sm21pre" || MODE === "sm21j") {

@@ -1493,6 +1493,19 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
+      - name: 공정위 명단 해석·상장 종목 연결 (which=vequity, only=ftcmap; 공정위 요청 0, DART 간격 2초)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'ftcmap' }}
+        run: |
+          python3 -m venv /tmp/ftcvenv
+          /tmp/ftcvenv/bin/pip install --quiet olefile==0.47 xlrd==2.0.1 openpyxl==3.1.5
+          npx tsx --conditions=react-server scripts/ftc-dl.ts
+          /tmp/ftcvenv/bin/python -I scripts/parse-ftc.py
+          if [ -f scripts/ftc-map.ts ]; then npx tsx --conditions=react-server scripts/ftc-map.ts; fi
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
+
       - name: DART 정정본 영향 확인 (which=vequity, only=amendprobe; DART 500건 이내·요청 간격 2초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'amendprobe' }}
         run: npx tsx --conditions=react-server scripts/probe-amend.ts

@@ -1315,7 +1315,7 @@ jobs:
 
       - name: 저평가(PBR) 2016년 이전 자본 수집 (only=pilot|collect; DART 연구용 키, list.json·fnlttXbrl.xml만, Storage research/v_equity 한 사본, 연구 DB 쓰기 0)
         id: vequity_run
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') && !startsWith(inputs.only, 'r19') && !startsWith(inputs.only, 'h01') && !startsWith(inputs.only, 'hsig') && !startsWith(inputs.only, 'r26') && !startsWith(inputs.only, 'amend') && !startsWith(inputs.only, 'wiki') && !startsWith(inputs.only, 'lazy') && !startsWith(inputs.only, 'ftc') }}
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') && !startsWith(inputs.only, 'r19') && !startsWith(inputs.only, 'h01') && !startsWith(inputs.only, 'hsig') && !startsWith(inputs.only, 'r26') && !startsWith(inputs.only, 'amend') && !startsWith(inputs.only, 'wiki') && !startsWith(inputs.only, 'lazy') && !startsWith(inputs.only, 'ftc') && !startsWith(inputs.only, 'ghg') }}
         run: npx tsx --conditions=react-server scripts/collect-v-equity.ts
         env:
           V_MODE: ${{ inputs.only }}
@@ -1540,6 +1540,12 @@ jobs:
           BENCH_AUX_069500: "1"
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: 자율 회차 4 새 자료 경로·약관 확인 (which=vequity, only=ghgrecon; 온실가스 명세서 공개 자료·KRX Open API 파생/ELW 서비스, 요청 간격 2.5초, 저장 없음)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'ghgrecon' }}
+        run: python3 -I scripts/probe-ghg.py
+        env:
+          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
 
       - name: 자율 회차 3 사업보고서 원문 점검 (which=vequity, only=lazyprobe; DART 500건 이내·요청 간격 2초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'lazyprobe' }}

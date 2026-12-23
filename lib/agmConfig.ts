@@ -1,10 +1,13 @@
 // 정기주주총회 일정(KIS 예탁원정보 sharehld-meet) 점검 기준값. 출처: docs/research/agm-probe.md(자료를 보기 전 고정, 결과를 보고 바꾸지 않는다).
 export const AGM_API_PATH = "/uapi/domestic-stock/v1/ksdinfo/sharehld-meet";
 export const AGM_TR = "HHKDB669111C0";
-export const AGM_FROM = "19990101";
+/** 2차 수집의 가장 이른 기준일(판정에 필요한 2010년 총회까지). 1차는 1999-01-01부터 물었으나 응답이 최근 20행에서 잘렸다. */
+export const AGM_FROM = "20090101";
+/** 한 응답의 최대 행 수(1차 실측: 464종목 가운데 454종목이 정확히 20행, 초과 0). 꽉 찬 응답은 잘린 것으로 보고 더 이른 기준일로 이어서 묻는다. */
+export const AGM_PAGE_ROWS = 20;
 export const AGM_STORE = "research/agm/meetings.json";
 export const AGM_GAP_MS = 2000;
-export const AGM_CALL_CAP = 1500;
+export const AGM_CALL_CAP = 6000;
 /** 마지막 정기주총이 신호일로부터 이 날수 안이면 유효(다음 해 총회가 늦어지는 경우까지 15개월). */
 export const AGM_VALID_DAYS = 456;
 export const AGM_MIN_COVER = 0.9;

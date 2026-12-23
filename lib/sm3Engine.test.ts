@@ -158,3 +158,108 @@ test("simSm3: 화면용 코어 목표 — 월말 신호 직후는 그 신호일 
   assert.ok(Math.abs(wOf("2011-08-31", true) - after) < 1e-9, "월말 신호 뒤 다음 거래일 목표");
   assert.ok(Math.abs(wOf("2011-09-15", false) - after) < 1e-9, "체결 뒤 월중 목표");
 });
+
+// ---- 코어 자리 규칙(0주여도 자리 점유, 매수 가능 여부는 월 신호일에 고정) ----
+const patch = (stocks: Fip1cSeries[], code: string, px: (k: number) => number, mcapEok: number): void => {
+  const s = stocks.find((x) => x.code === code) as Fip1cSeries;
+  for (let k = 0; k < s.close.length; k++) { s.close[k] = px(k); s.raw[k] = s.close[k]; s.mcapEok[k] = mcapEok; }
+};
+/**
+ * 엔진의 상태와 주문 사유를 쓰지 않고 시총·원 종가·월 신호일 평가액만으로 코어 자리와 5거래일 카운터를 다시 계산한다(이 합성 자료에는 거래정지·상장폐지가 없다).
+ * 정식 교체 체결일도 월 체결일도 아닌 날의 코어 주문(위반)과, 주문이 있는 정식 교체일을 돌려준다.
+ */
+function auditCore(data: Fip1cData, r: ReturnType<typeof simSm3>, startDate = "2011-06-30"): { bad: string[]; swaps: string[]; seats: Map<string, string[]> } {
+  const { cal } = data, cS = cal.indexOf(startDate), dayOf = new Map(r.days.map((d) => [d.date, d])), bad: string[] = [], swaps: string[] = [], seatsOn = new Map<string, string[]>();
+  const isSignal = (k: number): boolean => k >= cS && k + 1 < cal.length && cal[k].slice(0, 7) !== cal[k + 1].slice(0, 7);
+  const heldCore = (k: number): Map<string, number> => new Map((dayOf.get(cal[k])?.holdings ?? []).filter((h) => h.role === "core").map((h) => [h.code, h.qty]));
+  let seats: string[] = [], ref = { k: cS, V: SM3_CAPITAL }, pend: { out: string[]; in: string[] } | null = null;
+  const cnt = new Map<string, number>();
+  for (let k = cS; k < cal.length; k++) {
+    let swap = false;
+    if (pend) {
+      const p = pend; pend = null;
+      swap = p.out.some((q) => (heldCore(k - 1).get(q) ?? 0) > 0);
+      if (swap) swaps.push(cal[k]);
+      seats = [...seats.filter((q) => !p.out.includes(q)), ...p.in];
+      for (const q of p.out) cnt.delete(q);
+    }
+    seatsOn.set(cal[k], [...seats].sort());
+    if (!swap && !isSignal(k - 1)) for (const t of r.trades) if (t.role === "core" && t.date === cal[k]) bad.push(`${t.date} ${t.side} ${t.code} ${t.qty}주`);
+    for (const q of heldCore(k).keys()) if (!seats.includes(q)) bad.push(`${cal[k]} 자리 없는 ${q} 보유`);
+    if (isSignal(k)) ref = { k, V: k === cS ? SM3_CAPITAL : (dayOf.get(cal[k]) as { total: number }).total };
+    const top = data.stocks.filter((s) => s.raw[ref.k] <= SM3_BUYABLE_FRAC * ref.V).map((s) => ({ code: s.code, mc: s.mcapEok[k] })).sort((a, b) => b.mc - a.mc).slice(0, 2).map((x) => x.code);
+    for (const q of seats) cnt.set(q, top.includes(q) ? 0 : (cnt.get(q) ?? 0) + 1);
+    const out = seats.filter((q) => (cnt.get(q) as number) >= 5), inn = top.filter((q) => !seats.includes(q)).slice(0, 2 - (seats.length - out.length));
+    if (out.length || inn.length) pend = { out, in: inn };
+  }
+  return { bad, swaps, seats: seatsOn };
+}
+const coreTrades = (r: ReturnType<typeof simSm3>, code?: string) => r.trades.filter((t) => t.role === "core" && (!code || t.code === code));
+/** 시총 1위 100039(비쌈 없음), 2위는 1주 100만 원인데 시총이 작아 목표 금액이 1주의 절반에 못 미친다 → 0주 */
+const zeroShare = (stocks: Fip1cSeries[]): void => {
+  patch(stocks, "100999", () => 1000, 1);
+  patch(stocks, "100039", () => 50_000, 400_000);
+  patch(stocks, "100038", () => 1_000_000, 3_900);
+};
+
+test("simSm3 코어 자리 ①: 한 종목이 0주여도 자리를 차지하고, 남은 코어 종목을 월 체결 사이에 팔지 않는다", () => {
+  const data = makeData(zeroShare), { r } = run(data), a = auditCore(data, r);
+  assert.deepEqual(a.bad, []);
+  assert.deepEqual(a.swaps, []);
+  assert.equal(coreTrades(r, "100038").length, 0, "0주 종목은 사지 못한다");
+  const first = r.trades.find((t) => t.code === "100039" && t.role === "core");
+  assert.equal(first?.qty, Math.round((0.4 * SM3_CAPITAL * (400_000 / 403_900)) / 50_000));
+  const july = r.days.filter((d) => d.date.startsWith("2011-07")).map((d) => d.holdings.find((h) => h.role === "core")?.qty);
+  assert.deepEqual([...new Set(july)], [first?.qty], "7월 내내 수량이 그대로다");
+  // 화면 목표에는 자리만 차지한 종목도 한 줄로 남고, 코어 목표 합은 40%다
+  const t = r.targets.filter((x) => x.role === "core");
+  assert.deepEqual(t.map((x) => x.code).sort(), ["100038", "100039"]);
+  assert.ok(Math.abs(t.reduce((s, x) => s + x.weight, 0) - 0.4) < 1e-9);
+});
+
+test("simSm3 코어 자리 ①-2: 0주였던 종목은 다음 월 체결에서 살 수 있게 되면 산다", () => {
+  const data = makeData((stocks, cal) => { zeroShare(stocks); const s = stocks.find((x) => x.code === "100038") as Fip1cSeries; for (let k = cal.indexOf("2011-08-10"); k < cal.length; k++) s.mcapEok[k] = 300_000; });
+  const { r } = run(data);
+  assert.deepEqual(auditCore(data, r).bad, []);
+  assert.equal(coreTrades(r, "100038")[0]?.date, "2011-09-01");
+});
+
+test("simSm3 코어 자리 ②: 시총 2위가 15%를 넘어 다음 순위로 대체돼도 반복 교체가 없다", () => {
+  const data = makeData((stocks) => { zeroShare(stocks); patch(stocks, "100999", () => 3_000_000, 200_000); });
+  const { r } = run(data), a = auditCore(data, r);
+  assert.deepEqual(a.bad, []);
+  assert.deepEqual(a.swaps, []);
+  assert.equal(coreTrades(r, "100999").length, 0);
+  assert.deepEqual(a.seats.get("2011-07-15"), ["100038", "100039"], "대체 종목이 자리를 차지한다");
+  assert.ok((r.days.find((d) => d.date === "2011-07-29")?.holdings.find((h) => h.role === "core")?.qty ?? 0) > 50);
+});
+
+test("simSm3 코어 자리 ③: 달 중간에 15% 기준을 넘나들어도 다음 월 신호일까지 교체하지 않는다", () => {
+  // 100999: 시총 2위. 월 신호일(06-30·07-29)에는 140만 원, 07-06~07-20에는 300만 원
+  const cal = makeData().cal, hi = (d: string): boolean => d >= "2011-07-06" && d <= "2011-07-20";
+  const up = makeData((stocks) => { patch(stocks, "100039", () => 50_000, 400_000); patch(stocks, "100038", () => 30_000, 150_000); patch(stocks, "100999", (k) => (hi(cal[k]) ? 3_000_000 : 1_400_000), 300_000); });
+  const a = run(up).r, x = auditCore(up, a);
+  assert.deepEqual(x.bad, []);
+  assert.deepEqual(x.swaps.filter((d) => d < "2011-08-01"), []);
+  assert.deepEqual(coreTrades(a).filter((t) => t.date > "2011-07-01" && t.date < "2011-08-01"), []);
+  // 반대: 월 신호일에는 300만 원(매수 불가), 달 중간에 140만 원으로 내려와도 자리를 빼앗지 않는다
+  const down = makeData((stocks) => { patch(stocks, "100039", () => 50_000, 400_000); patch(stocks, "100038", () => 30_000, 150_000); patch(stocks, "100999", (k) => (hi(cal[k]) ? 1_400_000 : 3_000_000), 300_000); });
+  const b = run(down).r, y = auditCore(down, b);
+  assert.deepEqual(y.bad, []);
+  assert.equal(coreTrades(b, "100999").length, 0);
+});
+
+test("simSm3 코어 자리 ④: 계좌 평가액이 줄어 15% 기준에 걸려도 다음 월 신호 뒤 5거래일이 지나야 정식 교체한다", () => {
+  // 100999는 줄곧 140만 원(1,000만 원의 14%). 07-08에 100039가 90% 떨어져 07-29 신호일에도 15% 기준이 140만 원보다 낮다
+  const cal = makeData().cal, k0 = cal.indexOf("2011-07-08");
+  const data = makeData((stocks) => { patch(stocks, "100039", (k) => (k < k0 ? 50_000 : 5_000), 400_000); patch(stocks, "100038", () => 30_000, 150_000); patch(stocks, "100999", () => 1_400_000, 300_000); });
+  const { r } = run(data), a = auditCore(data, r);
+  const low = r.days.find((d) => d.date === "2011-07-08") as (typeof r.days)[number], sig = r.days.find((d) => d.date === "2011-07-29") as (typeof r.days)[number];
+  assert.ok(1_400_000 > SM3_BUYABLE_FRAC * low.total && 1_400_000 > SM3_BUYABLE_FRAC * sig.total, `평가액 ${low.total}·${sig.total}`);
+  assert.deepEqual(a.bad, []);
+  // 월 신호일 07-29를 1일째로 세어 08-04가 5일째, 다음 거래일 08-05 체결
+  assert.equal(a.swaps[0], "2011-08-05");
+  assert.deepEqual(coreTrades(r).filter((t) => t.date > "2011-07-01" && t.date < "2011-08-01"), []);
+  const out = r.trades.find((t) => t.role === "core" && t.code === "100999" && t.side === "sell" && t.date === "2011-08-05");
+  assert.ok(out, "정식 교체일에 100999를 판다");
+});

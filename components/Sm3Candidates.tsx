@@ -30,6 +30,8 @@ export default function Sm3Candidates() {
   const sells = st?.pending.filter((p) => p.side === "sell") ?? [];
   const buys = st?.pending.filter((p) => p.side === "buy") ?? [];
   const targets = st?.targets ?? [];
+  // 코어 종목은 목표가 1주에 못 미쳐 0주여도 자리를 차지한다(다음 월 체결까지 교체하지 않음)
+  const zeroCore = targets.filter((t) => t.role === "core" && t.close && fip1cShares(SM3_CAPITAL, t.weight, t.close) === 0);
   const invested = targets.reduce((a, t) => a + (t.close ? fip1cShares(SM3_CAPITAL, t.weight, t.close) * t.close : 0), 0);
 
   return (
@@ -139,6 +141,11 @@ export default function Sm3Candidates() {
               <p className="mt-2 text-xs text-ink-muted">
                 매수 합계 {won(invested)} · 남는 금액 {won(SM3_CAPITAL - invested)} · LV1 변동성 배율 {st.lv_mult.toFixed(2)}
               </p>
+              {zeroCore.length > 0 && (
+                <p className="mt-1 text-xs text-ink-muted">
+                  코어 {zeroCore.map((t) => t.name).join(", ")}: 목표 금액이 1주 가격에 못 미쳐 0주입니다. 자리는 유지하고, 못 산 금액은 다음 월 체결까지 현금으로 둡니다.
+                </p>
+              )}
 
               {st.holdings.length > 0 && (
                 <>

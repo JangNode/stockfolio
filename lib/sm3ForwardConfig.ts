@@ -20,7 +20,7 @@ export const SM3F_REC_ENGINE_FULL: { cagr: string; mdd: string } | null = { cagr
 export const SM3F_REC_ENGINE_W1: { cagr: string; mdd: string } | null = { cagr: "6.59", mdd: "29.19" };
 /** 시뮬레이터 기록값은 코어 비중 수정(SM3F_CORE_MCAP) 뒤 값. 수정 전 13.13 / 37.19, 구간 1 7.52 / 24.05. */
 export const SM3F_REC_SIM_FULL: { cagr: string; mdd: string } | null = { cagr: "13.47", mdd: "37.23" };
-export const SM3F_REC_SIM_W1: { cagr: string; mdd: string } | null = null;
+export const SM3F_REC_SIM_W1: { cagr: string; mdd: string } | null = { cagr: "7.02", mdd: "26.27" };
 /** 회차 21 시험 기록(보정 + 0% 처리 표준, 참고용 — 포워드 표준과 값이 다를 수 있다): 엔진 합성 13.11 / 37.47, 구간 1 6.59 / 29.19. 시뮬레이터 1,000만 원 1주 단위 13.13 / 37.19. */
 export const SM3F_TEST_REF = { engineFull: "13.11 / 37.47", engineW1: "6.59 / 29.19", simFull: "13.13 / 37.19" } as const;
 /** 파일(연구 브랜치에만 커밋, 가격 데이터 아님). 로그·보유·주문은 실행마다 시뮬레이션에서 다시 쓰고(달라진 행 수 보고), 월말 신호·손절은 추가만(소급 수정 없음). */

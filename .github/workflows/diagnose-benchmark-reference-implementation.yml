@@ -1558,6 +1558,19 @@ jobs:
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
 
+      - name: 자율 회차 4 정기주주총회 긴 기준일 이어 받기 (which=vequity, only=agmfill; KIS 2초 간격, Storage research/agm에 받은 자료 저장)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'agmfill' }}
+        run: npx tsx --conditions=react-server scripts/probe-agm-fill.ts
+        env:
+          NODE_OPTIONS: --max-old-space-size=12288
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+
       - name: 자율 회차 3 사업보고서 원문 점검 (which=vequity, only=lazyprobe; DART 500건 이내·요청 간격 2초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'lazyprobe' }}
         run: npx tsx --conditions=react-server scripts/probe-lazy.ts

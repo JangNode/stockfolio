@@ -4,39 +4,36 @@
  * 2026-12-22 첫 실행은 조회수 API의 HTTP 429로 중단(W5 미확인) → §9-9에 따라 24시간 뒤 1회 재시도. 조회수 요청 간격 10초, 429의 Retry-After를 지킨다.
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { uploadBuf } from "@/lib/nBookStore";
+import { downloadBuf, uploadBuf } from "@/lib/nBookStore";
 import { loadHarness, loadK200P, selectAll, SNAP_END } from "./researchHarness";
 
 const UA = "research-probe/0.1 (academic research)";
 const GAP_MS = 2000, VIEW_GAP_MS = 10_000, SEED = 20261222, FROM = "2015-08-01", W5_FROM = "2016-08-01", SAMPLE = 100;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-let calls = 0, last = 0, netFail = 0;
-/** 반환 null = 404(자료 없음). 그 밖의 실패는 3회 연속이면 중단. */
+let calls = 0, last = 0, n429 = 0;
+/**
+ * 반환 null = 404(자료 없음). 실패를 "자료 없음"으로 바꾸지 않는다.
+ * 1회 재시도 규칙(§9-9): 429는 Retry-After가 있을 때 한 번만 기다려 같은 요청을 다시 보낸다. Retry-After 없는 429, 두 번째 429, 같은 요청의 두 번째 실패는 전체 중단(접는다).
+ */
 async function get(url: string): Promise<string | null> {
-  for (let a = 1; a <= 2; a++) {
+  for (let a = 1; ; a++) {
     const wait = last + (url.includes("/metrics/pageviews/") ? VIEW_GAP_MS : GAP_MS) - Date.now();
     if (wait > 0) await sleep(wait);
     last = Date.now(); calls++;
+    let status = 0, retryAfter = 0, why = "";
     try {
-      const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json,text/html" }, signal: AbortSignal.timeout(60_000) });
-      if (r.status === 404) { netFail = 0; return null; }
-      if (r.status === 429) { const s = Number(r.headers.get("retry-after") ?? 0); console.log(`  (429, Retry-After ${s}초)`); if (s > 0 && s <= 600) await sleep(s * 1000); }
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      netFail = 0;
-      return await r.text();
-    } catch (e) {
-      console.log(`  (요청 실패 ${a}회 ${url.slice(0, 90)}: ${(e as Error).message.slice(0, 80)})`);
-      if (++netFail >= 3) throw new Error("접속 실패 3회 연속 — 중단");
-    }
+      const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(60_000) });
+      status = r.status;
+      if (status === 404) return null;
+      if (r.ok) return await r.text();
+      retryAfter = Number(r.headers.get("retry-after") ?? 0);
+      why = `HTTP ${status}`;
+    } catch (e) { why = (e as Error).message.slice(0, 80); }
+    console.log(`  (요청 실패 ${a}회 ${url.slice(0, 90)}: ${why}${status === 429 ? `, Retry-After ${retryAfter}초` : ""}, 누적 호출 ${calls})`);
+    if (status === 429 && (++n429 > 1 || !(retryAfter > 0 && retryAfter <= 600))) throw new Error("429 — 재시도 규칙에 따라 중단(접는다)");
+    if (a >= 2) throw new Error("같은 요청 2회 실패 — 중단(접는다)");
+    if (status === 429) await sleep(retryAfter * 1000);
   }
-  return null;
-}
-async function page(url: string, re: RegExp, max: number): Promise<void> {
-  const t0 = await get(url);
-  const t = (t0 ?? "").replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim();
-  console.log(`=== ${url} → 본문 ${t.length}자 ===`);
-  let prev = -600, n = 0;
-  for (const m of t.matchAll(re)) { const i = m.index ?? 0; if (i - prev < 400 || n >= max) continue; console.log(`  …${t.slice(Math.max(0, i - 150), i + 300)}…`); prev = i; n++; }
 }
 
 const API = "https://ko.wikipedia.org/w/api.php?format=json&formatversion=2&action=query";
@@ -70,9 +67,12 @@ const ymAdd = (ym: string, k: number): string => { const d = new Date(Date.UTC(N
 async function main(): Promise<void> {
   if (!SNAP_END) throw new Error("고정 스냅샷 모드 필요");
   console.log(`위키백과 조회수 점검 ${new Date().toISOString()}`);
-  await page("https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy", /(User-Agent|automated|bot)/g, 4);
-  await page("https://wikitech.wikimedia.org/wiki/Robot_policy", /(automated|rate|User-Agent|login|logged)/g, 6);
-  await page("https://wikimedia.org/api/rest_v1/", /(Terms of Use|license|CC0|limit)/g, 5);
+  // 저장 경로를 외부 요청 전에 확인한다(우리 코드 오류로 1회 기회를 잃지 않도록).
+  const PATH = "research/wiki/probe.json";
+  if (await downloadBuf(PATH)) throw new Error(`${PATH}가 이미 있음 — 외부 요청 없이 중단(저장 자료 재사용 검토)`);
+  const store: Record<string, unknown> = { startedAt: new Date().toISOString() };
+  const save = async (): Promise<void> => { await uploadBuf(PATH, Buffer.from(JSON.stringify(store))); };
+  await save();
 
   const h = await loadHarness(), { kAt, nameOf } = await loadK200P(h);
   const months = h.monthEnds.filter((d) => d >= FROM && d <= h.dataEnd);
@@ -91,6 +91,7 @@ async function main(): Promise<void> {
   const wdMap = new Map<string, string>();
   for (const b of (wd.results?.bindings ?? []).sort((a, c) => (a.title.value < c.title.value ? -1 : 1))) if (!wdMap.has(b.ticker.value)) wdMap.set(b.ticker.value, b.title.value);
   console.log(`Wikidata 국내 종목코드→kowiki ${wdMap.size}건`);
+  store.wikidata = [...wdMap]; await save();
 
   // ② 회사명 = 제목
   const rest = codes.filter((c) => !wdMap.has(c));
@@ -111,6 +112,8 @@ async function main(): Promise<void> {
   console.log(`대응 없음 ${miss.length}: ${miss.map((c) => `${c} ${corpName.get(c) ?? "?"}`).join(", ")}`);
   console.log(`이름 대응 표본: ${[...map].filter(([, v]) => v.how === "name").slice(0, 60).map(([c, v]) => `${c} ${corpName.get(c)}→${v.title}`).join(" · ")}`);
 
+  store.map = [...map]; await save();
+
   // W5 문서 표본의 조회수 이력
   const r = rng(SEED), pool = [...map.keys()].sort();
   for (let i = 0; i < Math.min(SAMPLE, pool.length); i++) { const j = i + Math.floor(r() * (pool.length - i)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
@@ -129,26 +132,28 @@ async function main(): Promise<void> {
   const nRd = pick.reduce((a, c) => a + (redirects.get(map.get(c)!.title)?.length ?? 0), 0);
   console.log(`표본 ${pick.length}개 문서, 넘겨주기 ${nRd}개`);
   const have = new Map<string, Set<string>>();
-  const raw: Record<string, unknown> = {};
-  const save = (): Promise<void> => uploadBuf("research/wiki/probe.json", Buffer.from(JSON.stringify({ map: [...map], redirects: [...redirects], views: raw })));
+  const views: Record<string, [string, number][]> = {};
+  store.redirects = [...redirects]; store.sample = pick; store.views = views;
   await save();
-  for (const c of pick) {
+  console.log(`조회수 요청 예정 ${pick.length + nRd}건 × ${VIEW_GAP_MS / 1000}초`);
+  for (const [n, c] of pick.entries()) {
     const main = map.get(c)!.title, s = new Set<string>();
     for (const t of [main, ...(redirects.get(main) ?? [])]) {
       const u = await get(`https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/ko.wikipedia/all-access/user/${encodeURIComponent(t.replace(/ /g, "_"))}/monthly/2015070100/2026110100`);
-      // 문서 생성 판정은 현재 제목과 넘겨주기 제목의 조회 기록이 있는 첫 달(생성 전에는 기록이 없거나 아주 적다).
-      raw[t] = JSON.parse(u ?? "{}");
-      for (const it of (JSON.parse(u ?? "{}") as { items?: { timestamp: string; views: number }[] }).items ?? []) if (it.views > 0) s.add(`${it.timestamp.slice(0, 4)}-${it.timestamp.slice(4, 6)}`);
+      // 문서 생성 판정은 현재 제목과 넘겨주기 제목의 조회 기록이 있는 첫 달(생성 전에는 기록이 없거나 아주 적다). 저장은 [월, 조회수]만.
+      views[t] = ((JSON.parse(u ?? "{}") as { items?: { timestamp: string; views: number }[] }).items ?? []).map((it) => [`${it.timestamp.slice(0, 4)}-${it.timestamp.slice(4, 6)}`, it.views]);
+      for (const [ym, v] of views[t]) if (v > 0) s.add(ym);
     }
     have.set(c, s);
     await save();
+    if ((n + 1) % 20 === 0) console.log(`  표본 ${n + 1}/${pick.length}, 누적 호출 ${calls}`);
   }
   const smS = sm.filter((x) => x.d >= W5_FROM && have.has(x.code));
   const ok = smS.filter((x) => { const s = have.get(x.code)!, ym = x.d.slice(0, 7); for (let k = 0; k < 12; k++) if (!s.has(ymAdd(ym, -k))) return false; return true; });
   console.log(`W5 표본 종목-월 중 직전 12개월 조회수가 모두 있음: ${pct(ok.length, smS.length)} (기준 90%)`);
   const firsts = pick.map((c) => [...have.get(c)!].sort()[0] ?? "없음");
   console.log(`표본 문서의 첫 조회 달: ${[...new Set(firsts)].sort().map((m) => `${m} ${firsts.filter((x) => x === m).length}`).join(" · ")}`);
-  console.log(`Wikimedia 호출 ${calls}건`);
+  console.log(`Wikimedia 호출 ${calls}건, 429 ${n429}회, 저장 ${(Buffer.byteLength(JSON.stringify(store)) / 1048576).toFixed(3)} MiB`);
 }
 
 main().catch((e) => { console.error((e as Error).message); process.exit(1); });

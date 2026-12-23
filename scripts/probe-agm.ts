@@ -15,6 +15,19 @@ function guard(): void {
   if (hm >= 14 * 60 && hm < 15 * 60 + 40) throw new Error("KIS 호출 금지 시간 — 중단");
   if (calls >= AGM_CALL_CAP) throw new Error("호출 상한 — 중단");
 }
+/** 연결 실패는 같은 요청을 30초 간격으로 모두 3번까지 보내고, 3번 모두 실패하면 보류(PROTOCOL §9-9). KIS가 준 오류 응답은 다시 보내지 않는다. */
+async function get(params: Record<string, string>): Promise<Record<string, unknown>> {
+  for (let a = 1; ; a++) {
+    guard(); calls++;
+    try { return await kisGetForResearch(AGM_API_PATH, AGM_TR, params); }
+    catch (e) {
+      const m = e as Error & { cause?: { code?: string; message?: string } };
+      console.log(`  (실패 ${a}회 ${params.SHT_CD}: ${m.message.slice(0, 200)} ${m.cause?.code ?? ""} ${m.cause?.message?.slice(0, 120) ?? ""})`);
+      if (a >= 3 || !/fetch failed/.test(m.message)) throw e;
+      await sleep(30_000);
+    }
+  }
+}
 const iso = (s: string): string => { const d = (s ?? "").replace(/\D/g, ""); return d.length === 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : ""; };
 const pct = (a: number, b: number): string => `${a}/${b} = ${b ? ((100 * a) / b).toFixed(1) : "-"}%`;
 
@@ -38,8 +51,7 @@ async function main(): Promise<void> {
     const rows: Row[] = [];
     let cts = "";
     for (let p = 0; ; p++) {
-      guard(); calls++;
-      const j = await kisGetForResearch(AGM_API_PATH, AGM_TR, { CTS: cts, F_DT: AGM_FROM, T_DT: to, SHT_CD: code });
+      const j = await get({ CTS: cts, F_DT: AGM_FROM, T_DT: to, SHT_CD: code });
       await sleep(AGM_GAP_MS);
       const o = (j.output1 as Row[] | undefined) ?? (j.output as Row[] | undefined) ?? [];
       if (first) { console.log(`응답 키 ${Object.keys(j).join(",")} | 첫 행 ${JSON.stringify(o[0] ?? null)}`); first = false; }

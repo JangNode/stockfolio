@@ -1482,6 +1482,17 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
+      - name: 공정위 연간 명단 수집 (which=vequity, only=ftccollect; 요청 간격 2초, 재시도 없음)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'ftccollect' }}
+        run: |
+          python3 -m venv /tmp/ftcvenv
+          /tmp/ftcvenv/bin/pip install --quiet olefile==0.47 xlrd==2.0.1 openpyxl==3.1.5
+          /tmp/ftcvenv/bin/python -I scripts/collect-ftc.py
+          npx tsx --conditions=react-server scripts/upload-ftc.ts
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
       - name: DART 정정본 영향 확인 (which=vequity, only=amendprobe; DART 500건 이내·요청 간격 2초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'amendprobe' }}
         run: npx tsx --conditions=react-server scripts/probe-amend.ts

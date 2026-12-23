@@ -1,38 +1,30 @@
-"""[임시 연구 — 병합 금지] 자율 회차 4: 동반성장지수 등급 공표 자료의 경로·이용 조건 확인(내용 판정 아님, 저장 없음). 요청 간격 5초, 실패해도 다시 보내지 않는다.
-사이트마다 robots.txt를 먼저 읽고, 우리에게 허용된 경로만 이어서 요청한다. AI 수집기를 이름으로 막은 사이트는 허용이 불명확하므로 더 요청하지 않는다."""
-import html, re, time, urllib.error, urllib.parse, urllib.request, urllib.robotparser
+"""[임시 연구 — 병합 금지] 자율 회차 4: 동반성장위원회 사이트의 지수 공표결과 화면·이용 조건 확인(내용 판정 아님, 저장 없음). 요청 간격 5초, 재시도 없음.
+robots.txt(User-agent: *): Allow /, Disallow /site — /site 경로는 요청하지 않는다."""
+import html, re, time, urllib.error, urllib.parse, urllib.request
 
-UA = "research-probe/0.1 (academic research)"
-AI = re.compile(r"(?i)user-agent:\s*(claude|anthropic|gptbot|ccbot|google-extended|perplexity|bytespider)[^\n]*")
-
-def get(u):
+UA, BASE = "research-probe/0.1 (academic research)", "https://www.winwingrowth.or.kr"
+def get(p):
+    u = urllib.parse.urljoin(BASE + "/", p)
+    assert u.startswith(BASE + "/") and not urllib.parse.urlparse(u).path.startswith("/site"), u
     time.sleep(5)
-    try:
-        r = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=60)
-        return r.status, r.read()
-    except urllib.error.HTTPError as e: return e.code, b""
-    except Exception as e: return 0, repr(e)[:200].encode()
-
-def text(b):
-    s = re.sub(r"(?is)<(script|style).*?</\1>", " ", b.decode("utf-8", "replace"))
+    try: return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=60).read().decode("utf-8", "replace")
+    except Exception as e: print("  실패", p[:100], repr(e)[:150]); return ""
+def text(s):
+    s = re.sub(r"(?is)<(script|style).*?</\1>|<!--.*?-->", " ", s)
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"(?s)<[^>]+>", " ", s))).strip()
 
-SITES = {
-    "https://www.data.go.kr": ["/tcs/dss/selectDataSetList.do?keyword=" + urllib.parse.quote("동반성장지수")],
-    "https://www.korea.kr": ["/etc/copyright.do", "/briefing/pressReleaseView.do?newsId=156788730"],
-    "https://www.winwingrowth.or.kr": ["/"],
-}
-for base, paths in SITES.items():
-    st, b = get(base + "/robots.txt"); t = b.decode("utf-8", "replace")
-    print(f"\n==== {base} robots {st}\n{t[:1500]}")
-    if st == 0 or st >= 500: print("  접속 실패 — 더 요청하지 않음"); continue
-    named = AI.findall(t)
-    if named: print("  AI 수집기를 이름으로 지정:", named, "— 더 요청하지 않음"); continue
-    rp = urllib.robotparser.RobotFileParser(); rp.parse(t.splitlines() if st == 200 and "<html" not in t.lower() else [])
-    for p in paths:
-        if not rp.can_fetch(UA, base + p): print("  금지 경로", p); continue
-        st, b = get(base + p); x = text(b)
-        print(f"  -- {p[:80]} {st} {len(b)}")
-        ks = [m.start() for m in re.finditer("동반성장지수|공공누리|저작권|자동", x)][:8]
-        for k in ks: print("     …", x[max(0, k - 120):k + 260])
-        for m in sorted(set(re.findall(r'href="([^"]*(?:fileData|download|fileDown|/data/\d+)[^"]*)"', b.decode("utf-8", "replace"))))[:20]: print("     링크", html.unescape(m)[:200])
+home = get("/")
+A = [(text(t), html.unescape(h)) for h, t in re.findall(r'(?is)<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', home)]
+want = [(t, h) for t, h in A if re.search("공표결과|평가대상|이용약관|저작권|개인정보|보도자료$", t)]
+for t, h in dict.fromkeys(want): print("링크", t[:40], "->", h[:150])
+print("푸터", text(home)[-700:])
+done = set()
+for t, h in want:
+    if h in done or not h.startswith(("/", BASE)) or not re.search("공표결과|이용약관|저작권|평가대상", t): continue
+    if urllib.parse.urlparse(urllib.parse.urljoin(BASE, h)).path.startswith("/site"): print("금지 경로라 건너뜀", t, h); continue
+    done.add(h)
+    p = get(h); x = text(p)
+    i = max(x.rfind(t), 0)
+    print(f"\n== {t} {h} {len(p)}\n{x[max(0, len(x) // 3 if i == 0 else i):][:2500]}")
+    for m in list(dict.fromkeys(re.findall(r"(?is)<select[^>]*>|<option[^>]*>[^<]*|<form[^>]*>|onclick=\"[^\"]{0,160}\"|href=\"[^\"]*(?:down|file|year|idx)[^\"]*\"", p)))[:60]: print("   t", re.sub(r"\s+", " ", m)[:200])
+    if len(done) >= 6: break

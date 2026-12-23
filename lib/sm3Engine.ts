@@ -369,7 +369,7 @@ export function simSm3(kit: Sm3Kit, env: Sm3Env, o: Sm3Opts): Sm3Run {
   const slipFor = (role: Sm3Role, code: string, c: number): number => (role === "lv" ? SM3_LV_SLIP : kit.slipOf(code, c));
 
   const pendCore = { cur: null as { c: number; sells: string[]; buys: string[]; mc: Map<string, number> } | null };
-  const pendM = new Map<number, { codes: string[] }>();
+  const pendM = new Map<number, { codes: string[]; sigC: number }>();
   const pendFipStop = new Map<number, Set<string>>();
   const fipStopped = new Set<string>(); // 손절 신호가 났고 아직 팔리지 않은 FIP 종목
   const pendLvExit = new Map<number, Map<string, string>>();
@@ -379,7 +379,13 @@ export function simSm3(kit: Sm3Kit, env: Sm3Env, o: Sm3Opts): Sm3Run {
   let lvReserved = 0;
   const deferred = new Set<string>();
   const outCnt = new Map<string, number>();
-  let coreSet: string[] = [], coreMc = new Map<string, number>();
+  // coreMc = 마지막 코어 교체 신호일 시총. coreMcUsed = 마지막 체결(교체 또는 월 체결)에서 실제로 비중에 쓴 시총(화면 목표용).
+  let coreSet: string[] = [], coreMc = new Map<string, number>(), coreMcUsed = coreMc;
+  /** 월 신호일 c의 코어 시총(그날까지의 값만). 한 종목이라도 값이 없으면 마지막 교체 때 시총을 쓴다(연구 smallAcctSim2 coreMcap "signal"과 같은 처리). */
+  const coreMcAt = (codes: readonly string[], c: number, fallback: Map<string, number>): Map<string, number> => {
+    const mc = new Map(codes.map((code) => [code, kit.mcapNear(kit.stockOf(code) as Sx, c)] as [string, number]));
+    return [...mc.values()].every((v) => Number.isFinite(v) && v > 0) ? mc : fallback;
+  };
 
   const pushTrade = (t: Omit<Sm3Trade, "fee" | "tax" | "slipCost" | "amount" | "price" | "realizedPnl"> & { slip: number; realized: number }): void => {
     const buy = t.side === "buy", price = t.close * (buy ? 1 + t.slip : 1 - t.slip), amount = price * t.qty;
@@ -482,7 +488,7 @@ export function simSm3(kit: Sm3Kit, env: Sm3Env, o: Sm3Opts): Sm3Run {
         else {
           pendCore.cur = null;
           let B = 0; for (const p of pos.values()) if (p.role === "core") B += val(p);
-          coreSet = final; coreMc = ce.mc;
+          coreSet = final; coreMc = ce.mc; coreMcUsed = ce.mc;
           for (const q of ce.sells) outCnt.delete(q);
           const sumMc = final.reduce((a, code) => a + (ce.mc.get(code) as number), 0);
           if (!mx) {
@@ -494,8 +500,11 @@ export function simSm3(kit: Sm3Kit, env: Sm3Env, o: Sm3Opts): Sm3Run {
       if (mx) {
         pendM.delete(c);
         if (SM3_CORE_W > 0) {
-          const sumMc = coreSet.reduce((a, code) => a + (coreMc.get(code) ?? 0), 0);
-          for (const code of coreSet) { want.set(kOf("core", code), (SM3_CORE_W * V * (coreMc.get(code) ?? 0)) / sumMc); why.set(kOf("core", code), "월말 코어 비중 맞춤"); }
+          // 코어 종목이 그대로여도 비중은 매달 그 신호일 시총 비율로 새로 정한다(정의: 연구 sm3-forward-freeze.md §1·§6).
+          const mcM = coreMcAt(coreSet, mx.sigC, coreMc);
+          coreMcUsed = mcM;
+          const sumMc = coreSet.reduce((a, code) => a + (mcM.get(code) ?? 0), 0);
+          for (const code of coreSet) { want.set(kOf("core", code), (SM3_CORE_W * V * (mcM.get(code) ?? 0)) / sumMc); why.set(kOf("core", code), "월말 코어 비중 맞춤"); }
         }
         for (const code of mx.codes) { want.set(kOf("fip", code), (SM3_FIP_W * V) / SM3_FIP_N); why.set(kOf("fip", code), pos.has(kOf("fip", code)) ? "월말 FIP1 비중 맞춤" : "월말 FIP1 편입"); }
         for (const [k, p] of pos) if (p.role !== "lv" && !want.has(k)) { want.set(k, 0); why.set(k, p.role === "core" ? "월말 코어 편출" : "월말 FIP1 편출"); }
@@ -579,7 +588,7 @@ export function simSm3(kit: Sm3Kit, env: Sm3Env, o: Sm3Opts): Sm3Run {
       const ranked = kit.fipRanked(c).map((x) => x.code).filter((code) => { const s = kit.stockOf(code); return !!s && okBuy(s) && !fipStopped.has(code); });
       const heldFip = new Set([...pos.values()].filter((p) => p.role === "fip" && !fipStopped.has(p.code)).map((p) => p.code));
       const codes = pickKeep(ranked, heldFip, SM3_FIP_N, SM3_FIP_KEEP_RANK);
-      pendM.set(c + 1, { codes });
+      pendM.set(c + 1, { codes, sigC: c });
       out.lastMonthEnd = { date: d, fip: codes };
     }
     const items = kit.lv.items(c);
@@ -654,7 +663,8 @@ export function simSm3(kit: Sm3Kit, env: Sm3Env, o: Sm3Opts): Sm3Run {
   for (const e of pendLvEnt.get(nx) ?? []) for (const code of e.codes.slice(0, e.free)) out.pending.push({ role: "lv", code, side: "buy", reason: "LV 편입" });
   // 목표: 코어(시총 비율 × 코어 몫), FIP(편입 예정 또는 현재 보유 중 손절 아님), LV(보유 중 매도 예정 아님 + 편입 예정, 슬롯 몫 × 배율)
   const coreFinal = pendCore.cur && pendCore.cur.c >= nx ? [...coreSet.filter((q) => !pendCore.cur!.sells.includes(q)), ...pendCore.cur.buys] : coreSet;
-  const coreMcFinal = pendCore.cur && pendCore.cur.c >= nx ? pendCore.cur.mc : coreMc;
+  const coreMcEvent = pendCore.cur && pendCore.cur.c >= nx ? pendCore.cur.mc : null;
+  const coreMcFinal = nextM ? coreMcAt(coreFinal, nextM.sigC, coreMcEvent ?? coreMc) : coreMcEvent ?? coreMcUsed;
   const sumMc = coreFinal.reduce((a, code) => a + (coreMcFinal.get(code) ?? 0), 0);
   // 연구 정의대로 coreSet에는 사도 수량이 0주라 못 산 코어 종목이 날마다 겹쳐 쌓일 수 있고, 비중의 분모(sumMc)에는 그 겹침이 들어간다(체결 비중과 같게 두려고 분모는 그대로).
   // 화면에는 종목당 한 줄만 보이도록 목표 줄만 중복을 뺀다.

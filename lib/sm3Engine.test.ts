@@ -114,3 +114,47 @@ test("simSm3: 마지막 데이터일 종가 판단은 체결 없이 다음 거�
   assert.ok(Math.abs(wCore - 0.4) < 1e-9);
   assert.ok(SM3_BUYABLE_FRAC === 0.15);
 });
+
+// 코어 두 종목(100039·100038)은 그대로인데 100039의 시총만 from부터 mult배가 된 자료
+const withMcapJump = (jumps: readonly { from: string; mult: number }[]) => (stocks: Fip1cSeries[], cal: string[]): void => {
+  const s = stocks.find((x) => x.code === "100039") as Fip1cSeries, base = s.mcapEok[0];
+  for (let k = 0; k < cal.length; k++) for (const j of jumps) if (cal[k] >= j.from) s.mcapEok[k] = base * j.mult;
+};
+/**
+ * date 종가 기준 코어 100039의 계좌 대비 비중. 코어 종목 구성이 그대로인지도 확인한다.
+ * 이 자료는 LV 슬리브가 커져 현금이 모자라 두 번째 코어(100038) 매수가 잘리므로, 먼저 사는 100039로 본다.
+ */
+const weight039 = (r: ReturnType<typeof simSm3>, date: string): number => {
+  const d = r.days.find((x) => x.date === date) as (typeof r.days)[number], core = d.holdings.filter((h) => h.role === "core");
+  assert.deepEqual(core.map((h) => h.code).sort(), ["100038", "100039"], `${date} 코어 종목은 그대로여야 한다`);
+  const h = core.find((x) => x.code === "100039") as (typeof core)[number];
+  return (h.qty * h.close) / d.total;
+};
+/** 100039의 시총이 3배(12,000억)일 때와 기본(4,000억)일 때의 목표 비중. 둘 다 시총 상위 2 안이라 코어 교체는 없다. */
+const W_HIGH = 0.4 * (12000 / (12000 + 3900)), W_LOW = 0.4 * (4000 / (4000 + 3900));
+/** 처음부터 3배였다가 date부터 기본으로 내려오는 자료(비중을 줄이는 쪽이라 현금 한도에 걸리지 않는다) */
+const dropFrom = (date: string) => withMcapJump([{ from: "2010-01-04", mult: 3 }, { from: date, mult: 1 }]);
+
+test("simSm3: 코어 종목이 그대로여도 월 체결 비중은 그 달 신호일 시총 비율로 새로 계산한다", () => {
+  // 2011-08-10에 시총이 줄어듦 → 8월 말(08-31) 신호, 09-01 체결부터 반영
+  const { r } = run(makeData(dropFrom("2011-08-10")));
+  assert.ok(Math.abs(weight039(r, "2011-07-01") - W_HIGH) < 0.005, `07-01 ${weight039(r, "2011-07-01")}`);
+  assert.ok(weight039(r, "2011-08-31") > W_LOW + 0.015, `신호일 당일에는 아직 바꾸지 않는다: ${weight039(r, "2011-08-31")}`);
+  assert.ok(Math.abs(weight039(r, "2011-09-01") - W_LOW) < 0.005, `09-01 ${weight039(r, "2011-09-01")} (기대 ${W_LOW})`);
+  // 코어 교체 주문은 없었다(비중 맞춤만)
+  assert.ok(r.trades.filter((t) => t.role === "core" && t.date > "2011-07-01").every((t) => t.reason === "월말 코어 비중 맞춤"));
+});
+
+test("simSm3: 코어 비중에는 신호일까지의 시총만 쓴다(체결일에 바뀐 시총은 다음 달에 반영)", () => {
+  const { r } = run(makeData(dropFrom("2011-09-01")));
+  assert.ok(weight039(r, "2011-09-01") > W_LOW + 0.04, `체결일에 바뀐 시총은 쓰지 않는다: ${weight039(r, "2011-09-01")}`);
+  assert.ok(Math.abs(weight039(r, "2011-10-03") - W_LOW) < 0.005, `다음 월 체결에 반영: ${weight039(r, "2011-10-03")}`);
+});
+
+test("simSm3: 화면용 코어 목표 — 월말 신호 직후는 그 신호일 시총, 월중에는 마지막 월 체결에 쓴 비율", () => {
+  const jump = withMcapJump([{ from: "2011-08-10", mult: 3 }]), after = W_HIGH;
+  const wOf = (end: string, me: boolean): number => run(makeData(jump, end), "2011-06-30", me).r.targets.find((t) => t.role === "core" && t.code === "100039")?.weight as number;
+  assert.ok(Math.abs(wOf("2011-08-30", false) - W_LOW) < 1e-9, "월중에는 아직 옛 비율");
+  assert.ok(Math.abs(wOf("2011-08-31", true) - after) < 1e-9, "월말 신호 뒤 다음 거래일 목표");
+  assert.ok(Math.abs(wOf("2011-09-15", false) - after) < 1e-9, "체결 뒤 월중 목표");
+});

@@ -1471,6 +1471,17 @@ jobs:
           /tmp/r26venv/bin/pip install --quiet olefile==0.47 xlrd==2.0.1
           /tmp/r26venv/bin/python -I scripts/probe-r26-ftc-att.py
 
+      - name: 공정위 2015년 파일 1회 재시도 (which=vequity, only=ftc2015; 요청 1건, 재시도 없음)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'ftc2015' }}
+        run: |
+          python3 -m venv /tmp/ftcvenv
+          /tmp/ftcvenv/bin/pip install --quiet xlrd==2.0.1
+          npx tsx --conditions=react-server scripts/probe-ftc2015.ts
+          /tmp/ftcvenv/bin/python -I scripts/probe-ftc2015.py
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
       - name: DART 정정본 영향 확인 (which=vequity, only=amendprobe; DART 500건 이내·요청 간격 2초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'amendprobe' }}
         run: npx tsx --conditions=react-server scripts/probe-amend.ts

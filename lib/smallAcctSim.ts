@@ -6,7 +6,7 @@
  */
 import type { SimEnv } from "@/lib/slotSim";
 import type { S } from "@/scripts/researchHarness";
-import { SA_BUYABLE_FRAC, SA_EPS_SHARES } from "@/lib/smallAcctConfig";
+import { SA1_REPRO_MODES, SA_BUYABLE_FRAC, SA_EPS_SHARES } from "@/lib/smallAcctConfig";
 
 export interface SaCtx {
   CAL: string[]; nCal: number;
@@ -28,6 +28,8 @@ export interface SaCtx {
   coreW: number; nCore: number; nSat: number; keepRank: number; confirmDays: number;
 }
 export interface SaOpts {
+  /** 실행 모드. SA1_REPRO_MODES(회차 20 재현)가 아니면 오류로 멈춘다 — 새 시험은 lib/smallAcctSim2.ts를 쓴다(PROTOCOL §9-12). */
+  reproMode: string;
   account: number;
   /** true = 1주 단위(Math.round), false = 정확 비중(소수 주 허용). */
   lot: boolean;
@@ -61,6 +63,7 @@ export interface SaRun {
 interface Pos { role: "core" | "sat"; code: string; s: S; units: number; lastAdj: number }
 
 export function simSmallAcct(x: SaCtx, o: SaOpts): SaRun {
+  if (!SA1_REPRO_MODES.includes(o.reproMode)) throw new Error(`lib/smallAcctSim.ts(1판)는 회차 20 재현 모드(${SA1_REPRO_MODES.join(", ")})에서만 쓴다 — 지금 모드 "${o.reproMode}". 새 시험은 simSmallAcct2를 쓴다(PROTOCOL §9-12)`);
   const { CAL, nCal, cS, env } = x;
   const pos = new Map<string, Pos>(); // 키 = 역할|종목
   const kOf = (role: string, code: string): string => `${role}|${code}`;

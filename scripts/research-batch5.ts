@@ -37,7 +37,9 @@ import { smallAcctPre, smallAcctJ } from "@/scripts/smallAcct";
 import { smallAcct2Pre, smallAcct2J, mkSa2Ctx, type RankedOf } from "@/scripts/smallAcct2";
 import { simSmallAcct2 } from "@/lib/smallAcctSim2";
 /** 회차 21~28의 소액 시뮬레이터 동작(코어 안 비중이 마지막 교체 때 시총에 고정). 과거 시험 재현·무변경 점검에만 쓴다. 새 시험은 아무것도 주지 않는다(기본 = 고친 버전, PROTOCOL §9-11). */
-const SA2_OLD = { coreMcap: "event" } as const;
+const SA2_OLD = { coreMcap: "event", coreSeats: "held" } as const;
+/** 회차 28 재점검·시험과 2026-12-24 정보용 표가 쓴 동작(시총은 신호일, 코어 자리는 기존 방식). 재현에만 쓴다(PROTOCOL §9-12). */
+const SA2_R28 = { coreMcap: "signal", coreSeats: "held" } as const;
 import { simEngineGap } from "@/scripts/simEngineGap";
 import { SA_REQUIRED_ACCOUNT, SA_MAX_STOCKS, SA_ACCOUNTS, SA_J_MAX_AVG_ERR_PP, SA_J_MAX_ZERO_PER_MONTH, SA_J_MAX_CAGR_GAP_PP } from "@/lib/smallAcctConfig";
 import { R22_IDS, R22_HYPS, R22_N, R22_KEEP_MULT, R22_FIRST_TRIAL, R22_CXF_REFS, R22_CORR_WIN, R22_CORR_MIN, R22_CORR_TOL, R22_OFF_TOL, R22_SECTOR_MIN_COVER, R22_GATE_I_UNKNOWN, type R22Id, type R22P } from "@/lib/autoRound22Config";
@@ -7556,7 +7558,7 @@ async function main(): Promise<void> {
     return;
   }
   // 고친 옵션(sim-engine-gap.md §4): r28pref·r28jf = 코어 안 비중을 그 달 신호일 시총으로. r28pre·r28j는 기존 동작 그대로.
-  const r28So = MODE === "r28pref" || MODE === "r28jf" ? { coreMcap: "signal" as const } : SA2_OLD;
+  const r28So = MODE === "r28pref" || MODE === "r28jf" ? SA2_R28 : SA2_OLD;
   // 정보용(시험 번호 없음, 2026-12-24 SM3 코어 점검): 코어 종목이 0주로 반올림될 때 반복되는 코어 이벤트의 크기. 판정·동결 정의·앱은 바꾸지 않는다.
   if (MODE === "r28core") {
     const { cN, Wx, from } = await smSetup();
@@ -7565,7 +7567,7 @@ async function main(): Promise<void> {
     const all = new Set<number>(); for (let c = cN + 1; c < h.nCal; c++) all.add(c);
     for (const id of ["SM1", "SM2", "SM3"] as const) for (const acc of SA_ACCOUNTS) {
       const go = (coreMembers: "held" | "set") => {
-        const r = simSmallAcct2(mkSa2Ctx(h, E, cN, SM_HYPS[id]), { account: acc, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, coreMembers, snapDays: all });
+        const r = simSmallAcct2(mkSa2Ctx(h, E, cN, SM_HYPS[id]), { account: acc, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, ...SA2_R28, coreMembers, snapDays: all });
         let w = 0, low = 0; for (const s of r.snaps) { const x = s.hold.filter((q) => q.role === "core").reduce((a, q) => a + q.qty * q.rawPx, 0) / s.equity; w += x; if (x < 0.3) low++; }
         return { s: st(r), ev: r.coreEvents, w: (w / r.snaps.length) * 100, low: (low / r.snaps.length) * 100, r };
       };
@@ -7870,18 +7872,18 @@ async function main(): Promise<void> {
     console.log(`정보용 재계산(시험 번호 없음): 집계 ${from}~${h.dataEnd}. 지금 = 기존 동작, 고침 = coreMcap "signal"\n| 전략 | 계좌 | 지금 CAGR / MDD | 고침 CAGR / MDD | 차이 %p | 오차 %p 지금 → 고침 | 0주 지금 → 고침 | 1주 − 정확 CAGR %p 지금 → 고침 | 관문 J 지금 → 고침 |\n|---|---|---|---|---|---|---|---|---|`);
     for (const id of ["SM1", "SM2", "SM3"] as const) {
       const hy = SM_HYPS[id];
-      const m = (acc: number, so: { coreMcap: "event" | "signal" }) => {
+      const m = (acc: number, so: typeof SA2_OLD | typeof SA2_R28) => {
         const L = simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: acc, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, ...so }), Ea = simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: acc, lot: false, buyable: true, holdLimit: SA_MAX_STOCKS, ...so });
         const s = st(L), err = L.errSum / L.errN, zero = L.zeroSum / L.zeroExecs, gap = s.cagr - st(Ea).cagr;
         return { s, err, zero, gap, ok: err <= SA_J_MAX_AVG_ERR_PP && zero <= SA_J_MAX_ZERO_PER_MONTH && gap >= -SA_J_MAX_CAGR_GAP_PP };
       };
       for (const acc of SA_ACCOUNTS) {
-        const a = m(acc, SA2_OLD), b = m(acc, { coreMcap: "signal" });
+        const a = m(acc, SA2_OLD), b = m(acc, SA2_R28);
         console.log(`| ${id} | ${acc / 10000}만 | ${f2(a.s.cagr)} / ${f2(a.s.mdd)} | ${f2(b.s.cagr)} / ${f2(b.s.mdd)} | ${f2(b.s.cagr - a.s.cagr)} / ${f2(b.s.mdd - a.s.mdd)} | ${f2(a.err)} → ${f2(b.err)} | ${f2(a.zero)} → ${f2(b.zero)} | ${f2(a.gap)} → ${f2(b.gap)} | ${a.ok ? "통과" : "불통과"} → ${b.ok ? "통과" : "불통과"} |`);
       }
       const eng = st(smSpecOf(hy, cN, Wx, sigSet).spec.run({ lag: 1, detail: true }));
-      const u = (so: { coreMcap: "event" | "signal" }): number => st(simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS, ...so })).cagr - eng.cagr;
-      console.log(`${id} 점검 ④(정확·무제약 − 엔진) CAGR 차이 %p: 지금 ${u(SA2_OLD).toFixed(3)} → 고침 ${u({ coreMcap: "signal" }).toFixed(3)}`);
+      const u = (so: typeof SA2_OLD | typeof SA2_R28): number => st(simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS, ...so })).cagr - eng.cagr;
+      console.log(`${id} 점검 ④(정확·무제약 − 엔진) CAGR 차이 %p: 지금 ${u(SA2_OLD).toFixed(3)} → 고침 ${u(SA2_R28).toFixed(3)}`);
     }
     console.log(`\n${storageLine()} | 외부 요청 0`);
     return;
@@ -7998,7 +8000,7 @@ async function main(): Promise<void> {
     if (CAL[cN] !== HY.startSignal || from !== CAL[cN + 1]) throw new Error(`${HY.id} 첫 신호일 ${CAL[cN]}·집계 시작 ${from} ≠ 사전등록`);
     const engSat = runS(sat1, HY.P0, cN, null, { lag: 1, detail: true });
     if (MODE === "axsmallpre") {
-      const fails = smallAcctPre(h, E, cN, engSat);
+      const fails = smallAcctPre(MODE, h, E, cN, engSat);
       if (fails.length) { console.log(`소액 시뮬레이터 사전 점검 실패 ${fails.length}건: ${fails.join(" | ")}`); throw new Error("소액 시뮬레이터 사전 점검 실패 — 시험하지 않고 중단해 보고한다"); }
       console.log("소액 시뮬레이터 사전 점검 통과(성과 수준은 출력하지 않았다)");
       return;
@@ -8007,7 +8009,7 @@ async function main(): Promise<void> {
     const engCore = combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(engSat)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
     const f1 = AX2_HYPS.FIP1, fip1Run = runS(mkAX(f1, "FIP1-cmp", f1.P0, []), f1.P0, cN, null, { lag: 1, detail: true });
     const fip1cRun = combineN([sliceSl(coreOf(2, undefined, 1, {}).sl, from), slFromRun(fip1Run)], [B5_CORE_W, 1 - B5_CORE_W], CS_MOVE_COST, sigSet).run;
-    smallAcctJ({ h, E, cS: cN, FULL: Wd.FULL, NW: Wd.NW, engSat, engCore, fip1c: fip1cRun, fip1: fip1Run, bh: h.bhP });
+    smallAcctJ({ mode: MODE, h, E, cS: cN, FULL: Wd.FULL, NW: Wd.NW, engSat, engCore, fip1c: fip1cRun, fip1: fip1Run, bh: h.bhP });
     console.log("\n외부 요청 0 | 시험 번호는 axtest(539~540)에서 센다");
     return;
   }

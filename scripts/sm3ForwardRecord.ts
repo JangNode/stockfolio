@@ -12,10 +12,11 @@ import { SM_KEEP_MULT } from "@/lib/autoRound21Config";
 import { B5_CORE_W } from "@/lib/batch5Config";
 import { CS_MOVE_COST } from "@/lib/coreSatelliteConfig";
 import type { FipP } from "@/lib/fip1cForwardConfig";
-import { SM3F_HYP, SM3F_START_AFTER, SM3F_ACCOUNT, SM3F_HOLD_LIMIT, SM3F_CORE_MCAP, SM3F_FIP_CAND_DEPTH, SM3F_LV_CAND_DEPTH, SM3F_REC_ENGINE_FULL, SM3F_REC_ENGINE_W1, SM3F_REC_SIM_FULL, SM3F_REC_SIM_W1, SM3F_TEST_REF, SM3F_LOG_CSV, SM3F_SIGNALS_CSV, SM3F_HOLDINGS_CSV, SM3F_ORDERS_CSV, SM3F_STOPS_CSV, SM3F_LOG_HEADER, SM3F_SIGNALS_HEADER, SM3F_HOLDINGS_HEADER, SM3F_ORDERS_HEADER, SM3F_STOPS_HEADER } from "@/lib/sm3ForwardConfig";
+import { SM3F_HYP, SM3F_START_AFTER, SM3F_ACCOUNT, SM3F_HOLD_LIMIT, SM3F_CORE_MCAP, SM3F_CORE_SEATS, SM3F_FIP_CAND_DEPTH, SM3F_LV_CAND_DEPTH, SM3F_REC_ENGINE_FULL, SM3F_REC_ENGINE_W1, SM3F_REC_SIM_FULL, SM3F_REC_SIM_W1, SM3F_TEST_REF, SM3F_LOG_CSV, SM3F_SIGNALS_CSV, SM3F_HOLDINGS_CSV, SM3F_ORDERS_CSV, SM3F_STOPS_CSV, SM3F_LOG_HEADER, SM3F_SIGNALS_HEADER, SM3F_HOLDINGS_HEADER, SM3F_ORDERS_HEADER, SM3F_STOPS_HEADER } from "@/lib/sm3ForwardConfig";
 import { f2, type Harness, type Win } from "./researchHarness";
 import type { Windows } from "./researchGates";
 import { mkSa2Ctx } from "./smallAcct2";
+import { sm3CoreScan } from "./sm3CoreScan";
 
 type Engine = ReturnType<typeof makeDs13Engine>;
 type Run = { dates: string[]; ret: number[] };
@@ -58,7 +59,7 @@ export async function sm3Phase(a: Sm3Args): Promise<void> {
 
   // ---- 검증: 고정 구간 재계산(포워드 데이터 표준 = 보정만). 기록값이 있으면 일치해야 하고 없으면(첫 측정) 값만 출력한다. 시뮬레이터는 2011-02-01 빈 계좌 시작 연속 실행(시험과 같은 방식) ----
   const wFull: Win = { from, to: fixedDate }, wW1: Win = { from, to: "2016-12-29" };
-  const simAll = simSmallAcct2(mkSa2Ctx(h, E, cS13, hy), { account: SM3F_ACCOUNT, lot: true, buyable: true, holdLimit: SM3F_HOLD_LIMIT, coreMcap: SM3F_CORE_MCAP });
+  const simAll = simSmallAcct2(mkSa2Ctx(h, E, cS13, hy), { account: SM3F_ACCOUNT, lot: true, buyable: true, holdLimit: SM3F_HOLD_LIMIT, coreMcap: SM3F_CORE_MCAP, coreSeats: SM3F_CORE_SEATS });
   const rows: string[] = [];
   let ok = true;
   const chk = (nm: string, run: Run, win: Win, rec: { cagr: string; mdd: string } | null): void => {
@@ -73,6 +74,9 @@ export async function sm3Phase(a: Sm3Args): Promise<void> {
   if (!ok) throw new Error("SM3 고정 구간 재계산이 기록값과 다르다 — 관찰 단계로 넘어가지 않고 멈춘다. 보고한다");
   if (!forward) { console.log(`\nSM3 검증 단계 통과 | 소요 ${((Date.now() - T) / 1000).toFixed(0)}초`); return; }
 
+  // 코어 자리 규칙 전수 검사(sm3-forward-freeze.md §7-3): 테스트 모드에서 ids=corescan일 때만. 기록 파일을 쓰지 않는다.
+  if (a.outDir && process.env.SM3F_CORE_SCAN === "1") sm3CoreScan(h, E, hy, cS13);
+
   // ---- 관찰 단계: 시작 신호일에 빈 계좌로 새로 시작하는 시뮬레이터 ----
   const c0 = CAL.indexOf(START);
   const bMap = new Map(h.bhP.dates.map((d, i) => [d, h.bhP.ret[i]]));
@@ -83,7 +87,7 @@ export async function sm3Phase(a: Sm3Args): Promise<void> {
   const snapDays = new Set<number>();
   if (c0 >= 0 && c0 + 1 < nCal) {
     for (let c = c0 + 1; c < nCal; c++) snapDays.add(c);
-    sim = simSmallAcct2(mkSa2Ctx(h, E, c0, hy), { account: SM3F_ACCOUNT, lot: true, buyable: true, holdLimit: SM3F_HOLD_LIMIT, coreMcap: SM3F_CORE_MCAP, snapDays, log: true });
+    sim = simSmallAcct2(mkSa2Ctx(h, E, c0, hy), { account: SM3F_ACCOUNT, lot: true, buyable: true, holdLimit: SM3F_HOLD_LIMIT, coreMcap: SM3F_CORE_MCAP, coreSeats: SM3F_CORE_SEATS, snapDays, log: true });
   }
   const obs: string[] = [];
   if (sim) for (const d of sim.dates) { if (!bMap.has(d) || !iG.has(d) || !iF.has(d) || !iR.has(d) || !iL.has(d) || !iM.has(d) || !i6.has(d)) break; obs.push(d); }

@@ -47,6 +47,8 @@ export interface Sa2Opts {
   coreMcap?: "event" | "signal" | "drift";
   /** 정보용(2026-12-24, 시험·판정·포워드에 쓰지 않는다): 코어 구성원을 무엇으로 볼지. "held"(기본, 기존 동작) = 지금 1주라도 보유한 코어 종목. 목표가 0주로 반올림된 종목은 날마다 "빈 자리"로 다시 편입돼 코어 이벤트가 반복된다. "set" = 편입이 정해진 종목(0주여도 구성원). */
   coreMembers?: "held" | "set";
+  /** 코어 자리 규칙(sm3-forward-freeze.md §7). "fixed"(기본, 2026-12-24 사용자 결정부터) = 0주여도 자리를 차지하고, 매수 가능 여부는 월 신호일에 정해 다음 월 신호일까지 고정하며, 정식 교체일·월 체결일이 아니면 코어 주문이 없다. "held" = 회차 21~28 시험이 쓴 기존 동작(과거 시험 재현에만 명시해서 쓴다). "fixed"에서는 coreMembers를 쓰지 않는다. */
+  coreSeats?: "held" | "fixed";
   /** 포워드 기록·앱 대조용(회차 21 이후 추가, 시뮬레이션에는 영향 없음): true면 주문 로그·손절 로그·LV 변동성 배율 로그를 남긴다. */
   log?: boolean;
 }
@@ -71,7 +73,7 @@ type Role = "core" | "fip" | "lv";
 interface Pos { role: Role; code: string; s: S; units: number; lastAdj: number; peak: number; sched: boolean }
 
 export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
-  const coreMcap = o.coreMcap ?? "signal";
+  const coreMcap = o.coreMcap ?? "signal", fixedSeats = (o.coreSeats ?? "fixed") === "fixed";
   const { CAL, nCal, cS, env } = x;
   const pos = new Map<string, Pos>(); // 키 = 역할|종목
   const kOf = (role: Role, code: string): string => `${role}|${code}`;
@@ -104,6 +106,13 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
   const deferred = new Set<string>();
   const outCnt = new Map<string, number>();
   let coreSet: string[] = [], coreMc = new Map<string, number>();
+  /** 코어 매수 가능 여부를 정한 월 신호일과 그날 평가액(coreSeats "fixed"). */
+  let coreRef: { c: number; V: number } | null = null;
+  const okCoreAt = (s: S, c: number, V: number): boolean => {
+    if (o.coreFree === true || !o.buyable || (o.fracCore === true && fracOkAt(s, c))) return true;
+    const i = s.idx.get(CAL[c]);
+    return i !== undefined && s.raw[i] > 0 && s.raw[i] <= SA_BUYABLE_FRAC * V;
+  };
   const sigRef = new Map<string, number>();
   const equityAt: number[] = [];
   let why = ""; // 주문 로그용 사유(시뮬레이션에 영향 없음)
@@ -127,7 +136,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
     if (o.log) out.orderLog.push({ c, role: p.role, code: p.code, side: "sell", qty: amt / f.raw, rawPx: f.raw, adjPx: f.adj, why });
     p.units = full ? 0 : p.units - amt / f.adj;
     if (frac) out.fracFills.push({ c, code: p.code, adjPx: f.adj, kind: f.kind });
-    if (full || p.units * f.adj < 1e-6) { pos.delete(k); deferred.delete(k); if (p.role === "core") outCnt.delete(p.code); if (p.role === "lv") lvLastExit.set(p.code, c); }
+    if (full || p.units * f.adj < 1e-6) { pos.delete(k); deferred.delete(k); if (p.role === "core" && !(fixedSeats && coreSet.includes(p.code))) outCnt.delete(p.code); if (p.role === "lv") lvLastExit.set(p.code, c); }
     return { traded: amt, cost: amt * sr };
   };
   /** 한 키를 목표 금액까지 늘린다(현금 한도 내). 반환: 거래 대금·비용·0주(1주 단위에서 목표가 0주이거나 못 산 신규) 여부. */
@@ -175,6 +184,8 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
         if (p.role === "fip") fipStopped.delete(p.code);
       }
     }
+    // 0주로 자리만 차지한 코어 종목의 상장폐지: 자리를 비운다(§7-2의 1)
+    if (fixedSeats) for (const code of coreSet.filter((q) => !pos.has(kOf("core", q)))) { const s = x.stockOf(code); if (!s || (s.last < d && s.last < env.endedBefore)) { coreSet = coreSet.filter((q) => q !== code); outCnt.delete(code); } }
     // 2-a. 손절·LV 매도 체결(전량, 종가)
     const fs = pendFipStop.get(c);
     if (fs) {
@@ -212,15 +223,17 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
       if (ce) {
         const final = [...coreSet.filter((q) => !ce.sells.includes(q)), ...ce.buys];
         const involved = [...new Set([...ce.sells, ...final])];
-        const halted = involved.some((code) => { const s = x.stockOf(code); return !s || live(s, d) === undefined; });
+        // 비우는 종목이 모두 0주면(또는 빈 자리를 채우면) 자리만 바꾸고 주문이 없다 — 미룰 것도 없다(§7-2의 5·6·9)
+        const seatOnly = fixedSeats && !ce.sells.some((q) => pos.has(kOf("core", q)));
+        const halted = !seatOnly && involved.some((code) => { const s = x.stockOf(code); return !s || live(s, d) === undefined; });
         if (halted) { out.haltDefer++; ce.c = c + 1; } else {
           pendCore = null; coreEv = true; out.coreEvents++;
           let B = 0; for (const p of pos.values()) if (p.role === "core") B += val(p);
           coreSet = final; coreMc = ce.mc;
           for (const q of ce.sells) outCnt.delete(q);
           const sumMc = final.reduce((a, code) => a + (ce.mc.get(code) as number), 0);
-          if (!mx) { for (const code of final) want.set(kOf("core", code), (B * (ce.mc.get(code) as number)) / sumMc); for (const code of ce.sells) want.set(kOf("core", code), 0); }
-          for (const code of ce.buys) sigRef.set(kOf("core", code), ce.sigC);
+          if (!mx && !seatOnly) { for (const code of final) want.set(kOf("core", code), (B * (ce.mc.get(code) as number)) / sumMc); for (const code of ce.sells) want.set(kOf("core", code), 0); }
+          for (const code of ce.buys) sigRef.set(kOf("core", code), fixedSeats && coreRef ? coreRef.c : ce.sigC);
         }
       }
       if (mx) {
@@ -233,6 +246,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
           }
           const sumMc = coreSet.reduce((a, code) => a + (mcM.get(code) ?? 0), 0);
           for (const code of coreSet) want.set(kOf("core", code), (x.coreW * V * (mcM.get(code) ?? 0)) / sumMc);
+          if (fixedSeats) for (const code of coreSet) if (!pos.has(kOf("core", code))) sigRef.set(kOf("core", code), mx.sigC);
         }
         if (x.fip) for (const code of mx.codes) { want.set(kOf("fip", code), (x.fip.w * V) / x.fip.n); if (!pos.has(kOf("fip", code))) sigRef.set(kOf("fip", code), mx.sigC); }
         for (const [k, p] of pos) if (p.role !== "lv" && !want.has(k)) want.set(k, 0);
@@ -247,6 +261,8 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
       for (const [k, wantAmt] of want) {
         if (!(wantAmt > 1e-9)) continue;
         const role = (k.startsWith("core|") ? "core" : "fip") as Role, code = k.slice(role.length + 1);
+        // 보유가 없는 코어 종목을 새로 살 때는 월 신호일에 정한 매수 가능 집합에 있어야 한다(§7-2의 8)
+        if (fixedSeats && role === "core" && !pos.has(k) && coreRef && !okCoreAt(x.stockOf(code) as S, coreRef.c, coreRef.V)) { if (mx) zero++; continue; }
         const r = buyTo(role, code, wantAmt, d, c, openMode && role === "core", sigRef.get(k));
         traded += r.traded; costF += r.cost / prevV;
         if (mx && r.zero) zero++;
@@ -315,8 +331,9 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
       const okBuy = (s: S): boolean => { if (!o.buyable) return true; const i = s.idx.get(d); return i !== undefined && s.raw[i] > 0 && s.raw[i] <= SA_BUYABLE_FRAC * V; };
       const okCore = (s: S): boolean => o.coreFree === true || (o.fracCore === true && fracOkAt(s, c)) || okBuy(s);
       if (x.coreW > 0) {
-        const top = x.megaTop(c).filter(okCore).slice(0, x.nCore), topSet = new Set(top.map((s) => s.code));
-        const heldCore = o.coreMembers === "set" ? [...new Set(coreSet)] : [...pos.values()].filter((p) => p.role === "core").map((p) => p.code);
+        if (fixedSeats && (coreRef === null || x.isMonthEnd(c))) coreRef = { c, V };
+        const top = x.megaTop(c).filter(fixedSeats && coreRef ? (s) => okCoreAt(s, (coreRef as { c: number }).c, (coreRef as { V: number }).V) : okCore).slice(0, x.nCore), topSet = new Set(top.map((s) => s.code));
+        const heldCore = fixedSeats ? [...coreSet] : o.coreMembers === "set" ? [...new Set(coreSet)] : [...pos.values()].filter((p) => p.role === "core").map((p) => p.code);
         for (const code of heldCore) outCnt.set(code, topSet.has(code) ? 0 : (outCnt.get(code) ?? 0) + 1);
         if (!pendCore) {
           const sells = heldCore.filter((code) => (outCnt.get(code) ?? 0) >= x.confirmDays), need = x.nCore - (heldCore.length - sells.length);

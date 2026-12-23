@@ -57,7 +57,7 @@ const rowOn = (s: S, d: string): number => { let lo = 0, hi = s.dates.length - 1
 const ACC_LABEL = (a: number): string => `${a / 10000}만`;
 
 /** 사전 점검(성과 미계산): prereg §7-2 ①~⑥. 실패 사유 목록을 돌려준다. */
-export function smallAcctPre(h: Harness, E: Eng, cS: number, engineSat: SimRun): string[] {
+export function smallAcctPre(reproMode: string, h: Harness, E: Eng, cS: number, engineSat: SimRun): string[] {
   const fails: string[] = [], CAL = h.CAL;
   const hi = SA_REQUIRED_ACCOUNT, lo = SA_ACCOUNTS[0];
   const rnd = rng(20261221), days: number[] = [];
@@ -65,8 +65,8 @@ export function smallAcctPre(h: Harness, E: Eng, cS: number, engineSat: SimRun):
   const snapDays = new Set(days);
   const runs: { nm: string; acc: number; lot: boolean; buyable: boolean; coreW: number; r: SaRun }[] = [];
   for (const [nm, coreW] of [["단독", 0], ["코어", B5_CORE_W]] as const) {
-    for (const acc of [lo, hi]) runs.push({ nm, acc, lot: true, buyable: true, coreW, r: simSmallAcct(mkSaCtx(h, E, cS, coreW), { account: acc, lot: true, buyable: true, snapDays, holdLimit: SA_MAX_STOCKS }) });
-    runs.push({ nm, acc: hi, lot: false, buyable: false, coreW, r: simSmallAcct(mkSaCtx(h, E, cS, coreW), { account: hi, lot: false, buyable: false, snapDays, holdLimit: SA_MAX_STOCKS }) });
+    for (const acc of [lo, hi]) runs.push({ nm, acc, lot: true, buyable: true, coreW, r: simSmallAcct(mkSaCtx(h, E, cS, coreW), { reproMode, account: acc, lot: true, buyable: true, snapDays, holdLimit: SA_MAX_STOCKS }) });
+    runs.push({ nm, acc: hi, lot: false, buyable: false, coreW, r: simSmallAcct(mkSaCtx(h, E, cS, coreW), { reproMode, account: hi, lot: false, buyable: false, snapDays, holdLimit: SA_MAX_STOCKS }) });
   }
   // ① 현금 ≥ 0, 보유 종목 수 한도
   for (const x of runs) {
@@ -121,7 +121,7 @@ export function smallAcctPre(h: Harness, E: Eng, cS: number, engineSat: SimRun):
   return fails;
 }
 
-export interface JIn { h: Harness; E: Eng; cS: number; FULL: Win; NW: readonly (readonly [string, Win])[]; engSat: SimRun; engCore: DR; fip1c: DR; fip1: DR; bh: DR }
+export interface JIn { /** 실행 모드(1판 재현 제한용) */ mode: string; h: Harness; E: Eng; cS: number; FULL: Win; NW: readonly (readonly [string, Win])[]; engSat: SimRun; engCore: DR; fip1c: DR; fip1: DR; bh: DR }
 
 /** 관문 J·정보용 측정(prereg §3~§5). 판정 문구와 표를 출력하고, 1,000만 원 필수 통과 결과를 돌려준다. */
 export function smallAcctJ(inp: JIn): { ok: Record<string, boolean> } {
@@ -131,13 +131,13 @@ export function smallAcctJ(inp: JIn): { ok: Record<string, boolean> } {
   const sf = (r: { dates: string[]; ret: number[] }, w: Win) => st({ dates: r.dates, ret: r.ret }, w);
   for (const [nm, coreW] of [["단독", 0], ["코어", B5_CORE_W]] as const) {
     console.log(`\n=== 관문 J — ${nm} 버전(${nm === "단독" ? "FIPS1 539" : "FIPS1C 540"}; 소액 시뮬레이터, 시작 ${CAL0(h, cS + 1)}~${h.dataEnd}) ===`);
-    const U = simSmallAcct(mkSaCtx(h, E, cS, coreW), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS });
+    const U = simSmallAcct(mkSaCtx(h, E, cS, coreW), { reproMode: inp.mode, account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS });
     const su = sf(U, FULL), seng = sf(eng[nm], FULL);
     console.log(`U(정확 비중·매수 가능 조건 미적용·한 계좌 시뮬레이터): CAGR ${f2(su.cagr)} / MDD ${f2(su.mdd)} | 엔진 A~H 버전(${nm === "단독" ? "월 재조정 위성" : "코어·위성 부계좌 합성, 이동 비용 0.25%"}) ${f2(seng.cagr)} / ${f2(seng.mdd)} | 평균 보유 ${(U.holdDaySum / U.holdDays).toFixed(2)}종목 · 연 회전율 ${(U.tradedSum / (U.dates.length / 252) * 100).toFixed(1)}% · 비용 합계 ${(U.costSum * 100).toFixed(2)}%`);
     console.log(`| 계좌 | 목표 비중 평균 오차 %p (≤${SA_J_MAX_AVG_ERR_PP}) | 0주 종목 월평균 (≤${SA_J_MAX_ZERO_PER_MONTH}) | 1주 단위 CAGR / MDD | 정확 비중(E_A) CAGR / MDD | CAGR 차이 %p (≥ −${SA_J_MAX_CAGR_GAP_PP}) | J | 코어 구성이 U와 다른 달 % | E_A − U CAGR / MDD %p | L_A − U CAGR / MDD %p | 평균 보유 | 연 회전율 % | 비용 합계 % |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
     const rows: { acc: number; L: SaRun; E: SaRun }[] = [];
     for (const acc of SA_ACCOUNTS) {
-      const L = simSmallAcct(mkSaCtx(h, E, cS, coreW), { account: acc, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS }), Ea = simSmallAcct(mkSaCtx(h, E, cS, coreW), { account: acc, lot: false, buyable: true, holdLimit: SA_MAX_STOCKS });
+      const L = simSmallAcct(mkSaCtx(h, E, cS, coreW), { reproMode: inp.mode, account: acc, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS }), Ea = simSmallAcct(mkSaCtx(h, E, cS, coreW), { reproMode: inp.mode, account: acc, lot: false, buyable: true, holdLimit: SA_MAX_STOCKS });
       rows.push({ acc, L, E: Ea });
       const sl = sf(L, FULL), se = sf(Ea, FULL), err = L.errSum / L.errN, zero = L.zeroSum / L.zeroExecs, gap = sl.cagr - se.cagr;
       const pass = err <= SA_J_MAX_AVG_ERR_PP && zero <= SA_J_MAX_ZERO_PER_MONTH && gap >= -SA_J_MAX_CAGR_GAP_PP;

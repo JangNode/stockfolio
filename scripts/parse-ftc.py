@@ -43,6 +43,8 @@ def parse_hwp_paren(lines):
     while i < end:
         if re.fullmatch(r"\d{1,2}", L[i]) and i + 2 < len(L) and re.fullmatch(r"\d{1,3}", L[i + 2]) and L[i + 1] and not L[i + 1].startswith("□") and not ID.search(L[i + 1]) and not re.fullmatch(r"[\d,.\s\-]+", L[i + 1]):
             flush(); grp = sq(L[i + 1]); decl[grp] = int(L[i + 2]); i += 3; continue
+        if re.fullmatch(r"\d{1,2}", L[i]) and i + 3 < len(L) and re.fullmatch(r"\d{1,3}", L[i + 3]) and all(x and not x.startswith("□") and not ID.search(x) and not re.search(r"[\d(),]", x) for x in (L[i + 1], L[i + 2])):
+            flush(); grp = sq(L[i + 1] + L[i + 2]); decl[grp] = int(L[i + 3]); i += 4; continue  # 집단 이름이 두 줄로 나뉜 경우
         if grp:
             if L[i].startswith("□"): flush(); buf = re.sub(r"^□[^:：]*[:：]\s*\d*", "", L[i])
             else: buf += L[i]
@@ -97,10 +99,5 @@ for path in sorted(glob.glob("/tmp/ftc/files/*")):
     ids = len({j for _, _, j in rows}); noname = sum(1 for _, n, _ in rows if not n or len(n) > 60)
     print(f"    행 {len(rows)} · 고유 법인등록번호 {ids} · 집단 {len(cnt)} (선언 {len(decl)}, 선언 합 {sum(decl.values())}) · 선언과 다른 집단 {len(bad)} {dict(list(bad.items())[:12])} · 선언 없는 집단 {extra[:8]} · 이름 이상 {noname}")
     print("    예:", rows[:2], rows[-2:])
-    if bad and year in (2016, 2017):
-        L = [r[0].strip() for r in tbs[0][1]]
-        for g in list(bad)[:3]:
-            i = max(j for j, l in enumerate(L) if sq(l) == g)
-            print(f"    [다름 {g}] " + " / ".join(x[:400] for x in L[i - 1:i + 10]))
     out[year] = rows
 json.dump(out, open("/tmp/ftc/parsed.json", "w", encoding="utf-8"), ensure_ascii=False)

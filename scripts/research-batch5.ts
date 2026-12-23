@@ -36,6 +36,8 @@ import { AX20_HYPS } from "@/lib/autoRound20Config";
 import { smallAcctPre, smallAcctJ } from "@/scripts/smallAcct";
 import { smallAcct2Pre, smallAcct2J, mkSa2Ctx, type RankedOf } from "@/scripts/smallAcct2";
 import { simSmallAcct2 } from "@/lib/smallAcctSim2";
+/** 회차 21~28의 소액 시뮬레이터 동작(코어 안 비중이 마지막 교체 때 시총에 고정). 과거 시험 재현·무변경 점검에만 쓴다. 새 시험은 아무것도 주지 않는다(기본 = 고친 버전, PROTOCOL §9-11). */
+const SA2_OLD = { coreMcap: "event" } as const;
 import { simEngineGap } from "@/scripts/simEngineGap";
 import { SA_REQUIRED_ACCOUNT, SA_MAX_STOCKS, SA_ACCOUNTS, SA_J_MAX_AVG_ERR_PP, SA_J_MAX_ZERO_PER_MONTH, SA_J_MAX_CAGR_GAP_PP } from "@/lib/smallAcctConfig";
 import { R22_IDS, R22_HYPS, R22_N, R22_KEEP_MULT, R22_FIRST_TRIAL, R22_CXF_REFS, R22_CORR_WIN, R22_CORR_MIN, R22_CORR_TOL, R22_OFF_TOL, R22_SECTOR_MIN_COVER, R22_GATE_I_UNKNOWN, type R22Id, type R22P } from "@/lib/autoRound22Config";
@@ -7032,7 +7034,7 @@ async function main(): Promise<void> {
     if (MODE === "r23j") {
       const engRun = r23Spec(cN, Wx, sigSet).run({ lag: 1, detail: true });
       const info = [{ nm: "FIP1C(32종목)", run: fip1c.res.run }, { nm: "FIPS1C(8종목)", run: fipsC }, { nm: "DS13L", run: d13b }, { nm: "RM1SC", run: rm.res.run }];
-      const ok = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy: r23Hyp, engRun, info, bh: h.bhP, engStops: { fip: 0, lv: 0 }, rankedOf });
+      const ok = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy: r23Hyp, engRun, info, bh: h.bhP, engStops: { fip: 0, lv: 0 }, rankedOf, simOpts: SA2_OLD });
       console.log(`\n관문 J 요약(1,000만 원): TOW1 ① ${ok.ok1 ? "통과" : "불통과"} · ② ${ok.ok2 ? "통과" : "불통과"}\n외부 요청 0 | 시험 번호는 r23test(547)에서 센다`);
       return;
     }
@@ -7115,8 +7117,8 @@ async function main(): Promise<void> {
       const run = r23Spec(cN, Wx, sigSet).run({ lag: 1, detail: true });
       console.log(`[점검 5] 엔진 합성: 일수 ${run.dates.length}(${run.dates[0]}~${run.dates[run.dates.length - 1]})`);
       if (run.dates[0] !== from) fails.push("합성 시작일 불일치");
-      fails.push(...smallAcct2Pre(h, E, cN, r23Hyp, run, rankedOf));
-      const a = simSmallAcct2(mkSa2Ctx(h, E, cN, SM_HYPS.SM2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS });
+      fails.push(...smallAcct2Pre(h, E, cN, r23Hyp, run, rankedOf, SA2_OLD));
+      const a = simSmallAcct2(mkSa2Ctx(h, E, cN, SM_HYPS.SM2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, ...SA2_OLD });
       const sa = st({ dates: a.dates, ret: a.ret }, Wx.FULL), same = f2(sa.cagr) === "15.05" && f2(sa.mdd) === "36.18";
       console.log(`[점검 6] 시뮬레이터 무변경: SM2 1,000만 원 ① 회차 21 기록(15.05 / 36.18)과 ${same ? "일치" : "불일치"}`);
       if (!same) fails.push("SM2 재현 불일치");
@@ -7185,7 +7187,7 @@ async function main(): Promise<void> {
     if (MODE === "r24j") {
       const engRun = r24Spec(cN, Wx, sigSet).run({ lag: 1, detail: true });
       const info = [{ nm: "FIP1C(32종목)", run: fip1c.res.run }, { nm: "FIPS1C(8종목)", run: fipsC }, { nm: "DS13L", run: d13b }, { nm: "RM1SC", run: rm.res.run }];
-      const ok = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy: r24Hyp, engRun, info, bh: h.bhP, engStops: { fip: 0, lv: 0 }, rankedOf });
+      const ok = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy: r24Hyp, engRun, info, bh: h.bhP, engStops: { fip: 0, lv: 0 }, rankedOf, simOpts: SA2_OLD });
       console.log(`\n관문 J 요약(1,000만 원): IDM1 ① ${ok.ok1 ? "통과" : "불통과"} · ② ${ok.ok2 ? "통과" : "불통과"}\n외부 요청 0 | 시험 번호는 r24test(548)에서 센다`);
       return;
     }
@@ -7270,8 +7272,8 @@ async function main(): Promise<void> {
       const run = r24Spec(cN, Wx, sigSet).run({ lag: 1, detail: true });
       console.log(`[점검 5] 엔진 합성: 일수 ${run.dates.length}(${run.dates[0]}~${run.dates[run.dates.length - 1]})`);
       if (run.dates[0] !== from) fails.push("합성 시작일 불일치");
-      fails.push(...smallAcct2Pre(h, E, cN, r24Hyp, run, rankedOf));
-      const a = simSmallAcct2(mkSa2Ctx(h, E, cN, SM_HYPS.SM2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS });
+      fails.push(...smallAcct2Pre(h, E, cN, r24Hyp, run, rankedOf, SA2_OLD));
+      const a = simSmallAcct2(mkSa2Ctx(h, E, cN, SM_HYPS.SM2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, ...SA2_OLD });
       const sa = st({ dates: a.dates, ret: a.ret }, Wx.FULL), same = f2(sa.cagr) === "15.05" && f2(sa.mdd) === "36.18";
       console.log(`[점검 6] 시뮬레이터 무변경: SM2 1,000만 원 ① 회차 21 기록(15.05 / 36.18)과 ${same ? "일치" : "불일치"}`);
       if (!same) fails.push("SM2 재현 불일치");
@@ -7444,7 +7446,7 @@ async function main(): Promise<void> {
       console.log(`[점검 5] 엔진 합성: 일수 ${run.dates.length}(${run.dates[0]}~${run.dates[run.dates.length - 1]})`);
       if (run.dates[0] !== from) fails.push("합성 시작일 불일치");
       fails.push(...smallAcct2Pre(h, E, cN, r27Hyp, run, rankedOf));
-      const a = simSmallAcct2(mkSa2Ctx(h, E, base.cN, SM_HYPS.SM2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS });
+      const a = simSmallAcct2(mkSa2Ctx(h, E, base.cN, SM_HYPS.SM2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, ...SA2_OLD });
       const sa = st({ dates: a.dates, ret: a.ret }, base.Wx.FULL), same = f2(sa.cagr) === "15.05" && f2(sa.mdd) === "36.18";
       console.log(`[점검 6] 시뮬레이터 무변경: SM2 1,000만 원 ① 회차 21 기록(15.05 / 36.18)과 ${same ? "일치" : "불일치"}`);
       if (!same) fails.push("SM2 재현 불일치");
@@ -7539,7 +7541,7 @@ async function main(): Promise<void> {
     const fillDays = monthEndIdx.filter((c) => c >= cN && c + 1 < CAL.length).map((c) => c + 1);
     for (const id of r28Ids) {
       const P0 = r28P0(id), sat = runS(mkR28(id), P0, cN, null, { lag: 1, detail: true }) as RebalRun;
-      const sim = simSmallAcct2(mkSa2Ctx(h, E, cN, r28Hyp(id), (c, f) => r28Order(c, P0, f)), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, snapDays: new Set(fillDays), holdLimit: SA_MAX_STOCKS });
+      const sim = simSmallAcct2(mkSa2Ctx(h, E, cN, r28Hyp(id), (c, f) => r28Order(c, P0, f)), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, snapDays: new Set(fillDays), holdLimit: SA_MAX_STOCKS, ...SA2_OLD });
       const snapAt = new Map(sim.snaps.map((x) => [x.c, x.hold.filter((q) => q.role === "fip").map((q) => q.code).sort()]));
       const tr = [...sat.trades, ...sat.open];
       let nCmp = 0, bad = 0; const ex: string[] = [];
@@ -7554,7 +7556,7 @@ async function main(): Promise<void> {
     return;
   }
   // 고친 옵션(sim-engine-gap.md §4): r28pref·r28jf = 코어 안 비중을 그 달 신호일 시총으로. r28pre·r28j는 기존 동작 그대로.
-  const r28So = MODE === "r28pref" || MODE === "r28jf" ? { coreMcap: "signal" as const } : {};
+  const r28So = MODE === "r28pref" || MODE === "r28jf" ? { coreMcap: "signal" as const } : SA2_OLD;
   if (MODE === "r28diff") {
     const { cN, Wx, from, sigSet } = await r28Setup();
     console.log(`시뮬레이터 ↔ 엔진 차이 분해(sim-engine-gap.md, 시험 번호 없음): 첫 신호일 ${CAL[cN]}, 집계 ${from}~${h.dataEnd}. CAGR·MDD 값은 출력하지 않는다`);
@@ -7670,7 +7672,7 @@ async function main(): Promise<void> {
       }
     }
     {
-      const a = simSmallAcct2(mkSa2Ctx(h, E, base.cN, SM_HYPS.SM2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS });
+      const a = simSmallAcct2(mkSa2Ctx(h, E, base.cN, SM_HYPS.SM2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, ...SA2_OLD });
       const sa = st({ dates: a.dates, ret: a.ret }, base.Wx.FULL), same = f2(sa.cagr) === "15.05" && f2(sa.mdd) === "36.18";
       console.log(`[점검 6] 시뮬레이터 무변경: SM2 1,000만 원 ① 회차 21 기록(15.05 / 36.18)과 ${same ? "일치" : "불일치"}`);
       if (!same) fails.push("SM2 재현 불일치");
@@ -7815,11 +7817,11 @@ async function main(): Promise<void> {
         console.log(`[점검 5] ${id} 엔진 합성: 일수 ${run.dates.length}(${run.dates[0]}~${run.dates[run.dates.length - 1]})`);
         if (run.dates[0] !== from) fails.push(`${id} 합성 시작일 ${run.dates[0]} ≠ ${from}`);
         const hy = r22Hyp(id);
-        fails.push(...smallAcct2Pre(h, E, cN, hy, run, rankedOf(id)));
+        fails.push(...smallAcct2Pre(h, E, cN, hy, run, rankedOf(id), SA2_OLD));
       }
       // 점검 6b: 시뮬레이터 확장 무변경 — 기존 SM2(FIP 손절 위성, ok를 무시하는 FIP1 순위표)의 1,000만 원 1주 단위 결과가 회차 21 기록(15.05 / 36.18)과 같다
       {
-        const hy2 = SM_HYPS.SM2, a = simSmallAcct2(mkSa2Ctx(h, E, cN, hy2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS });
+        const hy2 = SM_HYPS.SM2, a = simSmallAcct2(mkSa2Ctx(h, E, cN, hy2), { account: SA_REQUIRED_ACCOUNT, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, ...SA2_OLD });
         const sa = st({ dates: a.dates, ret: a.ret }, Wx.FULL), same = f2(sa.cagr) === "15.05" && f2(sa.mdd) === "36.18";
         console.log(`[점검 6b] 시뮬레이터 확장 무변경: SM2 1,000만 원 ① ${f2(sa.cagr)} / ${f2(sa.mdd)}(회차 21 기록 15.05 / 36.18) → ${same ? "일치" : "불일치"}`);
         if (!same) fails.push("시뮬레이터 확장이 기존 결과를 바꿈(SM2 재현 불일치)");
@@ -7833,7 +7835,7 @@ async function main(): Promise<void> {
     const okAll: Record<string, { ok1: boolean; ok2: boolean }> = {};
     for (const id of ids) {
       const spec = r22SpecOf(id, cN, Wx, sigSet), engRun = spec.run({ lag: 1, detail: true });
-      okAll[id] = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy: r22Hyp(id), engRun, info: [...info], bh: h.bhP, engStops: { fip: 0, lv: 0 }, rankedOf: rankedOf(id) });
+      okAll[id] = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy: r22Hyp(id), engRun, info: [...info], bh: h.bhP, engStops: { fip: 0, lv: 0 }, rankedOf: rankedOf(id), simOpts: SA2_OLD });
     }
     console.log(`\n관문 J 요약(1,000만 원): ${ids.map((id) => `${id} ① ${okAll[id].ok1 ? "통과" : "불통과"} · ② ${okAll[id].ok2 ? "통과" : "불통과"}`).join(" | ")}\n외부 요청 0 | 시험 번호는 r22test(544~546)에서 센다`);
     return;
@@ -7845,18 +7847,18 @@ async function main(): Promise<void> {
     console.log(`정보용 재계산(시험 번호 없음): 집계 ${from}~${h.dataEnd}. 지금 = 기존 동작, 고침 = coreMcap "signal"\n| 전략 | 계좌 | 지금 CAGR / MDD | 고침 CAGR / MDD | 차이 %p | 오차 %p 지금 → 고침 | 0주 지금 → 고침 | 1주 − 정확 CAGR %p 지금 → 고침 | 관문 J 지금 → 고침 |\n|---|---|---|---|---|---|---|---|---|`);
     for (const id of ["SM1", "SM2", "SM3"] as const) {
       const hy = SM_HYPS[id];
-      const m = (acc: number, so: { coreMcap?: "signal" }) => {
+      const m = (acc: number, so: { coreMcap: "event" | "signal" }) => {
         const L = simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: acc, lot: true, buyable: true, holdLimit: SA_MAX_STOCKS, ...so }), Ea = simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: acc, lot: false, buyable: true, holdLimit: SA_MAX_STOCKS, ...so });
         const s = st(L), err = L.errSum / L.errN, zero = L.zeroSum / L.zeroExecs, gap = s.cagr - st(Ea).cagr;
         return { s, err, zero, gap, ok: err <= SA_J_MAX_AVG_ERR_PP && zero <= SA_J_MAX_ZERO_PER_MONTH && gap >= -SA_J_MAX_CAGR_GAP_PP };
       };
       for (const acc of SA_ACCOUNTS) {
-        const a = m(acc, {}), b = m(acc, { coreMcap: "signal" });
+        const a = m(acc, SA2_OLD), b = m(acc, { coreMcap: "signal" });
         console.log(`| ${id} | ${acc / 10000}만 | ${f2(a.s.cagr)} / ${f2(a.s.mdd)} | ${f2(b.s.cagr)} / ${f2(b.s.mdd)} | ${f2(b.s.cagr - a.s.cagr)} / ${f2(b.s.mdd - a.s.mdd)} | ${f2(a.err)} → ${f2(b.err)} | ${f2(a.zero)} → ${f2(b.zero)} | ${f2(a.gap)} → ${f2(b.gap)} | ${a.ok ? "통과" : "불통과"} → ${b.ok ? "통과" : "불통과"} |`);
       }
       const eng = st(smSpecOf(hy, cN, Wx, sigSet).spec.run({ lag: 1, detail: true }));
-      const u = (so: { coreMcap?: "signal" }): number => st(simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS, ...so })).cagr - eng.cagr;
-      console.log(`${id} 점검 ④(정확·무제약 − 엔진) CAGR 차이 %p: 지금 ${u({}).toFixed(3)} → 고침 ${u({ coreMcap: "signal" }).toFixed(3)}`);
+      const u = (so: { coreMcap: "event" | "signal" }): number => st(simSmallAcct2(mkSa2Ctx(h, E, cN, hy), { account: SA_REQUIRED_ACCOUNT, lot: false, buyable: false, holdLimit: SA_MAX_STOCKS, ...so })).cagr - eng.cagr;
+      console.log(`${id} 점검 ④(정확·무제약 − 엔진) CAGR 차이 %p: 지금 ${u(SA2_OLD).toFixed(3)} → 고침 ${u({ coreMcap: "signal" }).toFixed(3)}`);
     }
     console.log(`\n${storageLine()} | 외부 요청 0`);
     return;
@@ -7942,7 +7944,7 @@ async function main(): Promise<void> {
         const dates = run.dates;
         console.log(`[점검 6] ${id} 엔진 합성: 일수 ${dates.length}(${dates[0]}~${dates[dates.length - 1]}), 손절 FIP ${stops.fip}·LV ${stops.lv}건 기록`);
         if (dates[0] !== from) fails.push(`${id} 합성 시작일 ${dates[0]} ≠ ${from}`);
-        const f = smallAcct2Pre(h, E, cN, hy, run);
+        const f = smallAcct2Pre(h, E, cN, hy, run, undefined, SA2_OLD);
         fails.push(...f);
       }
       if (fails.length) { console.log(`회차 21 사전 점검 실패 ${fails.length}건: ${fails.join(" | ")}`); throw new Error("회차 21 사전 점검 실패 — 시험하지 않고 중단해 보고한다"); }
@@ -7958,7 +7960,7 @@ async function main(): Promise<void> {
     for (const id of ids) {
       const hy = SM_HYPS[id], { spec, stops } = smSpecOf(hy, cN, Wx, sigSet);
       const engRun = spec.run({ lag: 1, detail: true });
-      okAll[id] = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy, engRun, info: [...info], bh: h.bhP, engStops: stops });
+      okAll[id] = smallAcct2J({ h, E, cS: cN, FULL: Wx.FULL, NW: Wx.NW, hy, engRun, info: [...info], bh: h.bhP, engStops: stops, simOpts: SA2_OLD });
     }
     console.log(`\n관문 J 요약(1,000만 원): ${ids.map((id) => `${id} ① ${okAll[id].ok1 ? "통과" : "불통과"} · ② ${okAll[id].ok2 ? "통과" : "불통과"}`).join(" | ")}\n외부 요청 0 | 시험 번호는 sm21test(541~543)에서 센다`);
     return;

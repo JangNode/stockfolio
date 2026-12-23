@@ -12,7 +12,7 @@ import { SM_KEEP_MULT } from "@/lib/autoRound21Config";
 import { B5_CORE_W } from "@/lib/batch5Config";
 import { CS_MOVE_COST } from "@/lib/coreSatelliteConfig";
 import type { FipP } from "@/lib/fip1cForwardConfig";
-import { SM3F_HYP, SM3F_START_AFTER, SM3F_ACCOUNT, SM3F_HOLD_LIMIT, SM3F_FIP_CAND_DEPTH, SM3F_LV_CAND_DEPTH, SM3F_REC_ENGINE_FULL, SM3F_REC_ENGINE_W1, SM3F_REC_SIM_FULL, SM3F_REC_SIM_W1, SM3F_TEST_REF, SM3F_LOG_CSV, SM3F_SIGNALS_CSV, SM3F_HOLDINGS_CSV, SM3F_ORDERS_CSV, SM3F_STOPS_CSV, SM3F_LOG_HEADER, SM3F_SIGNALS_HEADER, SM3F_HOLDINGS_HEADER, SM3F_ORDERS_HEADER, SM3F_STOPS_HEADER } from "@/lib/sm3ForwardConfig";
+import { SM3F_HYP, SM3F_START_AFTER, SM3F_ACCOUNT, SM3F_HOLD_LIMIT, SM3F_CORE_MCAP, SM3F_FIP_CAND_DEPTH, SM3F_LV_CAND_DEPTH, SM3F_REC_ENGINE_FULL, SM3F_REC_ENGINE_W1, SM3F_REC_SIM_FULL, SM3F_REC_SIM_W1, SM3F_TEST_REF, SM3F_LOG_CSV, SM3F_SIGNALS_CSV, SM3F_HOLDINGS_CSV, SM3F_ORDERS_CSV, SM3F_STOPS_CSV, SM3F_LOG_HEADER, SM3F_SIGNALS_HEADER, SM3F_HOLDINGS_HEADER, SM3F_ORDERS_HEADER, SM3F_STOPS_HEADER } from "@/lib/sm3ForwardConfig";
 import { f2, type Harness, type Win } from "./researchHarness";
 import type { Windows } from "./researchGates";
 import { mkSa2Ctx } from "./smallAcct2";
@@ -58,7 +58,7 @@ export async function sm3Phase(a: Sm3Args): Promise<void> {
 
   // ---- 검증: 고정 구간 재계산(포워드 데이터 표준 = 보정만). 기록값이 있으면 일치해야 하고 없으면(첫 측정) 값만 출력한다. 시뮬레이터는 2011-02-01 빈 계좌 시작 연속 실행(시험과 같은 방식) ----
   const wFull: Win = { from, to: fixedDate }, wW1: Win = { from, to: "2016-12-29" };
-  const simAll = simSmallAcct2(mkSa2Ctx(h, E, cS13, hy), { account: SM3F_ACCOUNT, lot: true, buyable: true, holdLimit: SM3F_HOLD_LIMIT });
+  const simAll = simSmallAcct2(mkSa2Ctx(h, E, cS13, hy), { account: SM3F_ACCOUNT, lot: true, buyable: true, holdLimit: SM3F_HOLD_LIMIT, coreMcap: SM3F_CORE_MCAP });
   const rows: string[] = [];
   let ok = true;
   const chk = (nm: string, run: Run, win: Win, rec: { cagr: string; mdd: string } | null): void => {
@@ -69,7 +69,7 @@ export async function sm3Phase(a: Sm3Args): Promise<void> {
   };
   chk("SM3 엔진 합성", engRun, wW1, SM3F_REC_ENGINE_W1); chk("SM3 엔진 합성", engRun, wFull, SM3F_REC_ENGINE_FULL);
   chk("SM3 시뮬레이터 1,000만 1주(2011-02-01 시작)", simAll, wW1, SM3F_REC_SIM_W1); chk("SM3 시뮬레이터 1,000만 1주(2011-02-01 시작)", simAll, wFull, SM3F_REC_SIM_FULL);
-  console.log(`\n=== SM3 검증: 고정 구간 재계산 vs 기록값 (CAGR % / MDD %, 포워드 데이터 표준 = 보정만) ===\n| 계열 | 구간 | 이번 계산 | 기록값 | 판정 |\n|---|---|---|---|---|\n${rows.join("\n")}\n참고(회차 21 시험 표준 = 보정 + 의심 종목-일 0% 처리): 엔진 합성 ${SM3F_TEST_REF.engineFull}(구간 1 ${SM3F_TEST_REF.engineW1}), 시뮬레이터 1,000만 1주 ${SM3F_TEST_REF.simFull} — 표준이 달라 값이 다를 수 있다.\n손절 발동(엔진 합성, ${from}~): FIP ${eng.stopsFip}건 · LV ${eng.stopsLv}건 | 시뮬레이터(연속) FIP ${simAll.stopsFip}건 · LV ${simAll.stopsLv}건 | 주문 ${simAll.orders}건 | 최대 보유 ${simAll.maxHold}종목(상한 ${SM3F_HOLD_LIMIT}), 한도 초과일 ${simAll.overDays}`);
+  console.log(`\n=== SM3 검증: 고정 구간 재계산 vs 기록값 (CAGR % / MDD %, 포워드 데이터 표준 = 보정만) ===\n| 계열 | 구간 | 이번 계산 | 기록값 | 판정 |\n|---|---|---|---|---|\n${rows.join("\n")}\n참고(회차 21 시험 표준 = 보정 + 의심 종목-일 0% 처리): 엔진 합성 ${SM3F_TEST_REF.engineFull}(구간 1 ${SM3F_TEST_REF.engineW1}), 시뮬레이터 1,000만 1주 ${SM3F_TEST_REF.simFull}(코어 비중 수정 전) — 표준이 달라 값이 다를 수 있다.\n손절 발동(엔진 합성, ${from}~): FIP ${eng.stopsFip}건 · LV ${eng.stopsLv}건 | 시뮬레이터(연속) FIP ${simAll.stopsFip}건 · LV ${simAll.stopsLv}건 | 주문 ${simAll.orders}건 | 최대 보유 ${simAll.maxHold}종목(상한 ${SM3F_HOLD_LIMIT}), 한도 초과일 ${simAll.overDays}`);
   if (!ok) throw new Error("SM3 고정 구간 재계산이 기록값과 다르다 — 관찰 단계로 넘어가지 않고 멈춘다. 보고한다");
   if (!forward) { console.log(`\nSM3 검증 단계 통과 | 소요 ${((Date.now() - T) / 1000).toFixed(0)}초`); return; }
 
@@ -83,7 +83,7 @@ export async function sm3Phase(a: Sm3Args): Promise<void> {
   const snapDays = new Set<number>();
   if (c0 >= 0 && c0 + 1 < nCal) {
     for (let c = c0 + 1; c < nCal; c++) snapDays.add(c);
-    sim = simSmallAcct2(mkSa2Ctx(h, E, c0, hy), { account: SM3F_ACCOUNT, lot: true, buyable: true, holdLimit: SM3F_HOLD_LIMIT, snapDays, log: true });
+    sim = simSmallAcct2(mkSa2Ctx(h, E, c0, hy), { account: SM3F_ACCOUNT, lot: true, buyable: true, holdLimit: SM3F_HOLD_LIMIT, coreMcap: SM3F_CORE_MCAP, snapDays, log: true });
   }
   const obs: string[] = [];
   if (sim) for (const d of sim.dates) { if (!bMap.has(d) || !iG.has(d) || !iF.has(d) || !iR.has(d) || !iL.has(d) || !iM.has(d) || !i6.has(d)) break; obs.push(d); }

@@ -156,7 +156,7 @@ export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun:
   return fails;
 }
 
-export interface J2In { h: Harness; E: Eng; cS: number; FULL: Win; NW: readonly (readonly [string, Win])[]; hy: SmHyp; engRun: DR; info: { nm: string; run: DR }[]; bh: DR; engStops: { fip: number; lv: number }; rankedOf?: RankedOf; /** 시뮬레이터 옵션(기본 없음 = 기존 동작) */ simOpts?: Pick<Sa2Opts, "coreMcap"> }
+export interface J2In { h: Harness; E: Eng; cS: number; FULL: Win; NW: readonly (readonly [string, Win])[]; hy: SmHyp; engRun: DR; info: { nm: string; run: DR }[]; bh: DR; engStops: { fip: number; lv: number }; rankedOf?: RankedOf; /** 시뮬레이터 옵션(기본 = 고친 버전 coreMcap "signal"; 회차 21~28 재현만 "event"를 명시) */ simOpts?: Pick<Sa2Opts, "coreMcap"> }
 
 /** 관문 J·정보용 측정(queue-small.md §3·§6). 표를 출력하고 1,000만 원 필수(①) 통과 여부를 돌려준다. */
 export function smallAcct2J(inp: J2In): { ok1: boolean; ok2: boolean } {

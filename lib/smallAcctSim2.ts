@@ -45,6 +45,8 @@ export interface Sa2Opts {
   snapDays?: ReadonlySet<number>; holdLimit?: number;
   /** 월 신호 체결 때 코어 안 비중의 기준(sim-engine-gap.md §3 4a·§4). "signal"(기본, 2026-12-24 사용자 결정부터) = 그 달 신호일 시총(문서 정의). "event" = 마지막 코어 교체 신호일 시총(회차 21~28 시험이 쓴 기존 동작, 과거 시험 재현에만 명시해서 쓴다). "drift" = 현재 평가액 비율(차이 분해용, 시험·판정에 쓰지 않는다). */
   coreMcap?: "event" | "signal" | "drift";
+  /** 정보용(2026-12-24, 시험·판정·포워드에 쓰지 않는다): 코어 구성원을 무엇으로 볼지. "held"(기본, 기존 동작) = 지금 1주라도 보유한 코어 종목. 목표가 0주로 반올림된 종목은 날마다 "빈 자리"로 다시 편입돼 코어 이벤트가 반복된다. "set" = 편입이 정해진 종목(0주여도 구성원). */
+  coreMembers?: "held" | "set";
   /** 포워드 기록·앱 대조용(회차 21 이후 추가, 시뮬레이션에는 영향 없음): true면 주문 로그·손절 로그·LV 변동성 배율 로그를 남긴다. */
   log?: boolean;
 }
@@ -314,7 +316,7 @@ export function simSmallAcct2(x: Sa2Ctx, o: Sa2Opts): Sa2Run {
       const okCore = (s: S): boolean => o.coreFree === true || (o.fracCore === true && fracOkAt(s, c)) || okBuy(s);
       if (x.coreW > 0) {
         const top = x.megaTop(c).filter(okCore).slice(0, x.nCore), topSet = new Set(top.map((s) => s.code));
-        const heldCore = [...pos.values()].filter((p) => p.role === "core").map((p) => p.code);
+        const heldCore = o.coreMembers === "set" ? [...new Set(coreSet)] : [...pos.values()].filter((p) => p.role === "core").map((p) => p.code);
         for (const code of heldCore) outCnt.set(code, topSet.has(code) ? 0 : (outCnt.get(code) ?? 0) + 1);
         if (!pendCore) {
           const sells = heldCore.filter((code) => (outCnt.get(code) ?? 0) >= x.confirmDays), need = x.nCore - (heldCore.length - sells.length);

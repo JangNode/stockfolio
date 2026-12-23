@@ -68,7 +68,7 @@ const rowOn = (s: S, d: string): number => { const r = rowLE(s, d); return r >= 
 type StFn = (o: DR, w: Win) => { cagr: number; mdd: number };
 
 /** 사전 점검(성과 수준은 출력하지 않는다): queue-small.md §5-7. 실패 사유 목록을 돌려준다. */
-export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun: DR, rankedOf?: RankedOf, so: Pick<Sa2Opts, "coreMcap"> = {}): string[] {
+export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun: DR, rankedOf?: RankedOf, so: Pick<Sa2Opts, "coreMcap" | "coreSeats"> = {}): string[] {
   const fails: string[] = [], CAL = h.CAL, st = h.st as StFn;
   const hi = SA_REQUIRED_ACCOUNT, lo = SA_ACCOUNTS[0];
   const FULL: Win = { from: CAL[cS + 1], to: "9999-12-31" };
@@ -156,7 +156,7 @@ export function smallAcct2Pre(h: Harness, E: Eng, cS: number, hy: SmHyp, engRun:
   return fails;
 }
 
-export interface J2In { h: Harness; E: Eng; cS: number; FULL: Win; NW: readonly (readonly [string, Win])[]; hy: SmHyp; engRun: DR; info: { nm: string; run: DR }[]; bh: DR; engStops: { fip: number; lv: number }; rankedOf?: RankedOf; /** 시뮬레이터 옵션(기본 = 고친 버전 coreMcap "signal"; 회차 21~28 재현만 "event"를 명시) */ simOpts?: Pick<Sa2Opts, "coreMcap"> }
+export interface J2In { h: Harness; E: Eng; cS: number; FULL: Win; NW: readonly (readonly [string, Win])[]; hy: SmHyp; engRun: DR; info: { nm: string; run: DR }[]; bh: DR; engStops: { fip: number; lv: number }; rankedOf?: RankedOf; /** 시뮬레이터 옵션(기본 = 고친 버전 coreMcap "signal"; 회차 21~28 재현만 "event"를 명시) */ simOpts?: Pick<Sa2Opts, "coreMcap" | "coreSeats"> }
 
 /** 관문 J·정보용 측정(queue-small.md §3·§6). 표를 출력하고 1,000만 원 필수(①) 통과 여부를 돌려준다. */
 export function smallAcct2J(inp: J2In): { ok1: boolean; ok2: boolean } {

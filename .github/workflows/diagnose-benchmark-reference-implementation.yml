@@ -2059,6 +2059,8 @@ jobs:
           PRICE_CORRECTION: k200p17
           # 테스트 전용: only=YYYY-MM-DD 이면 DS13 시작 기준일을 바꾸고 KRX를 부르지 않으며 커밋하지 않는다(정규 실행은 only 비움)
           DS13F_TEST_START_AFTER: ${{ inputs.only }}
+          # 테스트 전용: ids=corescan이면 SM3 코어 자리 전수 검사를 함께 돌린다(출력만)
+          SM3F_CORE_SCAN: ${{ inputs.only != '' && inputs.ids == 'corescan' && '1' || '' }}
           BENCH_AUX_069500: "1"
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}

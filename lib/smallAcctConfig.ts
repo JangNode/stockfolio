@@ -21,3 +21,5 @@ export const SA_J_MAX_ZERO_PER_MONTH = 0.5;
 export const SA_J_MAX_CAGR_GAP_PP = 1;
 /** 주수 비교 허용 오차(원 종가 대비 수정 종가 비율의 부동소수점 잔여 처리용). 비즈니스 값 아님. */
 export const SA_EPS_SHARES = 1e-6;
+/** 1판 시뮬레이터(lib/smallAcctSim.ts)를 돌릴 수 있는 실행 모드. 결함(옛 시총 재사용·코어 0주 반복 교체)이 남아 있어 회차 20 FIPS1·FIPS1C 재현에만 쓴다. 출처: PROTOCOL §9-12(2026-12-24 사용자 결정). 새 모드를 넣지 않는다. */
+export const SA1_REPRO_MODES: readonly string[] = ["axsmallpre", "axsmall"];

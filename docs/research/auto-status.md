@@ -10,7 +10,7 @@
 | 누적 시험 / 우연 통과 기대(× 0.05) | 548 / 27.40 (600까지 52회) |
 | 누적 통과(관문 A~H 전부) | RSB1C·RWM1C·FIP1C·SKW1C·BBK1C·CRP1·WKS1·SDL1·RBB1·STG1·OVX1·**SLM1·OPN1(회차 17)** 등 PROTOCOL §7 참고 |
 | 관찰 메모 | 2026-12-21 사용자 결정: SM3를 관찰용으로 포워드(`sm3-forward-freeze.md`)·앱 AI 모의투자에 추가(정식 후보 아님, 관문 I 미확인). 시험 아님, 누적 543 불변, 상태 정지 그대로. SM2 제외(C 탈락) |
-| 다음 회차 예약 | 재시도 예약 3건(각 1회): 공정위 2026-12-23 10:05 KST(trig_017qAasCZ9na2XsDiiCdqdo8), 위키백과 12-23 12:15 KST(trig_01DiD9P7hGbbd4KJFbWPU9EB), DART 원문 12-24 09:30 KST(trig_01MHgSLbBKjozNvdA6yZwzHr). "연구 회차 이어달리기" 예약은 없음 |
+| 다음 회차 예약 | 재시도 예약(각 1회): 위키백과 2026-12-23 12:15 KST(trig_01DiD9P7hGbbd4KJFbWPU9EB), DART 원문 12-24 09:30(trig_01MHgSLbBKjozNvdA6yZwzHr), 공정위 종목 연결(DART) 12-24 10:30(trig_01Hphmd9TSW1PT3xVWezeQYF). 재시도 예약이 남아 있으면 감시는 고장으로 보지 않음. 새 자료 탐색 회차는 재시도 결과 뒤에 이어 감 |
 | 연속 실패 | 0 |
 | 정지 사유 | 없음(2026-12-22 사용자 결정으로 재개). 이전 정지: 공정위 연결 시간 초과(외부 접속 실패는 §9-9로 전체 정지 사유에서 제외) |
 | 마지막 알림 | 2026-12-22 KST 회차 25 정지(근거 가설 0개, 새 자료 후보 3개) |

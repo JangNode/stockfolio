@@ -3,10 +3,9 @@
 export const R29_STORE_PREFIX = "research/r29";
 /** 연구 자료 파일 캐시 이름에 붙이는 판(수집본이 바뀌면 올린다). */
 export const R29_DATA_VERSION = "v1";
-/** 수집 API: 이사·감사 전체 보수(보수지급금액), 감사용역 체결현황. 사업보고서만. */
+/** 수집 API: 감사용역 체결현황(사업보고서만). 이사·감사 보수(hmvAuditAllSttus)는 표본 점검 D6 미달로 뺐다(run 51522929726). */
 export const R29_EPS = [
-  { key: "pay", api: "hmvAuditAllSttus", reprts: ["11011"] },
-  { key: "aud", api: "adtServcCncluSttus", reprts: ["11011"] },
+  { key: "aud", api: "adtServcCnclsSttus", reprts: ["11011"] },
 ] as const;
 export const R29_DROP_FIELDS = ["corp_name", "corp_cls", "corp_code"] as const;
 export const R29_FILE = (key: string): string => `${R29_STORE_PREFIX}/${key}.parquet`;

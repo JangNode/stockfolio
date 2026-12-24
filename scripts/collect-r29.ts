@@ -1,7 +1,7 @@
 /**
  * [임시 연구 — 병합 금지] 자동 시험 묶음 29 DART 과거 데이터 가능성 점검·수집(PROTOCOL §9-3). 문서: docs/research/r10-data-collection.md.
  * R29_MODE=probe(표본 약 50개사, 저장 없음) | collect(386개사 이어받기, Storage research/r29/) | check(저장본 값 분포, 외부 호출 0).
- * DART는 hmvAuditAllSttus·adtServcCncluSttus만. 연구용 키 3 → 2(키당 하루 16,000건), 회차 40,000건 이내. 연구 DB 쓰기 0, 키 값 출력 없음.
+ * DART는 adtServcCnclsSttus만. 연구용 키 3 → 2(키당 하루 16,000건), 회차 40,000건 이내. 연구 DB 쓰기 0, 키 값 출력 없음.
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { encodeTable, decodeTable, downloadBuf, uploadBuf, storageUsage, MiB, kstDate, type ColDef, type Row } from "@/lib/nBookStore";
@@ -115,10 +115,10 @@ async function main(): Promise<void> {
         for (const r of rows) Object.keys(r).forEach((k) => fields.add(k));
         const show = (): string => `${c.code} FY${fy} ${rows.map((r) => Object.entries(r).filter(([k]) => !["corp_code", "stock_code", "bsns_year", "reprt_code", "status", "rcept_no", "cn"].includes(k)).map(([k, v]) => `${k}=${String(v).replace(/\s+/g, " ").slice(0, 40)}`).join(" ")).join(" // ")}`;
         if (s0 === "000") { n000++; const d = String(rows[0]?.rcept_date ?? ""); if (d > `${fy}-12-31`) rc++; if (d > `${fy + 1}-06-30`) late++; }
-        const p = ep.key === "pay" ? payOf(rows) : null, v = ep.key === "pay" ? p?.total ?? null : hoursOf(rows);
+        const p = (ep.key as string) === "pay" ? payOf(rows) : null, v = (ep.key as string) === "pay" ? p?.total ?? null : hoursOf(rows);
         if (v !== null && v > 0) {
           val++; if (fy === 2015) val15++; if (dead.includes(c)) deadOk.add(c.code);
-          const [lo, hi] = ep.key === "pay" ? C.R29_PAY_RANGE : C.R29_AUD_RANGE; if (v >= lo && v <= hi) inRange++; else bad.push(`범위 밖 ${show()}`);
+          const [lo, hi] = (ep.key as string) === "pay" ? C.R29_PAY_RANGE : C.R29_AUD_RANGE; if (v >= lo && v <= hi) inRange++; else bad.push(`범위 밖 ${show()}`);
           if (p && p.avg !== null && p.n !== null && p.n > 0) { avgN++; if (Math.abs(p.total / p.n / p.avg - 1) <= C.R29_CRIT.avgTol) avgOk++; }
           if (ex.length < 6) ex.push(show());
         } else bad.push(`값 없음(${s0}) ${show()}`);
@@ -126,7 +126,7 @@ async function main(): Promise<void> {
       const K = C.R29_CRIT, ck: [string, boolean, string][] = [
         ["D1 상장폐지", deadOk.size / deadApp.size >= K.dead, pc(deadOk.size, deadApp.size)], ["D2 2015", val15 / app15 >= K.fy2015, pc(val15, app15)],
         ["D3 접수번호", rc / n000 >= K.rcept, pc(rc, n000)], ["D4 값", val / app >= K.value, pc(val, app)], ["D5 늦은 접수", late / n000 <= K.late, pc(late, n000)],
-        ["D6 범위", inRange / val >= K.range, pc(inRange, val)], ...(ep.key === "pay" ? [["D6 평균 일치", avgOk / avgN >= K.avgOk, pc(avgOk, avgN)] as [string, boolean, string]] : [])];
+        ["D6 범위", inRange / val >= K.range, pc(inRange, val)], ...((ep.key as string) === "pay" ? [["D6 평균 일치", avgOk / avgN >= K.avgOk, pc(avgOk, avgN)] as [string, boolean, string]] : [])];
       console.log(`\n=== ${ep.api} === status ${[...st].map(([k, v]) => `${k} ${v}`).join(" · ")} | 필드 ${[...fields].join(", ")}`);
       for (const [n, ok, v] of ck) console.log(`  ${n}: ${v} → ${ok ? "통과" : "미달"}`);
       for (const e of ex) console.log(`  예: ${e.slice(0, 600)}`);

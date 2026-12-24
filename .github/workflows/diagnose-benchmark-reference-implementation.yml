@@ -1571,7 +1571,7 @@ jobs:
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
 
-      - name: 보류 자료 1회 재시도: 온실가스 파일·동반성장지수 (which=vequity, only=wwgrecon; 요청 6건 이내·간격 30초, 저장 없음)
+      - name: 보류 자료 1회 재시도 — 온실가스 파일·동반성장지수 (which=vequity, only=wwgrecon; 요청 6건 이내·간격 30초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'wwgrecon' }}
         run: python3 -I scripts/probe-wwg.py
 

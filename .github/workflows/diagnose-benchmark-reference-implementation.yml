@@ -1583,6 +1583,20 @@ jobs:
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'a5recon' }}
         run: python3 -I scripts/probe-recon5.py
 
+      - name: 자율 회차 5 DART 보수·감사시간 점검·수집 (which=vequity, only=a5probe|a5collect|a5check; Storage research/r29, 연구 DB 쓰기 0)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && (inputs.only == 'a5probe' || inputs.only == 'a5collect' || inputs.only == 'a5check') }}
+        run: R29_MODE="${ONLY#a5}" npx tsx --conditions=react-server scripts/collect-r29.ts
+        env:
+          ONLY: ${{ inputs.only }}
+          NODE_OPTIONS: --max-old-space-size=6144
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
+          DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
+          DART_API_KEY_2: ${{ secrets.DART_API_KEY_2 }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
       - name: 자율 회차 3 사업보고서 원문 점검 (which=vequity, only=lazyprobe; DART 500건 이내·요청 간격 2초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'lazyprobe' }}
         run: npx tsx --conditions=react-server scripts/probe-lazy.ts

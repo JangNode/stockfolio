@@ -1567,13 +1567,9 @@ jobs:
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
 
-      - name: 동반성장지수 보도자료·첨부 수집 (which=vequity, only=wwgcollect; 정책브리핑 13건+첨부, 간격 4초, Storage research/wwg)
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'wwgcollect' }}
-        run: |
-          python3 -m venv /tmp/wwgvenv
-          /tmp/wwgvenv/bin/pip install --quiet olefile==0.47 xlrd==2.0.1 openpyxl==3.1.5 pypdf==5.1.0
-          /tmp/wwgvenv/bin/python -I scripts/collect-wwg.py
-          npx tsx --conditions=react-server scripts/upload-wwg.ts
+      - name: 동반성장지수 보도자료 이용 조건 문구 확인 (which=vequity, only=wwglic; 정책브리핑 12건, 간격 4초, 첨부 요청 없음)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'wwglic' }}
+        run: npx tsx --conditions=react-server scripts/check-wwg.ts
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

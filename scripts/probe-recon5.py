@@ -1,19 +1,18 @@
-"""[임시 연구 — 병합 금지] 자율 회차 5: 새 자료 후보의 접근·이용 조건 확인(자료 본문 판정 아님, 저장 없음). 간격 3초, 재시도 없음.
+"""[임시 연구 — 병합 금지] 자율 회차 5: 새 자료 후보의 접근·이용 조건 확인(자료 본문 판정 아님, 저장 없음). 간격 30초, 재시도 없음.
 robots.txt를 먼저 읽고, AI 수집기를 이름으로 전면 금지했거나 경로를 금지했거나 robots.txt를 읽지 못하면 그 사이트에 더 요청하지 않는다."""
 import html, re, time, urllib.error, urllib.parse, urllib.request, urllib.robotparser
 
 UA = "research-probe/0.1 (academic research)"
 AI = re.compile(r"(?i)claudebot|claude-web|anthropic|gptbot|ccbot|chatgpt|google-extended|perplexity|bytespider")
+# 2026-12-25 재시도 1회용: 보류 2건만 남겼다. 첫 실행(2026-12-24) 대상 목록은 git 기록(a4e6108)에 있다.
+# EU 스코어보드 경로는 첫 실행에서 404였으므로 실행 전에 검색으로 현재 주소를 확인해 바꾼다.
 TARGETS = {
-    "https://www.data.go.kr": ["/data/3070507/fileData.do?format=md", "/data/15083277/fileData.do?format=md", "/data/15159123/fileData.do?format=md", "/data/15053474/fileData.do?format=md"],
-    "https://data.g2b.go.kr": ["/"],
+    "https://www.data.go.kr": ["/data/15159123/fileData.do?format=md", "/data/15053474/fileData.do?format=md"],
     "https://iri.jrc.ec.europa.eu": ["/data"],
-    "https://knowledge4policy.ec.europa.eu": ["/node/85392", "/node/85955", "/iri/data_en"],
-    "https://www.moel.go.kr": ["/info/publict/publictList.do?searchMasterSeq=12"],
 }
 
 def get(u):
-    time.sleep(3)
+    time.sleep(30)
     try:
         r = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=60)
         return r.status, r.geturl(), r.read()

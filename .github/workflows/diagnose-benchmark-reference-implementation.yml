@@ -1315,7 +1315,7 @@ jobs:
 
       - name: 저평가(PBR) 2016년 이전 자본 수집 (only=pilot|collect; DART 연구용 키, list.json·fnlttXbrl.xml만, Storage research/v_equity 한 사본, 연구 DB 쓰기 0)
         id: vequity_run
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') && !startsWith(inputs.only, 'r19') && !startsWith(inputs.only, 'h01') && !startsWith(inputs.only, 'hsig') && !startsWith(inputs.only, 'r26') && !startsWith(inputs.only, 'amend') && !startsWith(inputs.only, 'wiki') && !startsWith(inputs.only, 'lazy') && !startsWith(inputs.only, 'ftc') && !startsWith(inputs.only, 'ghg') && !startsWith(inputs.only, 'agm') && !startsWith(inputs.only, 'wwg') && !startsWith(inputs.only, 'env') }}
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') && !startsWith(inputs.only, 'r19') && !startsWith(inputs.only, 'h01') && !startsWith(inputs.only, 'hsig') && !startsWith(inputs.only, 'r26') && !startsWith(inputs.only, 'amend') && !startsWith(inputs.only, 'wiki') && !startsWith(inputs.only, 'lazy') && !startsWith(inputs.only, 'ftc') && !startsWith(inputs.only, 'ghg') && !startsWith(inputs.only, 'agm') && !startsWith(inputs.only, 'wwg') && !startsWith(inputs.only, 'env') && !startsWith(inputs.only, 'a5') }}
         run: npx tsx --conditions=react-server scripts/collect-v-equity.ts
         env:
           V_MODE: ${{ inputs.only }}
@@ -1579,8 +1579,8 @@ jobs:
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'envrecon' }}
         run: python3 -I scripts/probe-env.py
 
-      - name: 자율 회차 5 새 자료 후보 접근·이용 조건 확인 (which=vequity, only=recon5; 요청 간격 3초, 저장 없음)
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'recon5' }}
+      - name: 자율 회차 5 새 자료 후보 접근·이용 조건 확인 (which=vequity, only=a5recon; 요청 간격 3초, 저장 없음)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'a5recon' }}
         run: python3 -I scripts/probe-recon5.py
 
       - name: 자율 회차 3 사업보고서 원문 점검 (which=vequity, only=lazyprobe; DART 500건 이내·요청 간격 2초, 저장 없음)

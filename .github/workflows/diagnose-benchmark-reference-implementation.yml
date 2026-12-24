@@ -1541,10 +1541,6 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
-      - name: 자율 회차 4 온실가스 명세서 포털 파일 1회 재확인 (which=vequity, only=ghgrecon; 2026-12-25 00:30 KST 이후만, 요청 1건, 저장 없음)
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'ghgrecon' }}
-        run: python3 -I scripts/probe-ghg.py
-
       - name: 자율 회차 4 정기주주총회 개최일 수집·점검 (which=vequity, only=agmprobe; KIS 2초 간격, Storage research/agm에 받은 자료 저장)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'agmprobe' }}
         run: npx tsx --conditions=react-server scripts/probe-agm.ts
@@ -1571,9 +1567,16 @@ jobs:
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
 
-      - name: 동반성장지수 보도자료 연도 수 확인 (which=vequity, only=wwgrecon; 요청 8건 이내·간격 6초, 저장 없음)
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'wwgrecon' }}
-        run: python3 -I scripts/probe-wwg.py
+      - name: 동반성장지수 보도자료·첨부 수집 (which=vequity, only=wwgcollect; 정책브리핑 13건+첨부, 간격 4초, Storage research/wwg)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'wwgcollect' }}
+        run: |
+          python3 -m venv /tmp/wwgvenv
+          /tmp/wwgvenv/bin/pip install --quiet olefile==0.47 xlrd==2.0.1 openpyxl==3.1.5 pypdf==5.1.0
+          /tmp/wwgvenv/bin/python -I scripts/collect-wwg.py
+          npx tsx --conditions=react-server scripts/upload-wwg.ts
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
       - name: 자율 회차 4 환경정보공개시스템 이용 조건 확인 (which=vequity, only=envrecon; 요청 5건 이내·간격 5초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'envrecon' }}

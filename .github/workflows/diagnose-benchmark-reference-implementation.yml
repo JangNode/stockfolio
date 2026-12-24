@@ -1567,13 +1567,6 @@ jobs:
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
 
-      - name: 동반성장지수 2013년도 사본 삭제 (which=vequity, only=wwgclean; 외부 요청 0)
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'wwgclean' }}
-        run: npx tsx --conditions=react-server scripts/clean-wwg.ts
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-
       - name: 자율 회차 4 환경정보공개시스템 이용 조건 확인 (which=vequity, only=envrecon; 요청 5건 이내·간격 5초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'envrecon' }}
         run: python3 -I scripts/probe-env.py

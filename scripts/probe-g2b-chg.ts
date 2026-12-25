@@ -126,12 +126,32 @@ async function deleted(prog: Prog): Promise<void> {
   for (const d of prog.del) if (d.found < 0) d.found = (await byUnty(d.op, d.unty)).items.length;
 }
 
+/**
+ * 판정 검산(IDS=ctrl, 약 29건). 합격 기준과 무관한 확인이다.
+ * ① 대조: 있는 것이 확실한 계약(업무구분마다 1건)이 같은 조회로 나오는지. ② 지워진 계약이 변경이력에는 남아 있는지(오래 있다 지워진 8건), 같은 확정계약번호로 다시 등록됐는지.
+ * ③ 저장된 100건에서, 수정 계약이 나온 뒤에 바뀐 00차 행이 처음 금액을 그대로 갖고 있는지(호출 없음).
+ */
+async function control(prog: Prog): Promise<void> {
+  const life = (d: Del): number => Math.round((Date.parse(d.dlt) - Date.parse(d.rg)) / 86400e3);
+  for (const [name, op] of OPS) { const p = prog.picks.find((x) => x.op === op) as Pick, r = await byUnty(op, p.unty); console.log(`대조 ${name}: 있는 계약 1건을 통합계약번호로 조회 → 코드 ${r.code}, ${r.items.length}행(같은 번호 ${r.items.filter((x) => String(x.untyCntrctNo) === p.unty).length})`); }
+  let both = 0, kept = 0, sameAmt = 0;
+  for (const p of prog.picks.filter((x) => x.kind === "㉠")) {
+    const m = /^00차 (\S+) ([\d.]+)→([\d.]+)\(이력 1: (\S+)/.exec(prog.done[p.unty].line); if (!m || m[4] < day(p.rg)) continue;
+    both++; if (m[3] !== mil(p.amt)) kept++; else sameAmt++;
+  }
+  console.log(`수정 계약(㉠)이 등록된 날이나 그 뒤에 00차 행이 바뀐 계약 ${both}건: 00차 금액이 수정 계약 금액과 다름 ${kept}(덮어쓰지 않음) · 같음 ${sameAmt}(금액이 안 바뀐 수정이거나 덮어씀)`);
+  for (const d of [...prog.del].sort((x, y) => life(y) - life(x)).slice(0, 8)) { const r = await hist(d.op, d.unty); console.log(`지워진 계약 ${d.op} ${life(d)}일 만에 삭제: 변경이력 ${r.items.length}건 · 업체 번호 있음 ${r.items.some((x) => /\d{10}\]/.test(String(x.corpList ?? ""))) ? "예" : "아니오"}`); }
+  let again = 0, asked = 0;
+  for (const d of prog.del.filter((x) => /\d\d$/.test(x.no))) { asked++; const r = await byNo(d.op, d.no), hit = r.items.filter((x) => String(x.dcsnCntrctNo) === d.no); if (hit.length) again++; console.log(`지워진 계약 ${d.op} ${life(d)}일 만에 삭제(${d.dlt}): 같은 확정계약번호로 지금 ${hit.length}행${hit.length ? ` 등록 ${day(hit[0].rgstDt)}` : ""}`); }
+  console.log(`확정계약번호가 있는 지워진 계약 ${asked}건 중 같은 번호로 다시 등록됨 ${again}`);
+}
+
 async function main(): Promise<void> {
   if (!hasG2bKey) throw new Error("DATA_GO_KR_KEY 없음");
   await loadCalls();
   const mode = (process.env.IDS ?? "ping").trim();
   console.log(`오늘 이미 쓴 호출 ${usedToday(S)} · 모드 ${mode}`);
-  if (mode !== "100") {
+  if (mode === "ping") {
     const p = await ping();
     if (p.hist.length) console.log(`이력 형식(2019년 물품 1건): ${p.hist.length}건 ${p.hist.map(snap).join(" ")}`);
     if (!p.ok) process.exitCode = 1;
@@ -139,6 +159,7 @@ async function main(): Promise<void> {
   }
   const buf = await downloadBuf(OUT), prog: Prog = buf ? (JSON.parse(Buffer.from(buf).toString("utf-8")) as Prog) : { picks: [], done: {}, del: [] };
   const save = async (): Promise<void> => { await uploadBuf(OUT, Buffer.from(JSON.stringify(prog))); await saveCalls(); };
+  if (mode === "ctrl") { await control(prog); return; }
   const fails = (): number => Object.values(prog.done).filter((d) => !d.ok).length, doomed = (): boolean => fails() > prog.picks.length - NEED;
   try {
     if (!prog.picks.length) { prog.picks = await makePicks(); await save(); }

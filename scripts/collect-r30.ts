@@ -10,6 +10,7 @@ import { encodeTable, decodeTable, downloadBuf, uploadBuf, storageUsage, MiB, ks
 import * as C from "@/lib/autoRound30Config";
 import { r30At, r30FromRow, r30Parse, r30PrevRep, r30Quarter, r30Signed, r30ToRow, R30_NUM_COLS, R30_STR_COLS, type R30Col, type R30Raw, type R30Rep } from "@/lib/autoRound30Sig";
 import { buildRp4, doi1At, nig1At, oqm1At } from "@/lib/autoRound4Fin";
+import { R11_FILE } from "@/lib/autoRound11DartConfig";
 import { VEQ_AR_DATA_FILE, VEQ_DATA_FILE } from "@/lib/valueEquityConfig";
 import { loadHarness, loadK200P, mulberry32, selectAll, SNAP_END, storageLine, verifySnapshotManifest } from "./researchHarness";
 
@@ -118,7 +119,7 @@ async function main(): Promise<void> {
   console.log(`시험 묶음 30 DART ${MODE} 시작 ${kstDate()} ${kstTime()} KST | ${C.R30_API}만, 간격 ${C.R30_GAP_MS / 1000}초, 키 비출력, DB 쓰기 0, 수익률 계산 없음`);
   console.log(await verifySnapshotManifest());
   const h = await loadHarness(), { kAt } = await loadK200P(h);
-  const corpRows = await selectAll<Record<string, unknown>>("dart_corp_codes", (f, t) => supabaseAdmin.from("dart_corp_codes").select("stock_code, corp_code").range(f, t));
+  const corpRows = await selectAll<Record<string, unknown>>("dart_corp_codes", (f, t) => supabaseAdmin.from("dart_corp_codes").select("stock_code, corp_code, corp_name").range(f, t));
   const corpOf = new Map(corpRows.map((r) => [str(r.stock_code), str(r.corp_code)]));
   const { per, nonDec, byNo, range } = readFilings(await rowsAt("research/r_allcap/filings.parquet"));
   const fin = await rowsAt("research/r_allcap/fin.parquet");
@@ -182,6 +183,7 @@ async function main(): Promise<void> {
     console.log(`DART ${pool.run}건(재시도 ${stats.retries}, 접속 실패 ${stats.netFail}) | 못 받은 분기 ${short} | 저장 ${(bytes / MiB).toFixed(2)} MiB${pool.stop ? ` | 정지: ${pool.stop}` : ""}`);
     if (short) { console.log("표본을 다 받지 못해 판정하지 않는다."); return; }
     judge(app, got, corpOf, byNo, need, firstFs, rows.length ? bytes / rows.length : 0);
+    why(app, got, corpOf, new Map(corpRows.map((r) => [str(r.stock_code), str(r.corp_name)])), days, memb, decSet, await rowsAt(R11_FILE("fs")));
     console.log(`${storageLine()} | 연구 DB 쓰기 0`);
     return;
   }
@@ -266,6 +268,30 @@ function judge(app: { code: string; p: Per; dead: boolean }[], got: Map<string, 
   console.log(`값 없는 대상 분기:`);
   for (const x of res.filter((z) => !z.q).slice(0, 40)) console.log(`  ${x.code} FY${x.p.fy}-${x.p.ord} ${x.st} ${x.r ? `${x.r.fs} 세금 ${JSON.stringify(x.r.v.tax ?? null)} 세전 ${JSON.stringify(x.r.v.pre ?? null)} 계속 ${JSON.stringify(x.r.v.cont ?? null)} 순이익 ${JSON.stringify(x.r.v.ni ?? null)} 전기말 자산 ${x.r.v.assets?.prev ?? "-"}` : ""}`);
   for (const [n, l] of [["T3 목록 불일치", withNo.filter((r) => !inList.includes(r)).slice(0, 10).map((r) => `${r.code} FY${r.fy}-${r.ord} 접수 ${r.rcept}`)], ["T5 불일치", badEx], ["T6 불일치", sumEx], ["T7 불일치", colEx]] as [string, string[]][]) if (l.length) console.log(`${n}:\n  ${l.join("\n  ")}`);
+}
+
+/** 미달 원인 확인(정보용, 판정에 쓰지 않음, 외부 호출 0): 자료가 없는 회사와, 같은 API로 받아 둔 회차 11 사업보고서로 본 K200P 월말 계산 가능 비율. */
+function why(app: { code: string; p: Per; dead: boolean }[], got: Map<string, { rep: R30Rep; status: string }>, corpOf: Map<string, string>, nameOf: Map<string, string>, days: string[], memb: Map<string, string[]>, dec: Set<string>, r11: Row[]): void {
+  const st = (a: { code: string; p: Per }): string => got.get(keyOf(corpOf.get(a.code) as string, a.p.fy, a.p.ord))?.status ?? "-";
+  console.log(`\n=== 원인 확인(정보용) ===`);
+  for (const dead of [true, false]) {
+    const codes = [...new Set(app.filter((a) => a.dead === dead).map((a) => a.code))], none: string[] = [], only15: string[] = [];
+    for (const c of codes) { const xs = app.filter((a) => a.code === c && a.p.fy !== 2015); if (!xs.length) only15.push(`${nameOf.get(c)}(${c})`); else if (xs.every((a) => st(a) !== "000")) none.push(`${nameOf.get(c)}(${c})`); }
+    console.log(`${dead ? "소멸" : "생존"} ${codes.length}개: 2016·2022년에 자료가 전혀 없는 회사 ${none.length} [${none.join(" · ")}] | 대상 분기가 2015년뿐인 회사 ${only15.length} [${only15.join(" · ")}]`);
+  }
+  const part = app.filter((a) => a.p.fy !== 2015 && st(a) !== "000"), full = new Set(app.filter((a) => a.p.fy !== 2015).map((a) => a.code).filter((c) => app.filter((a) => a.code === c && a.p.fy !== 2015).every((a) => st(a) !== "000")));
+  console.log(`일부 분기만 없는 회사: ${[...new Set(part.map((a) => a.code))].filter((c) => !full.has(c)).map((c) => `${nameOf.get(c)}(${c}) ${part.filter((a) => a.code === c).map((a) => `FY${a.p.fy}-${a.p.ord}`).join(",")}`).join(" · ") || "없음"}`);
+  const have = new Map<string, Set<number>>();
+  for (const r of r11) { const c = str(r.stock_code); (have.get(c) ?? have.set(c, new Set()).get(c)!).add(Number(r.bsns_year)); }
+  const per = days.filter((d) => d >= "2016-05-31").map((d) => {
+    const y = Number(d.slice(0, 4)), fy = Number(d.slice(5, 7)) >= 5 ? y : y - 1, l = memb.get(d) as string[];
+    return { d, n: l.filter((c) => dec.has(c) && [fy, fy - 1].some((f) => have.get(c)?.has(f))).length, k: l.length };
+  });
+  const yr = new Map<string, [number, number]>();
+  for (const p of per) { const v = yr.get(p.d.slice(0, 4)) ?? [0, 0]; v[0] += p.n; v[1] += p.k; yr.set(p.d.slice(0, 4), v); }
+  console.log(`회차 11 사업보고서 기준 추정(2016-05-31부터 ${per.length}개 월말): 최소 ${Math.min(...per.map((p) => p.n))}종목, 연도별 % ${[...yr].map(([y, [a, b]]) => `${y} ${((a / b) * 100).toFixed(1)}`).join(" · ")}`);
+  const last = memb.get(days[days.length - 1]) as string[];
+  console.log(`마지막 월말 K200P 중 자료 없는 회사: ${last.filter((c) => ![2024, 2025, 2026].some((f) => have.get(c)?.has(f))).map((c) => nameOf.get(c) ?? c).join(" · ")}`);
 }
 
 /** 수집 뒤 점검 T10·T11(외부 호출 0). */

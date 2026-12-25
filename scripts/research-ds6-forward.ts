@@ -100,7 +100,7 @@ async function main(): Promise<void> {
       try { j = JSON.parse(text) as { OutBlock_1?: Record<string, string>[] }; } catch { j = null; }
       const block = j?.OutBlock_1 ?? [];
       console.log(`  KRX ${d}: HTTP ${res.status}, 응답 ${block.length}행`);
-      if (res.status !== 200) throw new Error(`${d} KRX 응답 이상(HTTP ${res.status}) — 중단(로그를 쓰지 않음)`);
+      if (res.status !== 200) throw new Error(`${d} KRX 응답 이상(HTTP ${res.status}) — 중단(로그를 쓰지 않음). 응답: ${text.split(key).join("***").replace(/\s+/g, " ").slice(0, 300)}`);
       if (block.length === 0) { krxNote = `${d}부터 KRX에 아직 자료 없음(응답 0행) — 관찰 구간은 ${out[out.length - 1]?.[0] ?? auxLast}까지`; console.log(`  ${krxNote}`); break; }
       const px = num(block.find((x) => x.ISU_CD === SEASON_STOCK_CODE)?.TDD_CLSPRC);
       if (px === null) throw new Error(`${d} KRX 응답에 069500 종가가 없다 — 중단`);

@@ -144,7 +144,10 @@ export async function ds13Phase(a: Ds13Args): Promise<void> {
   for (const [k, g] of sigRows) {
     const o = oldGroups.get(k);
     if (!o) { finalSig.push(...g); sigNew++; continue; }
-    if ([...o].sort().join("\n") !== [...g].sort().join("\n")) sigChanged++; // 이미 기록된 신호는 소급 수정하지 않는다
+    if ([...o].sort().join("\n") !== [...g].sort().join("\n")) { // 이미 기록된 신호는 소급 수정하지 않는다
+      sigChanged++;
+      console.log(`  달라진 그룹 ${k}: 기록 [${o.filter((x) => !g.includes(x)).slice(0, 3).join(" ; ")}] → 이번 [${g.filter((x) => !o.includes(x)).slice(0, 3).join(" ; ")}]`);
+    }
   }
   finalSig.sort();
   await fs.writeFile(P(DS13F_SIGNALS_CSV), [DS13F_SIGNALS_HEADER, ...finalSig].join("\n") + "\n");

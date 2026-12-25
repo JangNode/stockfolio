@@ -1,35 +1,45 @@
 name: 벤치마크 참조 구현 재실행 (검증, 영구 보존)
 
-# scripts/diagnose-benchmark-reference-implementation.ts는 lib/benchmarkSummary.ts의
-# 유니버스 동일가중 월간 리밸런싱 계산을 원자료에서 독립적으로 재구현한 참조
-# 스크립트다(2026-09-29 CAGR/MDD 불일치 조사, 재현 가능성을 위해 영구 보존 —
-# 이 스크립트 자체는 정리 대상이 아니다). 이 워크플로는 필요할 때 수동으로
-# 다시 돌려 프로덕션 DB 값(benchmark_summary)과 교차검증하는 용도다. 순수
-# 조회+계산(쓰기 없음).
+# [임시 점검 브랜치 — 병합 금지] main의 같은 파일을 이 브랜치에서만 바꿔 KRX 대체 경로 점검(scripts/diagnose-fsc-check.ts)에 쓴다.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "selftest | probe | full | time"
+        type: string
+        required: true
+      target:
+        description: "mode=time: 기준일(YYYY-MM-DD)"
+        type: string
+        default: ""
+      until:
+        description: "mode=time: 끝낼 시각(KST HH:MM)"
+        type: string
+        default: "16:00"
 
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 300
     env:
-      # 연도별 Parquet 가격 파일을 실행마다 다시 받지 않도록 디스크 캐시를 쓴다(lib/parquetDiskCache.ts).
       PARQUET_CACHE_DIR: ${{ github.workspace }}/.parquet-cache
+      NODE_OPTIONS: --max-old-space-size=12288
+      FIP1C_VERIFY: "2026-09-30,2026-10-30,2026-11-30"
+      SM3_FROM: "2026-09-30"
+      KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - run: npm ci
 
       - name: Restore Parquet cache
+        if: ${{ inputs.mode != 'time' }}
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
@@ -38,25 +48,76 @@ jobs:
           restore-keys: |
             parquet-v1-${{ runner.os }}-
 
-      - name: Reset Parquet cache dirty marker
-        run: rm -f .parquet-cache/.dirty
+      - name: Restore new-source rows
+        if: ${{ inputs.mode == 'full' }}
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: .fsc-cache
+          key: fsc-rows-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            fsc-rows-v1-
 
-      - name: Run benchmark reference implementation
-        run: npm run diagnose:benchmark-reference-implementation
+      - name: Measure upload time
+        if: ${{ inputs.mode == 'time' }}
+        run: npx tsx --conditions=react-server scripts/diagnose-fsc-check.ts
         env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FSC_MODE: time
+          FSC_TARGET: ${{ inputs.target }}
+          FSC_UNTIL: ${{ inputs.until }}
 
-      - name: Check Parquet cache changes
-        id: parquet_cache_state
-        if: ${{ always() }}
-        run: |
-          if [ -f .parquet-cache/.dirty ]; then echo "dirty=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Probe fields, first date, delisted names
+        if: ${{ inputs.mode == 'probe' || inputs.mode == 'full' }}
+        run: npx tsx --conditions=react-server scripts/diagnose-fsc-check.ts
+        env:
+          FSC_MODE: probe
 
-      - name: Save Parquet cache
-        if: ${{ always() && steps.parquet_cache_state.outputs.dirty == 'true' }}
+      - name: Compare last 60 trading days
+        if: ${{ inputs.mode == 'full' }}
+        run: npx tsx --conditions=react-server scripts/diagnose-fsc-check.ts
+        env:
+          FSC_MODE: compare
+
+      - name: Collect new-source rows since 2025
+        if: ${{ inputs.mode == 'full' }}
+        run: npx tsx --conditions=react-server scripts/diagnose-fsc-check.ts
+        env:
+          FSC_MODE: rows
+
+      - name: Save new-source rows
+        if: ${{ always() && inputs.mode == 'full' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
-          path: .parquet-cache
-          key: parquet-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .fsc-cache
+          key: fsc-rows-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Compare signals
+        if: ${{ inputs.mode == 'full' || inputs.mode == 'selftest' }}
+        run: |
+          set -euo pipefail
+          tool() { FSC_MODE=$1 npx tsx --conditions=react-server scripts/diagnose-fsc-check.ts; }
+          signals() { # $1 가격 파일 폴더, $2 이름
+            for j in fip sm3; do
+              if [ $j = fip ]; then PARQUET_CACHE_DIR="$PWD/$1" FIP1C_VERIFY_DATES=$FIP1C_VERIFY npm run -s fip1c:signal > $j-$2.log 2>&1 || { tail -40 $j-$2.log; exit 1; }
+              else PARQUET_CACHE_DIR="$PWD/$1" SM3_DRY_FROM=$SM3_FROM npm run -s sm3:daily > $j-$2.log 2>&1 || { tail -40 $j-$2.log; exit 1; }; fi
+              grep -E '^(FIP1C_|SM3_|목표|다음 거래일|마지막 월말|평가액)' $j-$2.log > $j-$2.txt
+            done
+          }
+          judge() { # $1 이름, $2 기대(same|differ)
+            for j in fip sm3; do
+              if grep -q '다운로드' <(grep -E '202[56]\.parquet' $j-$1.log); then echo "새 자료 파일 대신 원래 파일을 다시 받음($j) — 대조 무효"; exit 1; fi
+              if diff -q $j-krx.txt $j-$1.txt > /dev/null; then r=same; else r=differ; fi
+              echo "RESULT $1 $j $(wc -l < $j-krx.txt)줄 → $r"
+              if [ $r = differ ]; then diff $j-krx.txt $j-$1.txt | head -${3:-60} || true; fi
+              if [ "$2" != any ] && [ $r != "$2" ]; then echo "기대($2)와 다름"; exit 1; fi
+            done
+          }
+          signals .parquet-cache krx
+          grep -E '^(FIP1C_META|FIP1C_CORE_AT|FIP1C_HOLD)' fip-krx.txt; grep -E '^(목표|다음 거래일|마지막 월말|SM3_TRADE)' sm3-krx.txt
+          if [ "${{ inputs.mode }}" = selftest ]; then
+            tool selftest; tool mkcache; signals .parquet-cache-fsc self; judge self same
+            FSC_PERTURB=1 tool selftest; tool mkcache; signals .parquet-cache-fsc bent; judge bent differ 12
+          else
+            tool mkcache; signals .parquet-cache-fsc fsc; judge fsc any
+          fi

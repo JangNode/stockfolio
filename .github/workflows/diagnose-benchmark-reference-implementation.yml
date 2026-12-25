@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time"
+        description: "selftest | probe | full | time | newyear"
         type: string
         required: true
       target:
@@ -101,7 +101,7 @@ jobs:
             for j in fip sm3; do
               if [ $j = fip ]; then PARQUET_CACHE_DIR="$PWD/$1" FIP1C_VERIFY_DATES=$FIP1C_VERIFY npm run -s fip1c:signal > $j-$2.log 2>&1 || { tail -40 $j-$2.log; exit 1; }
               else PARQUET_CACHE_DIR="$PWD/$1" SM3_DRY_FROM=$SM3_FROM npm run -s sm3:daily > $j-$2.log 2>&1 || { tail -40 $j-$2.log; exit 1; }; fi
-              grep -E '^(FIP1C_|SM3_|목표|다음 거래일|마지막 월말|평가액)' $j-$2.log > $j-$2.txt
+              grep -E '^(FIP1C_|SM3_|목표|다음 거래일|마지막 월말|평가액)' $j-$2.log | sed -E 's/,[0-9.]+초$//' > $j-$2.txt # 줄 끝의 계산 시간은 비교하지 않음
             done
           }
           judge() { # $1 이름, $2 기대(same|differ)
@@ -121,3 +121,22 @@ jobs:
           else
             tool mkcache; signals .parquet-cache-fsc fsc; judge fsc any
           fi
+
+      - name: Rehearse 2027-01-04 jobs (writes blocked)
+        if: ${{ inputs.mode == 'newyear' }}
+        run: |
+          set -uo pipefail
+          export NY_CAL_FROM=2027-01-02 NY_DATA_END=2026-12-23
+          run() { # $1 맞출 시각, $2 npm 스크립트, 나머지는 환경변수
+            at=$1; s=$2; shift 2
+            echo; echo "######## $s @ $at $*"
+            env NY_NOW="$at" NODE_OPTIONS="--max-old-space-size=12288 --import=$PWD/scripts/diagnose-newyear-preload.mjs" "$@" npm run -s "$s" 2>&1 | grep -v '^\[parquet-cache\] 20'
+            echo "종료 코드 ${PIPESTATUS[0]}"
+          }
+          run 2027-01-04T10:00:00+09:00 backfill:stock-daily-prices SKIP_EXISTING_DATES=true BACKFILL_YEAR_RANGE_START=2027 BACKFILL_YEAR_RANGE_END=2027
+          run 2027-01-04T10:01:00+09:00 market-regime MARKET_REGIME_DRY_RUN=1
+          run 2027-01-04T10:00:00+09:00 kodex:sector-signal
+          run 2027-01-04T11:10:00+09:00 fip1c:signal
+          run 2027-01-04T19:42:00+09:00 fip1c:virtual FIP1C_VIRTUAL_DRY_FROM=2026-12-01
+          run 2027-01-04T19:58:00+09:00 sm3:daily
+          run 2027-01-04T19:58:00+09:00 sm3:daily SM3_DRY_FROM=2026-11-30

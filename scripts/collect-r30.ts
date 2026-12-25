@@ -136,7 +136,7 @@ async function main(): Promise<void> {
   for (const d of days) for (const code of memb.get(d) as string[]) {
     if (!decSet.has(code)) continue;
     const corp = corpOf.get(code) as string, list = per.get(corp) as Per[], from = new Date(Date.parse(d) - C.R30_NEED_LOOKBACK_DAYS * DAY).toISOString().slice(0, 10);
-    for (const p of list) if (p.orig >= from && p.orig < d && p.fy >= 2015) {
+    for (const p of list) if (p.orig >= from && p.orig < d && p.fy >= C.R30_FIRST_FY) {
       need.set(keyOf(corp, p.fy, p.ord), { c: { code, corp }, p });
       const q3 = p.ord === 4 ? list.find((z) => z.fy === p.fy && z.ord === 3) : undefined;
       if (q3) need.set(keyOf(corp, q3.fy, q3.ord), { c: { code, corp }, p: q3 });

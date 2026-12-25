@@ -7,14 +7,16 @@ export const R30_PROGRESS = `${R30_STORE_PREFIX}/_progress.json`;
 export const R30_API = "fnlttSinglAcntAll";
 /** 보고서 순서(1분기 1 · 반기 2 · 3분기 3 · 사업 4) → DART 보고서 코드. */
 export const R30_REPRT: Readonly<Record<number, string>> = { 1: "11013", 2: "11012", 3: "11014", 4: "11011" };
+/** API가 재무제표를 주는 첫 사업연도. */
+export const R30_FIRST_FY = 2015;
 /** K200P 월말 목록을 보는 기간(첫 월말 2015-05-29). */
 export const R30_SIGNAL_FROM = "2015-05-01";
 export const R30_SIGNAL_TO = "2026-10-31";
 
 /** 분기 말이 신호일에서 이보다 오래되면 쓰지 않는다(tax-probe.md §1). */
 export const R30_MAX_AGE_DAYS = 200;
-/** 수집 대상: 구성 월말 직전 이 기간에 처음 접수된 보고서(최신 1~3개 분기). */
-export const R30_NEED_LOOKBACK_DAYS = 230;
+/** 수집 대상: 구성 월말 직전 이 기간에 처음 접수된 보고서. 최신 분기(최대 230일) + 이웃값 "2·3분기 합"에 필요한 앞 두 분기. */
+export const R30_NEED_LOOKBACK_DAYS = 415;
 /** 세전이익 − 계속영업이익과 표의 세금 값을 같다고 보는 오차(tax-probe.md §1). */
 export const R30_TAX_TOL = { rel: 0.005, abs: 2_000_000 } as const;
 

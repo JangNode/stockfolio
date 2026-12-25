@@ -1,5 +1,5 @@
 // 시험 묶음 30(TXM1) 분기 법인세비용 읽기·신호 계산(순수 함수, I/O 없음). 규칙: docs/research/tax-probe.md §1(자료를 받기 전에 고정).
-import { R30_MAX_AGE_DAYS, R30_TAX_TOL } from "./autoRound30Config";
+import { R30_FIRST_FY, R30_MAX_AGE_DAYS, R30_TAX_TOL } from "./autoRound30Config";
 
 type Cell = string | number | null;
 export type R30Raw = Record<string, unknown>;
@@ -90,6 +90,8 @@ export function r30ToRow(r: R30Rep, status: string): Record<string, Cell> {
 export function r30FromRow(o: Record<string, Cell>): R30Rep {
   const s = (k: string): string => String(o[k] ?? "");
   const r: R30Rep = { corp: s("corp_code"), code: s("stock_code"), fy: Number(o.bsns_year), ord: Number(o.ord), fs: s("fs_div"), rceptNo: s("rcept_no"), rcept: s("rcept_dt"), pend: s("period_end"), v: {}, nm: { tax: s("tax_nm"), pre: s("pre_nm"), cont: s("cont_nm"), ni: s("ni_nm") } };
+  // 줄은 있는데 칸이 모두 빈 계정도 "줄 있음"으로 되살린다(세금 줄이 없을 때만 차이를 쓰는 규칙이 저장 뒤에도 같게).
+  for (const k of ["tax", "pre", "cont", "ni"] as const) if (r.nm[k]) r.v[k] = { cur: null, curYtd: null, prev: null, prevYtd: null };
   for (const c of R30_NUM_COLS) {
     const x = o[c.name];
     if (typeof x !== "number") continue;
@@ -131,11 +133,19 @@ export function r30Quarter(r: R30Rep, p: R30Rep | undefined): R30Q | null {
   return now && ago && a !== null && a > 0 ? { x: (now.v - ago.v) / a, now: now.v, ago: ago.v, via: now.via } : null;
 }
 export const r30PrevRep = (list: readonly R30Rep[], r: R30Rep): R30Rep | undefined => list.find((z) => z.fy === r.fy && z.ord === r.ord - 1 && z.fs === r.fs);
-/** 신호일 d의 신호: 접수일 < d인 보고서 중 가장 최근 분기 하나. 분기 말이 maxAge일을 넘으면 값 없음. */
-export function r30At(list: readonly R30Rep[], d: string, maxAge = R30_MAX_AGE_DAYS): number | null {
+/** 신호일 d의 신호: 접수일 < d인 보고서 중 가장 최근 분기의 (이번 − 전년 같은 분기) ÷ 전기말 자산총계. 분기 말이 maxAge일을 넘으면 값 없음.
+ * k > 1은 이웃값: 최근 k개 분기 증감의 합(하나라도 비면 값 없음, 같은 연결 구분만). 자료가 시작되기 전 분기는 빼고 더한다. */
+export function r30At(list: readonly R30Rep[], d: string, k = 1, maxAge = R30_MAX_AGE_DAYS): number | null {
   const seen = list.filter((z) => z.rcept < d);
   let top: R30Rep | undefined;
   for (const z of seen) if (!top || z.fy > top.fy || (z.fy === top.fy && z.ord > top.ord)) top = z;
   if (!top || (Date.parse(d) - Date.parse(top.pend)) / DAY > maxAge) return null;
-  return r30Quarter(top, r30PrevRep(seen, top))?.x ?? null;
+  let { fy, ord } = top, sum = 0;
+  for (let i = 0; i < k && fy >= R30_FIRST_FY; i++) {
+    const r = seen.find((z) => z.fy === fy && z.ord === ord && z.fs === top!.fs), q = r ? r30Quarter(r, r30PrevRep(seen, r)) : null;
+    if (!q) return null;
+    sum += q.now - q.ago;
+    if (--ord === 0) { ord = 4; fy--; }
+  }
+  return sum / (top.v.assets!.prev as number);
 }

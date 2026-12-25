@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time | newyear | newyear-keep | kodex"
+        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall"
         type: string
         required: true
       target:
@@ -37,9 +37,29 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: ${{ inputs.mode != 'krxcall' }}
+
+      - name: One KRX call per service (status and message only)
+        if: ${{ inputs.mode == 'krxcall' }}
+        run: |
+          cat > /tmp/k.mjs <<'EOF'
+          const key = process.env.KRX_API_KEY ?? "";
+          const mask = (s) => (key ? s.split(key).join("***") : s).replace(/\d{1,3}(\.\d{1,3}){3}/g, "x.x.x.x");
+          console.log(`KRXCALL ${new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" })} KST | 키 ${key ? "있음" : "없음"}`);
+          for (const path of ["etp/etf_bydd_trd", "sto/stk_bydd_trd"]) {
+            const r = await fetch(`https://data-dbg.krx.co.kr/svc/apis/${path}?basDd=20261223`, { headers: { AUTH_KEY: key } });
+            const t = await r.text();
+            let n = null;
+            try { n = JSON.parse(t).OutBlock_1?.length ?? null; } catch {}
+            console.log(`KRXCALL ${path} HTTP ${r.status} | ${r.headers.get("content-type")} | server=${r.headers.get("server")} | 행 ${n} | 본문 ${t.length}자`);
+            if (r.status !== 200 || !n) console.log("KRXCALL 본문: " + mask(t).replace(/\s+/g, " ").slice(0, 500));
+            await new Promise((f) => setTimeout(f, 2000));
+          }
+          EOF
+          node /tmp/k.mjs
 
       - name: Restore Parquet cache
-        if: ${{ inputs.mode != 'time' }}
+        if: ${{ inputs.mode != 'time' && inputs.mode != 'krxcall' }}
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:

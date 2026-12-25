@@ -1612,8 +1612,8 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
-      - name: 나라장터 낙찰정보 표본 점검 (which=vequity, only=award, ids=fmt; 하루 상한 800, 간격 2초, 연구 DB 쓰기 0)
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'award' }}
+      - name: 나라장터 낙찰정보 표본 점검 (which=vequity, only=g2baward, ids=fmt; 하루 상한 800, 간격 2초, 연구 DB 쓰기 0)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'g2baward' }}
         run: npx tsx --conditions=react-server scripts/probe-award.ts
         env:
           IDS: ${{ inputs.ids }}

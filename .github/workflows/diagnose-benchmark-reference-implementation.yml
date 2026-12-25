@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time | newyear | kodex"
+        description: "selftest | probe | full | time | newyear | newyear-keep | kodex"
         type: string
         required: true
       target:
@@ -123,7 +123,7 @@ jobs:
           fi
 
       - name: Rehearse jobs (writes blocked)
-        if: ${{ inputs.mode == 'newyear' || inputs.mode == 'kodex' }}
+        if: ${{ startsWith(inputs.mode, 'newyear') || inputs.mode == 'kodex' }}
         run: |
           set +e -uo pipefail # 한 작업이 실패해도 나머지를 이어서 본다
           run() { # $1 맞출 시각, $2 npm 스크립트, 나머지는 환경변수
@@ -134,6 +134,11 @@ jobs:
           }
           if [ "${{ inputs.mode }}" = kodex ]; then # 빠진 2026-11-30 신호를 복구하면 무엇이 저장되는지
             run "$(TZ=Asia/Seoul date +%FT%T+09:00)" kodex:sector-signal KSS_SIGNAL_DATE=2026-11-30; exit 0
+          fi
+          if [ "${{ inputs.mode }}" = newyear-keep ]; then # 달력에서 지난 날짜를 지우지 않으면 어떻게 되는지
+            run 2027-01-04T10:01:00+09:00 market-regime MARKET_REGIME_DRY_RUN=1
+            run 2027-01-04T11:10:00+09:00 fip1c:signal
+            run 2026-11-02T11:10:00+09:00 fip1c:signal; exit 0
           fi
           export NY_CAL_FROM=2027-01-02 NY_DATA_END=2026-12-23
           run 2027-01-04T10:00:00+09:00 backfill:stock-daily-prices SKIP_EXISTING_DATES=true BACKFILL_YEAR_RANGE_START=2027 BACKFILL_YEAR_RANGE_END=2027

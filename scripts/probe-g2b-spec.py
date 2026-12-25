@@ -28,9 +28,10 @@ os.makedirs("/tmp/g2b/keep", exist_ok=True)
 
 def button(pk, h):
     """화면의 "다운로드" 버튼이 부르는 함수(fn_fileDataDown)를 화면 또는 화면이 불러오는 자바스크립트에서 읽고, 그 함수가 쓰는 공개 주소로 파일 번호를 얻는다. robots.txt가 막는 경로면 멈춘다."""
-    st, b, _ = get(f"{BASE}/robots.txt"); rob = b.decode("utf-8", "replace"); star = re.search(r"(?is)user-agent:\s*\*(.*?)(?=user-agent:|\Z)", rob); deny = re.findall(r"(?im)^\s*disallow:\s*(\S+)", star.group(1) if star else ""); print(f"  robots {st} 막은 경로 {deny[:20]}")
+    st, b, _ = get(f"{BASE}/robots.txt"); rob = b.decode("utf-8", "replace"); star = re.search(r"(?is)user-agent:\s*\*(.*?)(?=user-agent:|\Z)", rob); deny = re.findall(r"(?im)^\s*disallow:\s*(\S+)", star.group(1) if star else ""); print(f"  robots {st} {len(rob)}자 {rob[:160]!r} · 막은 경로 {deny[:20]}")
     call = re.search(r"fn_fileDataDown\(\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'", h)
-    js = [u for u in dict.fromkeys(re.findall(r"<script[^>]+src=[\"']([^\"']+)[\"']", h)) if re.search(r"(?i)data|dss|tcs|pub", u) and "jquery" not in u.lower()][:4]
+    src = list(dict.fromkeys(re.findall(r"<script[^>]+src=[\"']([^\"']+)[\"']", h))); print("  화면이 부르는 스크립트", src)
+    js = sorted([u for u in src if urllib.parse.urlparse(urllib.parse.urljoin(BASE, u)).netloc == "www.data.go.kr" and not re.search(r"(?i)jquery|swiper|slick|bootstrap|chart|d3|select2|moment|lodash|swagger|tui|editor|polyfill", u)], key=lambda u: 0 if re.search(r"(?i)file|data|dss|tcs", u) else 1)[:10]
     body = ""
     for u in [None] + js:
         t = h if u is None else get(urllib.parse.urljoin(BASE, u))[1].decode("utf-8", "replace")
@@ -38,6 +39,7 @@ def button(pk, h):
         if m: body = t[m.start():m.start() + 3500]; print(f"  버튼 함수 위치 {u or '화면 안'}\n<<<JS\n{body[:2600]}\nJS>>>"); break
     urls = list(dict.fromkeys(re.findall(r"[\"'](/[A-Za-z0-9_/]+\.do)", body))); print("  함수가 쓰는 주소", urls, "· 버튼 인자", call.groups() if call else None)
     u = next((x for x in urls if re.search(r"(?i)filedatadownload", x)), None)
+    if not u and not body: u = "/tcs/dss/selectFileDataDownload.do"; print("  버튼 함수를 못 찾아 이 사이트의 공개 내려받기 주소로 1회만 요청", u) # 화면 안내: "파일데이터는 로그인 없이 다운로드를 통해 이용하실 수 있습니다"
     if not u or not call or any(d != "/" and u.startswith(d.rstrip("*")) for d in deny) or "/" in deny: print("  버튼 주소를 확인하지 못했거나 막힌 경로라 멈춤"); return []
     st, b, _ = get(f"{BASE}{u}?publicDataPk={call.group(1)}&publicDataDetailPk={urllib.parse.quote(call.group(2))}&fileDetailSn={call.group(4)}"); t = b.decode("utf-8", "replace"); a = re.search(r'"atchFileId"\s*:\s*"([^"]+)"', t); n = re.search(r'"fileDetailSn"\s*:\s*"?(\d+)', t)
     print(f"  파일 번호 응답 {st} {len(b)}B {re.sub(chr(10), ' ', t)[:300]}")

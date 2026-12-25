@@ -1,4 +1,7 @@
 // 시험 묶음 30(TXM1 분기 법인세비용 증가) 기준값. 읽는 규칙·판정 기준: docs/research/tax-probe.md(자료를 받기 전 커밋 7cc0f3e). 결과를 보고 바꾸지 않는다.
+import type { FipP } from "@/lib/fip1cForwardConfig";
+import { FIP1_P0 } from "@/lib/fip1cForwardConfig";
+
 export const R30_STORE_PREFIX = "research/r30";
 export const R30_FILE = `${R30_STORE_PREFIX}/tax.parquet`;
 /** 표본에서 받은 원 응답(손익 줄 전체와 자산총계). 읽는 코드에 오류가 있어도 다시 요청하지 않기 위해 둔다. */
@@ -43,3 +46,22 @@ export const R30_NET_FAIL_STOP = 3;
 export const R30_FETCH_TIMEOUT_MS = 90_000;
 export const R30_SOFT_DEADLINE_MINUTES = 255;
 export const R30_FLUSH_EVERY = 1_000;
+
+// ---- 시험(TXM1 552). 사전등록: docs/research/queue-20261225-txm.md(표본 결과를 보기 전 커밋 b4e35f7) ----
+export const R30_TRIAL = 552;
+/** 첫 신호일 = T10이 정한 월말. 수집 뒤 점검(r30check)이 다른 날을 내면 성과 계산 전에 그 날로 적는다. */
+export const R30_FIRST_SIGNAL = "2015-05-29";
+export const R30_N = 6;
+export const R30_KEEP_MULT = 2;
+/** 이웃: 최근 k개 분기 증감의 합. */
+export const R30_WIN_NB: number[] = [2, 3];
+export const R30_SCORE_TOL = 1e-9;
+export const R30_OFF_TOL = 1e-10;
+/** src "fip"는 배선 점검용 off-switch(FIP1 순위표) — 시험 정의가 아니다. */
+export interface R30P extends FipP { win: number; src: "txm" | "fip" }
+export const R30_P0: R30P = { ...FIP1_P0, n: R30_N, keepRank: R30_N * R30_KEEP_MULT, win: 1, src: "txm" };
+export const R30_NBS: [string, Partial<R30P>][] = [
+  ["종목 수 4(유지 8)", { n: 4, keepRank: 8 }], ["종목 수 5(유지 10)", { n: 5, keepRank: 10 }],
+  ...R30_WIN_NB.map((win): [string, Partial<R30P>] => [`최근 ${win}개 분기 합`, { win }]),
+];
+export const R30_TITLE = "TXM1: DS6 코어 2(40%) + 최근 분기 법인세비용이 1년 전보다 자산 대비 많이 늘어난 K200P 6종목 위성(60%), 월 리밸런스";

@@ -1315,7 +1315,7 @@ jobs:
 
       - name: 저평가(PBR) 2016년 이전 자본 수집 (only=pilot|collect; DART 연구용 키, list.json·fnlttXbrl.xml만, Storage research/v_equity 한 사본, 연구 DB 쓰기 0)
         id: vequity_run
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') && !startsWith(inputs.only, 'r19') && !startsWith(inputs.only, 'h01') && !startsWith(inputs.only, 'hsig') && !startsWith(inputs.only, 'r26') && !startsWith(inputs.only, 'amend') && !startsWith(inputs.only, 'wiki') && !startsWith(inputs.only, 'lazy') && !startsWith(inputs.only, 'ftc') && !startsWith(inputs.only, 'ghg') && !startsWith(inputs.only, 'agm') && !startsWith(inputs.only, 'wwg') && !startsWith(inputs.only, 'env') && !startsWith(inputs.only, 'a5') }}
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') && !startsWith(inputs.only, 'r19') && !startsWith(inputs.only, 'h01') && !startsWith(inputs.only, 'hsig') && !startsWith(inputs.only, 'r26') && !startsWith(inputs.only, 'amend') && !startsWith(inputs.only, 'wiki') && !startsWith(inputs.only, 'lazy') && !startsWith(inputs.only, 'ftc') && !startsWith(inputs.only, 'ghg') && !startsWith(inputs.only, 'agm') && !startsWith(inputs.only, 'wwg') && !startsWith(inputs.only, 'env') && !startsWith(inputs.only, 'a5') && !startsWith(inputs.only, 'g2b') }}
         run: npx tsx --conditions=react-server scripts/collect-v-equity.ts
         env:
           V_MODE: ${{ inputs.only }}
@@ -1570,6 +1570,15 @@ jobs:
       - name: 자율 회차 4 환경정보공개시스템 이용 조건 확인 (which=vequity, only=envrecon; 요청 5건 이내·간격 5초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'envrecon' }}
         run: python3 -I scripts/probe-env.py
+
+      - name: 나라장터 계약정보 API 명세·이용 조건 확인 (which=vequity, only=g2bspec; 공공데이터포털 화면·참고문서 9건 이내, 간격 20초, 키 사용 0)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'g2bspec' }}
+        run: |
+          python3 -I scripts/probe-g2b-spec.py
+          npx tsx --conditions=react-server scripts/upload-g2b.ts
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
       - name: 자율 회차 5 DART 보수·감사시간 점검·수집 (which=vequity, only=a5probe|a5collect|a5check; Storage research/r29, 연구 DB 쓰기 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && (inputs.only == 'a5probe' || inputs.only == 'a5collect' || inputs.only == 'a5check') }}

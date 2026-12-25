@@ -4,10 +4,11 @@
  */
 import { downloadBuf, uploadBuf, kstDate } from "@/lib/nBookStore";
 
-const HOST = "https://apis.data.go.kr/1230000/ao";
-export type G2bService = "CntrctInfoService" | "PubDataOpnStdService";
-/** 하루 상한 = 개발계정 한도의 80%(안내 화면 2026-12-25: 계약정보서비스 1,000 · 개방표준서비스 10,000). */
-export const G2B_DAY_CAP: Record<G2bService, number> = { CntrctInfoService: 800, PubDataOpnStdService: 8000 };
+const HOST = "https://apis.data.go.kr/1230000";
+export type G2bService = "CntrctInfoService" | "PubDataOpnStdService" | "ScsbidInfoService";
+const DIR: Record<G2bService, string> = { CntrctInfoService: "ao", PubDataOpnStdService: "ao", ScsbidInfoService: "as" };
+/** 하루 상한 = 개발계정 한도의 80%(안내 화면 2026-12-25: 계약정보서비스 1,000 · 개방표준서비스 10,000 · 낙찰정보서비스 1,000). */
+export const G2B_DAY_CAP: Record<G2bService, number> = { CntrctInfoService: 800, PubDataOpnStdService: 8000, ScsbidInfoService: 800 };
 const CALLS = "research/g2b/calls.json", GAP_MS = 2000, TIMEOUT_MS = 180_000, RETRY = 2;
 
 export interface G2bRes { code: string; msg: string; total: number; items: Record<string, unknown>[]; bytes: number; ms: number }
@@ -43,7 +44,7 @@ export async function g2b(service: G2bService, op: string, params: Record<string
     c[k] = (c[k] ?? 0) + 1;
     const t0 = Date.now();
     try {
-      const r = await fetch(`${HOST}/${service}/${op}?serviceKey=${enc}&type=json&${q}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const r = await fetch(`${HOST}/${DIR[service]}/${service}/${op}?serviceKey=${enc}&type=json&${q}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       const text = await r.text(), ms = Date.now() - t0;
       last = Date.now();
       const j = parseJson(text);

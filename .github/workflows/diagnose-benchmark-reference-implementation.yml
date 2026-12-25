@@ -1315,7 +1315,7 @@ jobs:
 
       - name: 저평가(PBR) 2016년 이전 자본 수집 (only=pilot|collect; DART 연구용 키, list.json·fnlttXbrl.xml만, Storage research/v_equity 한 사본, 연구 DB 쓰기 0)
         id: vequity_run
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') && !startsWith(inputs.only, 'r19') && !startsWith(inputs.only, 'h01') && !startsWith(inputs.only, 'hsig') && !startsWith(inputs.only, 'r26') && !startsWith(inputs.only, 'amend') && !startsWith(inputs.only, 'wiki') && !startsWith(inputs.only, 'lazy') && !startsWith(inputs.only, 'ftc') && !startsWith(inputs.only, 'ghg') && !startsWith(inputs.only, 'agm') && !startsWith(inputs.only, 'wwg') && !startsWith(inputs.only, 'env') && !startsWith(inputs.only, 'a5') && !startsWith(inputs.only, 'g2b') }}
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') && !startsWith(inputs.only, 'r19') && !startsWith(inputs.only, 'h01') && !startsWith(inputs.only, 'hsig') && !startsWith(inputs.only, 'r26') && !startsWith(inputs.only, 'amend') && !startsWith(inputs.only, 'wiki') && !startsWith(inputs.only, 'lazy') && !startsWith(inputs.only, 'ftc') && !startsWith(inputs.only, 'ghg') && !startsWith(inputs.only, 'agm') && !startsWith(inputs.only, 'wwg') && !startsWith(inputs.only, 'env') && !startsWith(inputs.only, 'a5') && !startsWith(inputs.only, 'g2b') && !startsWith(inputs.only, 'r30') }}
         run: npx tsx --conditions=react-server scripts/collect-v-equity.ts
         env:
           V_MODE: ${{ inputs.only }}
@@ -1653,6 +1653,20 @@ jobs:
       - name: 자율 회차 5 DART 보수·감사시간 점검·수집 (which=vequity, only=a5probe|a5collect|a5check; Storage research/r29, 연구 DB 쓰기 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && (inputs.only == 'a5probe' || inputs.only == 'a5collect' || inputs.only == 'a5check') }}
         run: R29_MODE="${ONLY#a5}" npx tsx --conditions=react-server scripts/collect-r29.ts
+        env:
+          ONLY: ${{ inputs.only }}
+          NODE_OPTIONS: --max-old-space-size=6144
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
+          DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
+          DART_API_KEY_2: ${{ secrets.DART_API_KEY_2 }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: 자율 회차 8 DART 분기 법인세비용 점검·수집 (which=vequity, only=r30probe|r30collect|r30check; 요청 간격 2초, Storage research/r30, 연구 DB 쓰기 0)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && (inputs.only == 'r30probe' || inputs.only == 'r30collect' || inputs.only == 'r30check') }}
+        run: R30_MODE="${ONLY#r30}" npx tsx --conditions=react-server scripts/collect-r30.ts
         env:
           ONLY: ${{ inputs.only }}
           NODE_OPTIONS: --max-old-space-size=6144

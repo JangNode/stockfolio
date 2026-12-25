@@ -175,6 +175,9 @@ async function cnt(src: Src, months: string[]): Promise<void> {
   const corps = (JSON.parse(Buffer.from(cb).toString("utf-8")) as { corps: Record<string, { biz: string }> }).corps, byBiz = new Map<string, string[]>();
   for (const d of h.monthEnds) if (d >= "2013-01-01") for (const { code } of kAt(d)) { const b = corps[code]?.biz ?? "", L = byBiz.get(b) ?? []; if (/^\d{10}$/.test(b) && !L.includes(code)) byBiz.set(b, [...L, code]); }
   console.log(`K200P 이력 사업자번호 ${byBiz.size}개 · 자료 ${src === "win" ? "낙찰 목록" : "개찰 1순위"} · 월 ${months.join(", ")}`);
+  // 1단계 보충(호출 0): 투찰 기록에서 1순위를 무엇으로 알았는지(순위 / 종합평가점수 / 모름)
+  const pb = await downloadBuf(OUT);
+  if (pb) { const by = new Map<string, number>(); for (const b of Object.values((JSON.parse(Buffer.from(pb).toString("utf-8")) as State).bids)) by.set(b.oneBy || "모름", (by.get(b.oneBy || "모름") ?? 0) + 1); console.log(`1단계 투찰 기록에서 1순위를 안 방법: ${[...by].map(([k, n]) => `${k} ${n}`).join(" · ")}`); }
   try {
     // A4: 해마다 같은 주(6월 10~16일)의 건수
     for (let y = 2014; y <= 2026; y++) for (const [name, op] of OPS) if (st.years[`${y}|${name}`] === undefined) st.years[`${y}|${name}`] = (await get(op, `${y}0610`, `${y}0616`, 1, 1)).total;

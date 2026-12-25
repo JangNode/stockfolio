@@ -97,6 +97,21 @@ KRX Open API를 쓰지 않는 것: 거래일 달력과 종목 마스터(KIS), �
 
 ## 4. 전환할 때 바꿀 것 (점검이 모두 맞고 1-5에 1-4 체결을 확인한 뒤)
 
+| 파일(main) | 지금 KRX에서 받는 것 | 바꿀 때 지킬 점 |
+|---|---|---|
+| `scripts/backfill-stock-daily-prices.ts`(시장 국면·주간 백테스트·수동 재백필) | `stk`+`ksq` 하루치 전 종목 | 거래량 0 행은 넣지 않음. 동시 8건 대신 2초 간격으로 차례대로 |
+| `scripts/update-stock-daily-prices-recent.ts`(스크리닝 끝 단계) | 같음 | 저장 조건(시총 5천억 원 이상과 테마 종목) 그대로 |
+| `scripts/scan-latest-price-adjustment.ts` | 같음 | 거래량 0 행도 사용 |
+| `scripts/backfill-theme-stock-prices.ts`(수동) | 같음 | 같음 |
+| `scripts/backfill-index-daily-prices.ts`, `lib/marketRegimeData.ts` | `idx` 코스피·코스닥 종가 | 지수 이름이 정확히 같은 행만 |
+| `lib/kodexSectorStorage.ts`, `lib/kodexSectorSatelliteConfig.ts` | `stk` 신호일, `etf` 069500 종가 | 거래량 0 행 제외, 700종목 이상 확인 |
+| `lib/fip1cStorage.ts`, `lib/fip1cConfig.ts` | `stk` 월말 코스피 목록 | 거래가 없던 종목도 포함, 700종목 이상 확인 |
+| `scripts/fip1c-signal.ts`·`fip1c-virtual.ts`·`sm3-daily.ts`·`kodex-sector-signal.ts` | 위 함수를 부름 | 키 확인 부분만 |
+| 워크플로 10개 | `KRX_API_KEY` | `DATA_GO_KR_KEY` 추가 |
+| pg_cron | 10:00·11:10 | 새 마이그레이션으로 시각 변경 |
+
+공통: 코넥스 종목은 뺀다. 종가나 상장주식수가 없는 행은 넣지 않는다. 새 자료를 받는 코드는 점검 브랜치(`claude/fsc-check-1798220915`)의 `lib/fscConfig.ts`·`lib/fscMarketData.ts`를 그대로 쓴다.
+
 - **하루가 덜 찬 자료를 저장하지 않기**: 가격 파일은 한 번 들어간 날짜를 다시 받지 않는다. 새 자료가 나뉘어 올라오면 일부만 저장될 수 있으므로, 시장별 종목 수가 직전 거래일과 비슷할 때만 저장한다.
 - 실행 시각: 가격 파일(시장 국면) → FIP1C·KODEX 업종 신호 → SM3 순서로 새 자료가 올라온 뒤로 옮긴다(pg_cron, 새 마이그레이션).
 - SM3 매일 기록은 지금 GitHub 예약이 밀려 **저녁 8시쯤** 돈다. 다음 체결 주문이 그 체결일 장 마감 뒤에 나오므로 이때 함께 pg_cron으로 옮긴다.
@@ -104,8 +119,13 @@ KRX Open API를 쓰지 않는 것: 거래일 달력과 종목 마스터(KIS), �
 
 ## 5. 감시
 
-- 매주 수요일: KRX 공지에 종료 날짜가 나왔는지 확인한다.
-- 매일 09:00: KRX를 쓰는 운영 작업이 실패했는지 확인한다. 실패가 KRX 호출 때문이면 바로 알린다.
+매일 09:00 "연구 감시" 예약에 넣었다(2026-12-26).
+
+- 매일: KRX를 쓰는 운영 작업 8개(시장 국면, 스크리닝, FIP1C 신호, FIP1C 가상 계좌, SM3, KODEX 업종, 주간 백테스트, 베타)가 실패했는지 확인한다. 실패가 KRX 호출 때문이면 바로 알린다.
+- 매주 수요일: `which=vequity`, `only=krxeolwatch`로 KRX 첫 화면을 읽어 종료 안내 문구와 공지 목록이 바뀌었는지 확인한다(`scripts/krxeol-watch.py`). 날짜가 나오면 바로 알린다.
+  - 첫 확인(실행 51824979670, 2026-12-26 02:54): **변화 없음.** 종료 날짜는 아직 "추후 안내"다.
+  - 가짜 화면 8가지(종료 날짜가 정해짐, 새 공지, 안내창이 사라짐, 접속 실패 등)로 시험해 모두 기대대로 판정했다.
+  - 개별 공지의 본문은 화면 스크립트가 따로 불러와 읽지 못한다. 공지 제목과 첫 화면 문구로 판정한다.
 - 다음 키 만료일 전 연장은 사용자가 한다.
 
 ## 6. 조사 중 발견 (요청 범위 밖, 고치지 않음)

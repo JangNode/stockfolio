@@ -1591,11 +1591,9 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
-      - name: KRX 종료 대응 — 종료 공지 주간 확인 (which=vequity, only=krxeolwatch, ids=read면 종료 공지 본문도 출력; 키 사용 0)
+      - name: KRX 종료 대응 — 종료 공지 주간 확인 (which=vequity, only=krxeolwatch; 키 사용 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'krxeolwatch' }}
-        run: python3 -I scripts/krxeol-watch.py ${IDS:+--$IDS}
-        env:
-          IDS: ${{ inputs.ids }}
+        run: python3 -I scripts/krxeol-watch.py
 
       - name: KRX 종료 대응 — 보관 상태 점검·빠진 KRX 자료 보관 (which=vequity, only=krxeolstatus|krxeolarchive; status는 읽기만, archive는 KRX 300건 이내, KST 14:00~15:40 호출 금지)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && (inputs.only == 'krxeolstatus' || inputs.only == 'krxeolarchive') }}

@@ -12,7 +12,7 @@ export const DS6F_REC_FULL = { cagr: "11.70", mdd: "39.15" } as const; // 2011-0
 export const DS6F_KRX_CAP = 25;
 export const DS6F_KRX_BASE = "https://data-dbg.krx.co.kr/svc/apis";
 /** 관찰 실행에서 Storage 다운로드를 허용하는 연도(캐시와 다르면 이 연도만 받는다). 그 밖의 연도가 캐시와 다르면 받지 않고 중단한다. */
-export const DS6F_DOWNLOAD_YEARS = "2025,2026";
+export const DS6F_DOWNLOAD_YEARS = "2025,2026,2027"; // 2027: 새해 첫 실행(2027-01-02)부터 올해 파일을 읽는다(파일이 아직 없어도 중단하지 않음)
 /** 누적 로그(069500 종가 기억을 겸한다). 연구 브랜치에만 커밋한다. */
 export const DS6F_LOG_CSV = "docs/research/ds6-forward-log.csv";
 /** 검증 단계가 남기는 고정 구간 일별 수익 파일(관찰 단계가 대조한다; 커밋하지 않는다). */

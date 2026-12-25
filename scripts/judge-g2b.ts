@@ -59,6 +59,10 @@ async function main(): Promise<void> {
       if (cb.length || (!corp && cn)) { kept.push(r); k++; }
     }
     if (weeks) keptPerWeek.push(k / weeks);
+    if (byBiz.size) {
+      const mine = rows.filter((r) => byBiz.has(String(r.biz))), tot = mine.reduce((v, r) => v + Number(r.amt), 0), part = (f: (r: Row) => boolean): string => { const v = mine.filter(f); return `${pct(v.length, mine.length)}(금액 ${pct(v.reduce((z, r) => z + Number(r.amt), 0), tot)})`; };
+      console.log(`K200P 이력 종목 계약 ${mine.length}행: 등록일 뒤에 같은 행이 바뀜 ${part((r) => Number(r.ch) > 0)} · 30일 넘어 바뀜 ${part((r) => Number(r.ch) > 30)} · 00차 ${part((r) => r.sx === "00")} · 00차이면서 등록일 뒤에 안 바뀜 ${part((r) => r.sx === "00" && !(Number(r.ch) > 0))}`);
+    }
     if (trim && byBiz.size) { const keep = rows.filter((r) => byBiz.has(String(r.biz))), out = encodeTable(cols, keep); await uploadBuf(`${DIR}/sample/${m}.parquet`, out); console.log(`표본 정리 ${m}: ${rows.length}행 ${(buf.byteLength / MiB).toFixed(2)} MiB → K200P ${keep.length}행 ${(out.byteLength / MiB).toFixed(3)} MiB`); }
     for (const mode of corp ? (["번호", "이름"] as const) : (["이름"] as const)) {
       const f = [...seen[mode].values()].map((s) => s.size), s = f.length, q1 = f.filter((v) => v === 1).length, q2 = f.filter((v) => v === 2).length;

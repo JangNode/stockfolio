@@ -1603,6 +1603,18 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
+      - name: 나라장터 계약정보 표본 판정 (which=vequity, only=g2bjudge, ids=표본 월 쉼표 구분; 저장된 표본만 읽음, 외부 호출 0, 연구 DB 쓰기 0)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'g2bjudge' }}
+        run: npx tsx --conditions=react-server scripts/judge-g2b.ts
+        env:
+          NODE_OPTIONS: --max-old-space-size=12288
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
+          IDS: ${{ inputs.ids }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
       - name: 나라장터 점검용 사업자등록번호 (which=vequity, only=g2bcorp; DART 기업개황 종목 수만큼, Storage research/g2b, 연구 DB 쓰기 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'g2bcorp' }}
         run: npx tsx --conditions=react-server scripts/probe-g2b-corp.ts

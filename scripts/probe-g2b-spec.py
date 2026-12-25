@@ -26,6 +26,23 @@ def docx(b):
 
 os.makedirs("/tmp/g2b/keep", exist_ok=True)
 
+def button(pk, h):
+    """화면의 "다운로드" 버튼이 부르는 함수(fn_fileDataDown)를 화면 또는 화면이 불러오는 자바스크립트에서 읽고, 그 함수가 쓰는 공개 주소로 파일 번호를 얻는다. robots.txt가 막는 경로면 멈춘다."""
+    st, b, _ = get(f"{BASE}/robots.txt"); rob = b.decode("utf-8", "replace"); star = re.search(r"(?is)user-agent:\s*\*(.*?)(?=user-agent:|\Z)", rob); deny = re.findall(r"(?im)^\s*disallow:\s*(\S+)", star.group(1) if star else ""); print(f"  robots {st} 막은 경로 {deny[:20]}")
+    call = re.search(r"fn_fileDataDown\(\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'", h)
+    js = [u for u in dict.fromkeys(re.findall(r"<script[^>]+src=[\"']([^\"']+)[\"']", h)) if re.search(r"(?i)data|dss|tcs|pub", u) and "jquery" not in u.lower()][:4]
+    body = ""
+    for u in [None] + js:
+        t = h if u is None else get(urllib.parse.urljoin(BASE, u))[1].decode("utf-8", "replace")
+        m = re.search(r"function\s+fn_fileDataDown\s*\(([^)]*)\)|fn_fileDataDown\s*=\s*function\s*\(([^)]*)\)", t)
+        if m: body = t[m.start():m.start() + 3500]; print(f"  버튼 함수 위치 {u or '화면 안'}\n<<<JS\n{body[:2600]}\nJS>>>"); break
+    urls = list(dict.fromkeys(re.findall(r"[\"'](/[A-Za-z0-9_/]+\.do)", body))); print("  함수가 쓰는 주소", urls, "· 버튼 인자", call.groups() if call else None)
+    u = next((x for x in urls if re.search(r"(?i)filedatadownload", x)), None)
+    if not u or not call or any(d != "/" and u.startswith(d.rstrip("*")) for d in deny) or "/" in deny: print("  버튼 주소를 확인하지 못했거나 막힌 경로라 멈춤"); return []
+    st, b, _ = get(f"{BASE}{u}?publicDataPk={call.group(1)}&publicDataDetailPk={urllib.parse.quote(call.group(2))}&fileDetailSn={call.group(4)}"); t = b.decode("utf-8", "replace"); a = re.search(r'"atchFileId"\s*:\s*"([^"]+)"', t); n = re.search(r'"fileDetailSn"\s*:\s*"?(\d+)', t)
+    print(f"  파일 번호 응답 {st} {len(b)}B {re.sub(chr(10), ' ', t)[:300]}")
+    return [(a.group(1), n.group(1) if n else "1")] if a else []
+
 def one(pk, kind):
     page = f"{BASE}/data/{pk}/{'openapi' if kind == 'api' else 'fileData'}.do"
     st, b, _ = get(page); h = b.decode("utf-8", "replace"); t = text(h)
@@ -37,6 +54,7 @@ def one(pk, kind):
         st, b, _ = get(f"{BASE}/catalog/{pk}/fileData.json"); meta = b.decode("utf-8", "replace"); print(f"  표준 메타데이터 {st} {len(b)}B · 주소 {re.findall(r'contentUrl[^,}]{0,220}', meta)[:3]} · 이용 조건 {re.findall(r'license[^,}]{0,160}', meta)[:2]}"); h += meta
     fs = list(dict.fromkeys(re.findall(r"fn_fileDownload\('([^']+)'\s*,\s*'([^']+)'", h) + [(x.group(1), x.group(2)) for x in re.finditer(r"atchFileId=([A-Za-z0-9_]+)(?:&amp;|&|\\u0026)fileDetailSn=(\d+)", h)]))
     print("  파일 이름", names[:6], "· 내려받기 번호", fs[:4], "· 내려받기 함수", list(dict.fromkeys(re.findall(r"fn_file\w*\([^)]{0,120}\)", h)))[:5])
+    if kind == "file" and not fs: fs = button(pk, h)
     if "제한 없음" not in lic and "제한없음" not in lic: print("  이용허락범위가 '제한 없음'으로 확인되지 않아 파일을 받지 않음"); return
     for fid, sn in fs[:1]:
         st, d, hd = get(f"{BASE}/cmm/cmm/fileDownload.do?atchFileId={fid}&fileDetailSn={sn}&insertDataPrcus=N")

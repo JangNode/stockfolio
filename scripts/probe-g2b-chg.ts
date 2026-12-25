@@ -127,23 +127,26 @@ async function deleted(prog: Prog): Promise<void> {
 }
 
 /**
- * 판정 검산(IDS=ctrl, 약 29건). 합격 기준과 무관한 확인이다.
- * ① 대조: 있는 것이 확실한 계약(업무구분마다 1건)이 같은 조회로 나오는지. ② 지워진 계약이 변경이력에는 남아 있는지(오래 있다 지워진 8건), 같은 확정계약번호로 다시 등록됐는지.
- * ③ 저장된 100건에서, 수정 계약이 나온 뒤에 바뀐 00차 행이 처음 금액을 그대로 갖고 있는지(호출 없음).
+ * 판정 검산(IDS=ctrl, 최대 23건). 합격 기준과 무관한 확인이다. 응답 코드를 함께 남긴다(오류 응답을 "0건"으로 세지 않기 위해).
+ * ① 대조: 있는 것이 확실한 계약(업무구분마다 1건)이 통합계약번호 조회로 나오는지. ② 지워진 계약 12건(칸마다 오래 있던 순서 2건)을 같은 조회로 다시.
+ * ③ 가장 오래 있다 지워진 4건의 내용이 변경이력에 남아 있는지, 같은 확정계약번호로 다시 등록됐는지. ④ 저장된 100건의 00차 행이 수정 계약 금액으로 덮였는지(호출 없음).
  */
 async function control(prog: Prog): Promise<void> {
-  const life = (d: Del): number => Math.round((Date.parse(d.dlt) - Date.parse(d.rg)) / 86400e3);
-  for (const [name, op] of OPS) { const p = prog.picks.find((x) => x.op === op) as Pick, r = await byUnty(op, p.unty); console.log(`대조 ${name}: 있는 계약 1건을 통합계약번호로 조회 → 코드 ${r.code}, ${r.items.length}행(같은 번호 ${r.items.filter((x) => String(x.untyCntrctNo) === p.unty).length})`); }
-  let both = 0, kept = 0, sameAmt = 0;
+  const life = (d: Del): number => Math.round((Date.parse(d.dlt) - Date.parse(d.rg)) / 86400e3), long = [...prog.del].sort((x, y) => life(y) - life(x));
+  let both = 0, kept = 0;
   for (const p of prog.picks.filter((x) => x.kind === "㉠")) {
     const m = /^00차 (\S+) ([\d.]+)→([\d.]+)\(이력 1: (\S+)/.exec(prog.done[p.unty].line); if (!m || m[4] < day(p.rg)) continue;
-    both++; if (m[3] !== mil(p.amt)) kept++; else sameAmt++;
+    both++; if (m[3] !== mil(p.amt)) kept++;
   }
-  console.log(`수정 계약(㉠)이 등록된 날이나 그 뒤에 00차 행이 바뀐 계약 ${both}건: 00차 금액이 수정 계약 금액과 다름 ${kept}(덮어쓰지 않음) · 같음 ${sameAmt}(금액이 안 바뀐 수정이거나 덮어씀)`);
-  for (const d of [...prog.del].sort((x, y) => life(y) - life(x)).slice(0, 8)) { const r = await hist(d.op, d.unty); console.log(`지워진 계약 ${d.op} ${life(d)}일 만에 삭제: 변경이력 ${r.items.length}건 · 업체 번호 있음 ${r.items.some((x) => /\d{10}\]/.test(String(x.corpList ?? ""))) ? "예" : "아니오"}`); }
-  let again = 0, asked = 0;
-  for (const d of prog.del.filter((x) => /\d\d$/.test(x.no))) { asked++; const r = await byNo(d.op, d.no), hit = r.items.filter((x) => String(x.dcsnCntrctNo) === d.no); if (hit.length) again++; console.log(`지워진 계약 ${d.op} ${life(d)}일 만에 삭제(${d.dlt}): 같은 확정계약번호로 지금 ${hit.length}행${hit.length ? ` 등록 ${day(hit[0].rgstDt)}` : ""}`); }
-  console.log(`확정계약번호가 있는 지워진 계약 ${asked}건 중 같은 번호로 다시 등록됨 ${again}`);
+  console.log(`대조 ④ 수정 계약(㉠)이 등록된 날이나 그 뒤에 00차 행이 바뀐 계약 ${both}건: 00차 금액이 수정 계약 금액과 다름 ${kept}(덮어쓰지 않음) · 같음 ${both - kept}(금액이 안 바뀐 수정이거나 덮어씀)`);
+  for (const [name, op] of OPS) { const p = prog.picks.find((x) => x.op === op) as Pick, r = await byUnty(op, p.unty); console.log(`대조 ① ${name}: 있는 계약 1건 → 코드 ${r.code}, ${r.items.length}행(같은 번호 ${r.items.filter((x) => String(x.untyCntrctNo) === p.unty).length})`); }
+  const res = new Map<string, number>();
+  for (let c = 0; c < 6; c++) for (const d of long.filter((x) => x.cell === c).slice(0, 2)) { const r = await byUnty(d.op, d.unty), k = `코드 ${r.code} ${r.items.length}행`; res.set(k, (res.get(k) ?? 0) + 1); }
+  console.log(`대조 ② 지워진 계약 ${[...res.values()].reduce((x, v) => x + v, 0)}건 다시 조회: ${[...res].map(([k, n]) => `${k} × ${n}`).join(", ")}`);
+  for (const d of long.slice(0, 4)) {
+    const h = await hist(d.op, d.unty), n = /\d\d$/.test(d.no) ? await byNo(d.op, d.no) : null, again = n?.items.filter((x) => String(x.dcsnCntrctNo) === d.no) ?? [];
+    console.log(`대조 ③ ${d.op} ${life(d)}일 만에 지워진 계약(등록 ${d.rg}): 변경이력 코드 ${h.code} ${h.items.length}건, 업체 번호 ${h.items.some((x) => /\d{10}\]/.test(String(x.corpList ?? ""))) ? "있음" : "없음"} · 같은 확정계약번호로 지금 ${n ? `코드 ${n.code} ${again.length}행${again.length ? `(등록 ${day(again[0].rgstDt)})` : ""}` : "확인 안 함(번호 없음)"}`);
+  }
 }
 
 async function main(): Promise<void> {

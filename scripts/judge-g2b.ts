@@ -3,7 +3,7 @@
  * 저장된 표본(research/g2b/sample)만 읽는다. DART 사업자번호 파일이 없으면 이름만으로 센 잠정치를 낸다. 외부 호출 0, DB 쓰기 0.
  */
 import { createHash } from "node:crypto";
-import { decodeTable, downloadBuf, encodeTable, MiB, type ColDef, type Row } from "@/lib/nBookStore";
+import { decodeTable, downloadBuf, encodeTable, MiB, uploadBuf, type ColDef, type Row } from "@/lib/nBookStore";
 import { normStakeName } from "@/lib/stakeNames";
 import { loadHarness, loadK200P } from "./researchHarness";
 
@@ -19,6 +19,7 @@ const choose = (n: number, k: number): number => { if (k < 0 || k > n) return 0;
 
 async function main(): Promise<void> {
   const months = (process.env.IDS ?? "").split(",").map((s) => s.trim()).filter((s) => /^\d{4}-\d{2}$/.test(s));
+  const trim = /\btrim\b/.test(process.env.IDS ?? ""); // §1-2: 번호로 연결한 뒤에는 K200P 종목 행만 남긴다
   const h = await loadHarness(), { kAt, nameOf } = await loadK200P(h);
   const corp = await readJson<CorpFile>(`${DIR}/corp.json`), prog = (await readJson<Record<string, Stat>>(`${DIR}/sample/progress.json`)) ?? {};
   const univ = new Set<string>(); for (const d of h.monthEnds) if (d >= FROM) for (const s of kAt(d)) univ.add(s.code);
@@ -58,6 +59,7 @@ async function main(): Promise<void> {
       if (cb.length || (!corp && cn)) { kept.push(r); k++; }
     }
     if (weeks) keptPerWeek.push(k / weeks);
+    if (trim && byBiz.size) { const keep = rows.filter((r) => byBiz.has(String(r.biz))), out = encodeTable(cols, keep); await uploadBuf(`${DIR}/sample/${m}.parquet`, out); console.log(`표본 정리 ${m}: ${rows.length}행 ${(buf.byteLength / MiB).toFixed(2)} MiB → K200P ${keep.length}행 ${(out.byteLength / MiB).toFixed(3)} MiB`); }
     for (const mode of corp ? (["번호", "이름"] as const) : (["이름"] as const)) {
       const f = [...seen[mode].values()].map((s) => s.size), s = f.length, q1 = f.filter((v) => v === 1).length, q2 = f.filter((v) => v === 2).length;
       const q0 = ((M - 1) / M) * (q2 ? (q1 * q1) / (2 * q2) : (q1 * (q1 - 1)) / 2), s52 = s + (q0 ? q0 * (1 - (1 - q1 / (M * q0 + q1)) ** (FULL - M)) : 0);

@@ -26,7 +26,8 @@ export const R30_TAX_TOL = { rel: 0.005, abs: 2_000_000 } as const;
 export const R30_PROBE_FYS = [2015, 2016, 2022] as const;
 export const R30_PROBE_N = 20;
 export const R30_PROBE_SEED = 20261225;
-export const R30_PROBE_CALL_CAP = 500;
+/** 표본 점검 누적 상한. 처음 500은 "연결 없음 → 별도" 두 번째 요청을 세지 않아 407개 분기 중 333개에서 멈췄다(판정 전). 남은 74개 × 최대 2회 = 148(tax-probe.md §3). */
+export const R30_PROBE_CALL_CAP = 650;
 /** 점검 T6·T7의 허용 오차, T8의 늦은 정정본 기준일(tax-probe.md §2). */
 export const R30_SUM_TOL = { rel: 0.01, abs: 3_000_000 } as const;
 export const R30_LATE_DAYS = 60;

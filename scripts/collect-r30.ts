@@ -1,10 +1,10 @@
 /**
  * [임시 연구 — 병합 금지] 시험 묶음 30 DART 분기 법인세비용 점검·수집(자율 회차 8). 문서: docs/research/tax-probe.md.
- * R30_MODE=probe(표본 40개사, 500건 이내) | collect(K200P 구성 기간에 필요한 보고서만, 이어받기) | check(T10·T11, 외부 호출 0).
+ * R30_MODE=probe(표본 40개사, 누적 650건 이내, 이어받기) | collect(K200P 구성 기간에 필요한 보고서만, 이어받기) | check(T10·T11, 외부 호출 0).
  * DART fnlttSinglAcntAll만. 연구용 키 3 → 2(키당 하루 16,000건), 회차 40,000건 이내, 요청 간격 2초(PROTOCOL §9-15).
  * 연구 DB 쓰기 0, 저장은 비공개 Storage research/r30/뿐, 키 값·요청 주소 출력 없음, 수익률 계산 없음.
  */
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { encodeTable, decodeTable, downloadBuf, uploadBuf, storageUsage, MiB, kstDate, kstTime, type ColDef, type Row } from "@/lib/nBookStore";
 import * as C from "@/lib/autoRound30Config";
@@ -153,22 +153,26 @@ async function main(): Promise<void> {
   const finish = async (stop: string): Promise<number> => { prog.runs.push({ at: `${kstDate()} ${kstTime()}`, mode: MODE, calls: pool.run, stop }); return saveAll(rows); };
 
   if (MODE === "probe") {
-    pool.cap = C.R30_PROBE_CALL_CAP;
+    pool.cap = C.R30_PROBE_CALL_CAP - prog.total;
     const rnd = mulberry32(C.R30_PROBE_SEED), last = (c: string): string => { const s = h.byCode.get(c); return s ? s.dates[s.dates.length - 1] : ""; };
     const appOf = (code: string): Per[] => (per.get(corpOf.get(code) as string) as Per[]).filter((p) => (C.R30_PROBE_FYS as readonly number[]).includes(p.fy)).sort((a, b) => a.fy - b.fy || a.ord - b.ord);
     const pickN = (xs: string[]): string[] => { const a = xs.slice(), o: string[] = []; while (o.length < C.R30_PROBE_N && a.length) o.push(a.splice(Math.floor(rnd() * a.length), 1)[0]); return o; };
     const gone = dec.filter((c) => last(c) !== "" && last(c) < h.dataEnd && appOf(c).length > 0), dead = pickN(gone), live = pickN(dec.filter((c) => last(c) === h.dataEnd && appOf(c).length > 0));
     console.log(`표본: 소멸 ${dead.length}(대상 분기 있는 소멸 회사 ${gone.length}) + 생존 ${live.length}, 대상 분기 ${[...dead, ...live].reduce((a, c) => a + appOf(c).length, 0)}개`);
     const app: { code: string; p: Per; dead: boolean }[] = [...dead, ...live].flatMap((code) => appOf(code).map((p) => ({ code, p, dead: dead.includes(code) })));
-    const got = new Map<string, { rep: R30Rep; status: string }>(), raw: { k: string; rows: R30Raw[] }[] = [];
+    const appKeys = new Set(app.map((t) => keyOf(corpOf.get(t.code) as string, t.p.fy, t.p.ord))), rb = await downloadBuf(C.R30_RAW_SAMPLE);
+    const got = new Map<string, { rep: R30Rep; status: string }>(), raw: { k: string; rows: R30Raw[] }[] = rb ? JSON.parse(gunzipSync(Buffer.from(rb)).toString("utf8")) : [];
+    for (const r of rows) { const k = keyOf(str(r.corp_code), str(r.bsns_year), str(r.ord)); if (appKeys.has(k)) got.set(k, { rep: r30FromRow(r), status: str(r.status) }); }
+    console.log(`이미 받은 표본 분기 ${got.size}개는 다시 요청하지 않는다(누적 호출 ${prog.total}, 상한 ${C.R30_PROBE_CALL_CAP})`);
     let cur = 0, short = 0;
     await Promise.all(Array.from({ length: C.R30_CONCURRENCY }, async () => {
       for (;;) {
         const t = app[cur++];
         if (!t) return;
-        const corp = corpOf.get(t.code) as string, o = await statement(corp, t.code, t.p, firstFs(corp, t.p));
+        const corp = corpOf.get(t.code) as string, k = keyOf(corp, t.p.fy, t.p.ord);
+        if (got.has(k)) continue;
+        const o = await statement(corp, t.code, t.p, firstFs(corp, t.p));
         if (!o) { short++; continue; }
-        const k = keyOf(corp, t.p.fy, t.p.ord);
         got.set(k, o); raw.push({ k, rows: o.raw.filter((r) => ["IS", "CIS"].includes(str(r.sj_div)) || /_Assets$/.test(str(r.account_id)) || str(r.account_nm) === "자산총계") });
         if (!done.has(k)) { rows.push(r30ToRow(o.rep, o.status)); done.add(k); }
       }
@@ -236,6 +240,8 @@ function judge(app: { code: string; p: Per; dead: boolean }[], got: Map<string, 
     }
   }
   const late = res.filter((x) => x.r && x.r.rcept && (Date.parse(x.r.rcept) - Date.parse(x.p.orig)) / DAY > C.R30_LATE_DAYS).length;
+  // 한 분기에 드는 요청 수: 첫 요청에 답이 있으면 1, 두 번째 구분까지 물었으면 2.
+  const twice = app.filter((a) => { const g = got.get(keyOf(corpOf.get(a.code) as string, a.p.fy, a.p.ord)); return g && (g.status !== "000" || g.rep.fs !== firstFs(g.rep.corp, a.p)); }).length, perRep = 1 + twice / app.length;
   const est = [...need.values()].length, sampleIn = app.filter((a) => need.has(keyOf(corpOf.get(a.code) as string, a.p.fy, a.p.ord))).length, ofs = [...need.values()].filter((v) => firstFs(v.c.corp, v.p) === "OFS").length, mib = (est * perRow) / MiB, known = ids.ok + ids.flip + ids.bad;
   const T: [string, boolean, string][] = [
     ["T1 상장폐지", deadOk.size / deadAll.size >= K.dead, pct(deadOk.size, deadAll.size)],
@@ -246,13 +252,16 @@ function judge(app: { code: string; p: Per; dead: boolean }[], got: Map<string, 
     ["T6 3개월 칸", sumN > 0 && sumOk / sumN >= K.threeM, pct(sumOk, sumN)],
     ["T7 전년 칸", colN > 0 && colOk / colN >= K.prevCol, pct(colOk, colN)],
     ["T8 늦은 정정본", late / reps.length <= K.late, pct(late, reps.length)],
-    ["T9 예산", est - sampleIn <= C.R30_ROUND_CALL_CAP && mib <= K.maxMib, `필요 ${est}건(표본에서 받은 것 ${sampleIn}, 별도만 있는 것 ${ofs}) · 저장 추정 ${mib.toFixed(2)} MiB`],
+    ["T9 예산", (est - sampleIn) * perRep <= C.R30_ROUND_CALL_CAP && mib <= K.maxMib, `필요 보고서 ${est}개(표본에서 받은 것 ${sampleIn}, 별도만 있는 것 ${ofs}) × 보고서당 ${perRep.toFixed(2)}회 = 남은 요청 약 ${Math.ceil((est - sampleIn) * perRep)}건 · 저장 추정 ${mib.toFixed(2)} MiB`],
   ];
   console.log(`\n=== 표본 판정(기준: tax-probe.md §2) ===`);
   for (const [n, ok, v] of T) console.log(`${n}: ${v} → ${ok ? "통과" : "미달"}`);
   console.log(`전체: ${T.every((t) => t[1]) ? "통과" : `미달(${T.filter((t) => !t[1]).map((t) => t[0].split(" ")[0]).join("·")})`}`);
   const cnt = (f: (r: R30Rep) => string): string => { const m = new Map<string, number>(); for (const r of reps) { const v = f(r); m.set(v, (m.get(v) ?? 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${v}`).join(" · "); };
   console.log(`\n응답: 000 ${reps.length} · 013 ${[...got.values()].filter((g) => g.status === "013").length} | 연결·별도 ${cnt((r) => r.fs)} | 계산 방법 ${JSON.stringify(via)}`);
+  const cell = new Map<string, [number, number, number]>();
+  for (const a of app) { const g = got.get(keyOf(corpOf.get(a.code) as string, a.p.fy, a.p.ord)), k = `FY${a.p.fy}-${a.p.ord}`, v = cell.get(k) ?? [0, 0, 0]; v[!g || g.status !== "000" ? 2 : g.rep.fs === "CFS" ? 0 : 1]++; cell.set(k, v); }
+  console.log(`분기별 응답(연결/별도/없음): ${[...cell].sort().map(([k, v]) => `${k} ${v.join("/")}`).join(" · ")}`);
   console.log(`세금 줄: ${cnt((r) => r.nm.tax ?? "없음")}\n세전 줄: ${cnt((r) => r.nm.pre ?? "없음")}\n계속영업 줄: ${cnt((r) => r.nm.cont ?? "없음")}\n순이익 줄: ${cnt((r) => r.nm.ni ?? "없음")}`);
   console.log(`값 없는 대상 분기:`);
   for (const x of res.filter((z) => !z.q).slice(0, 40)) console.log(`  ${x.code} FY${x.p.fy}-${x.p.ord} ${x.st} ${x.r ? `${x.r.fs} 세금 ${JSON.stringify(x.r.v.tax ?? null)} 세전 ${JSON.stringify(x.r.v.pre ?? null)} 계속 ${JSON.stringify(x.r.v.cont ?? null)} 순이익 ${JSON.stringify(x.r.v.ni ?? null)} 전기말 자산 ${x.r.v.assets?.prev ?? "-"}` : ""}`);

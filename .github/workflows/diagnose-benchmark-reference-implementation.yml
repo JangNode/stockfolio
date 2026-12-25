@@ -1626,6 +1626,19 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
+      - name: 나라장터 개찰 1순위 수집 (which=vequity, only=g2bcol, ids=try 또는 'run 분기…'; 하루 상한 950, 간격 2초, 연구 DB 쓰기 0)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'g2bcol' }}
+        run: npx tsx --conditions=react-server scripts/collect-award.ts
+        env:
+          IDS: ${{ inputs.ids }}
+          NODE_OPTIONS: --max-old-space-size=12288
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
       - name: 나라장터 개찰 1순위 ↔ DART 공시 대조 (which=vequity, only=g2bdart, ids=pick|docs|match; DART 100건 이내, 연구 DB 쓰기 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'g2bdart' }}
         run: npx tsx --conditions=react-server scripts/check-award-dart.ts

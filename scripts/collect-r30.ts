@@ -282,7 +282,8 @@ function why(app: { code: string; p: Per; dead: boolean }[], got: Map<string, { 
   const part = app.filter((a) => a.p.fy !== 2015 && st(a) !== "000"), full = new Set(app.filter((a) => a.p.fy !== 2015).map((a) => a.code).filter((c) => app.filter((a) => a.code === c && a.p.fy !== 2015).every((a) => st(a) !== "000")));
   console.log(`일부 분기만 없는 회사: ${[...new Set(part.map((a) => a.code))].filter((c) => !full.has(c)).map((c) => `${nameOf.get(c)}(${c}) ${part.filter((a) => a.code === c).map((a) => `FY${a.p.fy}-${a.p.ord}`).join(",")}`).join(" · ") || "없음"}`);
   const have = new Map<string, Set<number>>();
-  for (const r of r11) { const c = str(r.stock_code); (have.get(c) ?? have.set(c, new Set()).get(c)!).add(Number(r.bsns_year)); }
+  // 회차 11 파일에는 "자료 없음"(013) 자리 표시 행도 있어 답이 있던(000) 행만 센다.
+  for (const r of r11) if (str(r.status) === "000") { const c = str(r.stock_code); (have.get(c) ?? have.set(c, new Set()).get(c)!).add(Number(r.bsns_year)); }
   const per = days.filter((d) => d >= "2016-05-31").map((d) => {
     const y = Number(d.slice(0, 4)), fy = Number(d.slice(5, 7)) >= 5 ? y : y - 1, l = memb.get(d) as string[];
     return { d, n: l.filter((c) => dec.has(c) && [fy, fy - 1].some((f) => have.get(c)?.has(f))).length, k: l.length };
@@ -290,8 +291,8 @@ function why(app: { code: string; p: Per; dead: boolean }[], got: Map<string, { 
   const yr = new Map<string, [number, number]>();
   for (const p of per) { const v = yr.get(p.d.slice(0, 4)) ?? [0, 0]; v[0] += p.n; v[1] += p.k; yr.set(p.d.slice(0, 4), v); }
   console.log(`회차 11 사업보고서 기준 추정(2016-05-31부터 ${per.length}개 월말): 최소 ${Math.min(...per.map((p) => p.n))}종목, 연도별 % ${[...yr].map(([y, [a, b]]) => `${y} ${((a / b) * 100).toFixed(1)}`).join(" · ")}`);
-  const last = memb.get(days[days.length - 1]) as string[];
-  console.log(`마지막 월말 K200P 중 자료 없는 회사: ${last.filter((c) => ![2024, 2025, 2026].some((f) => have.get(c)?.has(f))).map((c) => nameOf.get(c) ?? c).join(" · ")}`);
+  const ever = [...new Set(days.filter((d) => d >= "2016-05-31").flatMap((d) => memb.get(d) as string[]))], none = ever.filter((c) => !have.has(c));
+  console.log(`2016-05 이후 K200P였던 ${ever.length}개 중 사업보고서 자료가 한 번도 없는 회사 ${none.length}: ${none.map((c) => nameOf.get(c) ?? c).join(" · ")}`);
 }
 
 /** 수집 뒤 점검 T10·T11(외부 호출 0). */

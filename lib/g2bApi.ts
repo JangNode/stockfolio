@@ -8,7 +8,7 @@ const HOST = "https://apis.data.go.kr/1230000/ao";
 export type G2bService = "CntrctInfoService" | "PubDataOpnStdService";
 /** 하루 상한 = 개발계정 한도의 80%(안내 화면 2026-12-25: 계약정보서비스 1,000 · 개방표준서비스 10,000). */
 export const G2B_DAY_CAP: Record<G2bService, number> = { CntrctInfoService: 800, PubDataOpnStdService: 8000 };
-const CALLS = "research/g2b/calls.json", GAP_MS = 1000, TIMEOUT_MS = 180_000, RETRY = 2;
+const CALLS = "research/g2b/calls.json", GAP_MS = 2000, TIMEOUT_MS = 180_000, RETRY = 2;
 
 export interface G2bRes { code: string; msg: string; total: number; items: Record<string, unknown>[]; bytes: number; ms: number }
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));

@@ -1594,6 +1594,15 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
+      - name: 나라장터 계약정보 표본 점검 2단계 (which=vequity, only=g2bsample, ids=표본 월 쉼표 구분; 하루 상한 800, 간격 2초, Storage research/g2b/sample, 연구 DB 쓰기 0)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'g2bsample' }}
+        run: npx tsx --conditions=react-server scripts/sample-g2b.ts
+        env:
+          IDS: ${{ inputs.ids }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
       - name: 나라장터 점검용 사업자등록번호 (which=vequity, only=g2bcorp; DART 기업개황 종목 수만큼, Storage research/g2b, 연구 DB 쓰기 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'g2bcorp' }}
         run: npx tsx --conditions=react-server scripts/probe-g2b-corp.ts

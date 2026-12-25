@@ -55,7 +55,7 @@ export async function g2b(service: G2bService, op: string, params: Record<string
       const msg = /<returnAuthMsg>([^<]+)</.exec(text)?.[1] ?? scrub(text).replace(/\s+/g, " ").slice(0, 200);
       if (r.status < 500) return { code, msg: scrub(msg), total: 0, items: [], bytes: text.length, ms };
       err = `${code} ${scrub(msg)}`;
-    } catch (e) { last = Date.now(); err = scrub(`${(e as Error).name} ${(e as Error).message}`); }
+    } catch (e) { last = Date.now(); err = scrub(`${(e as Error).name} ${(e as Error).message} ${(e as { cause?: { code?: string } }).cause?.code ?? ""}`); }
     console.log(`  (요청 실패 ${op} ${a + 1}회: ${err.slice(0, 160)})`);
   }
   throw new Error(`요청 ${RETRY + 1}회 실패: ${op} ${err.slice(0, 160)}`);

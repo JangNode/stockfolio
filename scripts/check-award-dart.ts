@@ -1,5 +1,7 @@
 /**
- * [임시 연구 — 병합 금지] BID1 외부 대조 ②(시험 아님, docs/research/award-prereg.md §3-2): DART "단일판매·공급계약체결" 첫 공시 ↔ 나라장터 개찰 기록.
+ * [임시 연구 — 병합 금지] BID1 외부 대조(시험 아님, docs/research/award-prereg.md §3). 성과 계산 없음.
+ * IDS=corr: ① 조달청 개찰결과정정공지 파일 ↔ 이미 받은 표본(외부 호출 0). 공고번호만 같아도 정정된 것으로 센다(넉넉히 세는 쪽).
+ * ② DART "단일판매·공급계약체결" 첫 공시 ↔ 나라장터 개찰 기록:
  * IDS=pick: 저장된 K200P 공시(research/n_book/dart_supply.parquet)에서 공공기관 계약의 연도별 건수만 본다(외부 호출 0).
  * IDS=docs: 고른 100건의 본문에서 계약명·계약일·지분율·부가세 문구만 뽑아 비공개 Storage에 둔다(DART 100건 이내, 간격 2초). DB 쓰기 0.
  */
@@ -15,7 +17,7 @@ const PUBLIC = /조달청|교육청|(시|도|군|구)청|특별시|광역시|자
 /** 자체 입찰 시스템을 쓰는 기관(㉯). 나머지 공공기관은 ㉮. */
 const OWN = /방위사업|국방|해군|공군|육군|군수|한국전력|한전|수력원자력|한수원|(남동|중부|서부|남부|동서)발전|토지주택공사\(LH\)|한국토지주택|LH|철도공단|철도시설|철도공사|도로공사|수자원|가스공사|공항공사|지역난방/;
 const PRIVATE = /조합|재건축|재개발|신탁|도시개발(?!공사)|농협/;
-const OUT = "research/g2b/dart-docs.json", MAX_DOCS = 100, WANT_A = 70, GAP_MS = 2000;
+const OUT = "research/g2b/dart-docs.json", MAX_DOCS = 100, WANT_A = 70, GAP_MS = 2000, MAX_CORR = 0.05;
 type Row = Awaited<ReturnType<typeof decodeTable>>[number];
 export interface DartDoc { rcept: string; dt: string; code: string; cp: string; group: "가" | "나"; amount: number; name: string; signed: string; start: string; share: number[]; joint: boolean; vat: string; note: string; status: string }
 const h40 = (v: string): string => createHash("sha1").update(v).digest("hex").slice(0, 10);
@@ -77,5 +79,42 @@ async function docs(): Promise<void> {
   for (const d of all.slice(0, 6)) console.log(`  [예] ${d.group} ${d.dt} ${d.cp.slice(0, 20)} · ${d.name.slice(0, 50)} · 계약일 ${d.signed} · 지분 ${d.share.join("/") || "-"} · 부가세 ${d.vat || "-"}`);
 }
 
+/** 따옴표 안의 쉼표·줄바꿈을 지키는 CSV 읽기 */
+function csv(t: string): string[][] {
+  const out: string[][] = []; let row: string[] = [], cell = "", inQ = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (inQ) { if (ch === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else inQ = false; } else cell += ch; }
+    else if (ch === '"') inQ = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell.replace(/\r$/, "")); out.push(row); row = []; cell = ""; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); out.push(row); }
+  return out;
+}
+/** 공고번호 → 연도. 옛 형식 2020110xxxx, 새 형식 R25BK… , 그 밖은 "기타" */
+const yearOf = (no: string): string => (/^20\d{2}(0[1-9]|1[0-2])\d{5}$/.test(no) ? no.slice(0, 4) : /^R\d{2}[A-Z]{2}/.test(no) ? `20${no.slice(1, 3)}` : "기타");
+
+async function corr(): Promise<void> {
+  const fb = await downloadBuf("research/g2b/spec/file_15174268.bin"); if (!fb) throw new Error("정정공지 파일 없음");
+  const raw = Buffer.from(fb), u = raw.toString("utf-8"), t = (u.match(/\uFFFD/g) ?? []).length > 20 ? new TextDecoder("euc-kr").decode(raw) : u.replace(/^\uFEFF/, ""), [head, ...rows] = csv(t), col = (n: string): number => head.findIndex((x) => x.replace(/\s/g, "") === n);
+  const iNo = col("입찰공고번호"), iOrd = col("입찰공고차수"), iWhy = col("개찰정정사유"); if (iNo < 0 || iOrd < 0) throw new Error(`머리글이 예상과 다름: ${head.join(",").slice(0, 200)}`);
+  const L = rows.filter((r) => (r[iNo] ?? "").trim() !== "").map((r) => ({ no: r[iNo].trim(), ord: Number(r[iOrd]), why: (r[iWhy] ?? "").replace(/[0-9]/g, "9").replace(/\s+/g, " ").trim() })), nos = new Set(L.map((x) => x.no)), strict = new Set(L.map((x) => `${x.no}|${x.ord}`));
+  const years = (xs: Iterable<string>): string => [...[...xs].reduce((m, no) => m.set(yearOf(no), (m.get(yearOf(no)) ?? 0) + 1), new Map<string, number>())].sort().map(([y, n]) => `${y} ${n}`).join(" · ");
+  console.log(`정정공지 ${L.length}행 · 공고 ${nos.size}개 · 머리글 ${head.join(",").slice(0, 200)}\n공고번호 연도별(공고 수): ${years(nos)}`);
+  console.log(`정정 사유 앞 20자(20건 이상): ${[...L.reduce((m, x) => m.set(x.why.slice(0, 20), (m.get(x.why.slice(0, 20)) ?? 0) + 1), new Map<string, number>())].filter(([, n]) => n >= 20).sort((a, b) => b[1] - a[1]).slice(0, 20).map(([w, n]) => `${w || "빈칸"} ${n}`).join(" / ")}`);
+  const get = async (f: string): Promise<Record<string, unknown>> => { const b = await downloadBuf(f); if (!b) throw new Error(`${f} 없음`); return JSON.parse(Buffer.from(b).toString("utf-8")) as Record<string, unknown>; };
+  const chk = (await get("research/g2b/award-chk.json")) as { open: { k: string; done: boolean; f: string; fa: number; od: string }[] }, cnt = (await get("research/g2b/award-cnt-open.json")) as { recs: { k: string; amt: number; od: string }[] };
+  const all = [...new Map(chk.open.filter((x) => x.done && x.f).map((x) => [x.k, { k: x.k, amt: x.fa, od: x.od }])).values()], mine = [...new Map(cnt.recs.map((x) => [x.k, x])).values()]; let ok = true, seen = 0;
+  for (const [name, S] of [["1단계 여섯 칸 1순위 공고", all], ["K200P 1순위 행(표본 주)", mine]] as const) for (const [era, lo, hi] of [["2013~2014", "2013", "2015"], ["2019~2020", "2019", "2021"], ["그 밖", "2021", "2099"]] as const) {
+    const X = S.filter((x) => x.od >= lo && x.od < hi); if (!X.length) continue;
+    const covered = L.some((x) => yearOf(x.no) >= lo && yearOf(x.no) < hi), hit = X.filter((x) => nos.has(x.k.split("|")[0])), tight = X.filter((x) => strict.has(`${x.k.split("|")[0]}|${Number(x.k.split("|")[1])}`)), amt = (v: typeof X): number => v.reduce((a, x) => a + x.amt, 0), rn = hit.length / X.length, ra = amt(hit) / Math.max(1, amt(X));
+    if (covered) { seen++; if (rn > MAX_CORR || ra > MAX_CORR) ok = false; }
+    console.log(`${name} ${era}: ${X.length}건 중 정정공지에 있음 ${hit.length}(${(100 * rn).toFixed(2)}%, 금액 ${(100 * ra).toFixed(2)}%) · 차수까지 같음 ${tight.length} · ${covered ? (rn <= MAX_CORR && ra <= MAX_CORR ? "기준 안" : "기준 밖") : "정정공지가 이 기간을 다루지 않음(판정에서 뺌)"}`);
+  }
+  console.log(`→ 정정 목록 대조 ${!seen ? "할 수 없음(통과 아님)" : ok ? "통과" : "불통과"}(기준: 건수·금액 모두 ${100 * MAX_CORR}% 이하)`);
+}
+
 const mode = process.env.IDS ?? "pick";
-(mode === "docs" ? docs() : pick()).catch((e: Error) => { console.error(e.message.slice(0, 200)); process.exit(1); });
+(mode === "docs" ? docs() : mode === "corr" ? corr() : pick()).catch((e: Error) => { console.error(e.message.slice(0, 200)); process.exit(1); });

@@ -51,7 +51,7 @@ function parse(t: string): Pick<DartDoc, "name" | "signed" | "share" | "joint" |
   const d = /계약\s*\(\s*수주\s*\)\s*일자?\s*:?\s*(\d{4})\s*[-.년]\s*(\d{1,2})\s*[-.월]\s*(\d{1,2})/.exec(t);
   const i = t.search(/기타\s*투자판단/), note = i >= 0 ? t.slice(i, i + 900) : "";
   const share = [...note.matchAll(/(?:지분|당사|참여)[^%]{0,40}?(\d{1,3}(?:\.\d+)?)\s*%/g)].map((m) => Number(m[1])).filter((v) => v > 0 && v < 100).slice(0, 4);
-  return { name: name.replace(/^(공사수주|기타 판매[ㆍ·]?공급계약|상품공급|제품공급|용역제공)\s*-?\s*/, "").trim(), signed: d ? `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")}` : "", share, joint: /공동\s*(도급|수급|이행|계약|참여)|컨소시엄|지분/.test(note + name), vat: /(부가(?:가치)?세|VAT)\s*(포함|별도|제외|미포함|불포함)/i.exec(note)?.[2] ?? "", note };
+  return { name: name.replace(/^(공사수주|기타 판매[ㆍ·]?공급계약|상품공급|제품공급|용역제공)\s*-?\s*/, "").replace(/^(세부내용|체결계약명|물건)\s*/, "").trim(), signed: d ? `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")}` : "", share, joint: /공동\s*(도급|수급|이행|계약|참여)|컨소시엄|지분/.test(note + name), vat: /(부가(?:가치)?세|VAT)\s*(포함|별도|제외|미포함|불포함)/i.exec(note)?.[2] ?? "", note };
 }
 
 async function docs(): Promise<void> {
@@ -63,7 +63,7 @@ async function docs(): Promise<void> {
   let calls = 0, fail = 0;
   for (const [r, group] of want) {
     const rcept = String(r.rcept_no); if (done.has(rcept)) continue;
-    if (calls + done.size >= MAX_DOCS || fail >= 3) break;
+    if (done.size + fail >= MAX_DOCS || fail >= 3) break;
     await new Promise((x) => setTimeout(x, GAP_MS)); calls++;
     try { const t = await docText(rcept); done.set(rcept, { rcept, dt: String(r.rcept_dt).slice(0, 10), code: String(r.stock_code), cp: cpOf(r), group, amount: Number(r.amount), start: String(r.start ?? ""), status: "ok", ...parse(t) }); }
     catch (e) { fail++; console.log(`  본문 실패: ${(e as Error).message.replace(/crtfc_key=[^&\s]*/g, "[키]").slice(0, 120)}`); }

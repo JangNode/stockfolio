@@ -45,7 +45,26 @@ def button(pk, h):
     print(f"  파일 번호 응답 {st} {len(b)}B {re.sub(chr(10), ' ', t)[:300]}")
     return [(a.group(1), n.group(1) if n else "1")] if a else []
 
+def down(pk, call):
+    """화면에서 이미 확인한 버튼 인자로 파일만 받는다(이용허락범위 "제한 없음"은 같은 날 두 번 확인). 버튼 함수가 든 스크립트 1개를 읽어 함수가 쓰는 주소를 찾는다."""
+    t = get(f"{BASE}/js/biz/datset/script_fileDetail.js")[1].decode("utf-8", "replace"); defs = [m.start() for m in re.finditer(r"fn_fileDataDown\s*[:=]\s*function|function\s+fn_fileDataDown\s*\(", t)]
+    urls = list(dict.fromkeys(re.findall(r"[\"'](/[A-Za-z0-9_/]*(?:ownload|FileData)[A-Za-z0-9_/]*\.do)", t))); print(f"  스크립트 {len(t)}자 · 함수 정의 {len(defs)}곳 · 내려받기 주소 {urls}")
+    for d in defs: print(f"<<<JS\n{t[d:d + 1500]}\nJS>>>")
+    u = next((x for x in urls if x.startswith("/tcs/dss/") and "ownload" in x), "/tcs/dss/selectFileDataDownload.do")
+    st, b, _ = get(f"{BASE}{u}?" + urllib.parse.urlencode({"publicDataPk": call[0], "publicDataDetailPk": call[1], "fileDetailSn": call[3]})); x = b.decode("utf-8", "replace"); a = re.search(r'"atchFileId"\s*:\s*"([^"]+)"', x); n = re.search(r'"fileDetailSn"\s*:\s*"?(\d+)', x)
+    print(f"  파일 번호 응답 {u} {st} {len(b)}B {re.sub(chr(10), ' ', x)[:300]}")
+    if a: save_csv(pk, a.group(1), n.group(1) if n else "1")
+
+def save_csv(pk, fid, sn):
+    st, d, hd = get(f"{BASE}/cmm/cmm/fileDownload.do?atchFileId={fid}&fileDetailSn={sn}&insertDataPrcus=N"); print(f"  받은 파일 {st} {len(d)}B {hd.get('Content-Type')} {urllib.parse.unquote(hd.get('Content-Disposition', ''))[:160]}")
+    open(f"/tmp/g2b/keep/file_{pk}.bin", "wb").write(d) # 내용은 출력하지 않는다(머리글과 행 수만)
+    for e in ("utf-8-sig", "cp949"):
+        try: x = d.decode(e); break
+        except UnicodeDecodeError: x = ""
+    L = x.splitlines(); print(f"  글자표 {e} · {len(L)}줄 · 머리글 {L[0][:300] if L else '-'}")
+
 def one(pk, kind):
+    if kind == "down": return down(pk, (pk, "uddi:ae2c0b2e-55da-4859-be35-8a1eb99c0a73", "", "1", "2")) # 2026-12-25 21:46·21:50·21:53 화면의 버튼 인자
     page = f"{BASE}/data/{pk}/{'openapi' if kind == 'api' else 'fileData'}.do"
     st, b, _ = get(page); h = b.decode("utf-8", "replace"); t = text(h)
     m = re.search(r"이용허락범위\s*\n?\s*([^\n]{1,60})", t); lic = m.group(1).strip() if m else ""

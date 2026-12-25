@@ -33,6 +33,8 @@ def one(pk, kind):
     i = max(t.find("파일데이터 정보" if kind == "file" else "오픈API 정보"), 0)
     print(f"\n######## {pk} 화면 {st} {len(b)}B · 이용허락범위 [{lic}]\n{t[i:i + 4500]}")
     names = list(dict.fromkeys(re.findall(r"[^\s<>\"']+\.(?:docx|hwpx?|zip|pdf|csv|xlsx)", h)))
+    if kind == "file": # 파일데이터는 화면에 직접 주소가 없으면 사이트의 표준 메타데이터(schema.org)에 적힌 contentUrl을 쓴다
+        st, b, _ = get(f"{BASE}/catalog/{pk}/fileData.json"); meta = b.decode("utf-8", "replace"); print(f"  표준 메타데이터 {st} {len(b)}B · 주소 {re.findall(r'contentUrl[^,}]{0,220}', meta)[:3]} · 이용 조건 {re.findall(r'license[^,}]{0,160}', meta)[:2]}"); h += meta
     fs = list(dict.fromkeys(re.findall(r"fn_fileDownload\('([^']+)'\s*,\s*'([^']+)'", h) + [(x.group(1), x.group(2)) for x in re.finditer(r"atchFileId=([A-Za-z0-9_]+)(?:&amp;|&|\\u0026)fileDetailSn=(\d+)", h)]))
     print("  파일 이름", names[:6], "· 내려받기 번호", fs[:4], "· 내려받기 함수", list(dict.fromkeys(re.findall(r"fn_file\w*\([^)]{0,120}\)", h)))[:5])
     if "제한 없음" not in lic and "제한없음" not in lic: print("  이용허락범위가 '제한 없음'으로 확인되지 않아 파일을 받지 않음"); return

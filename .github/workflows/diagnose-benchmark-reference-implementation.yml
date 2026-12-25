@@ -1571,10 +1571,6 @@ jobs:
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'envrecon' }}
         run: python3 -I scripts/probe-env.py
 
-      - name: 자율 회차 5 새 자료 후보 접근·이용 조건 확인 (which=vequity, only=a5recon; 요청 간격 3초, 저장 없음)
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'a5recon' }}
-        run: python3 -I scripts/probe-recon5.py
-
       - name: 자율 회차 5 DART 보수·감사시간 점검·수집 (which=vequity, only=a5probe|a5collect|a5check; Storage research/r29, 연구 DB 쓰기 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && (inputs.only == 'a5probe' || inputs.only == 'a5collect' || inputs.only == 'a5check') }}
         run: R29_MODE="${ONLY#a5}" npx tsx --conditions=react-server scripts/collect-r29.ts

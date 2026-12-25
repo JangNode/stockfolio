@@ -125,7 +125,7 @@ jobs:
       - name: Rehearse 2027-01-04 jobs (writes blocked)
         if: ${{ inputs.mode == 'newyear' }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # 한 작업이 실패해도 나머지를 이어서 본다
           export NY_CAL_FROM=2027-01-02 NY_DATA_END=2026-12-23
           run() { # $1 맞출 시각, $2 npm 스크립트, 나머지는 환경변수
             at=$1; s=$2; shift 2

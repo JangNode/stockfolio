@@ -1574,9 +1574,10 @@ jobs:
       - name: 나라장터 계약정보 API 명세·이용 조건 확인 (which=vequity, only=g2bspec; 공공데이터포털 화면·참고문서 9건 이내, 간격 20초, 키 사용 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'g2bspec' }}
         run: |
-          python3 -I scripts/probe-g2b-spec.py
+          python3 -I scripts/probe-g2b-spec.py ${IDS//,/ }
           npx tsx --conditions=react-server scripts/upload-g2b.ts
         env:
+          IDS: ${{ inputs.ids }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 

@@ -1,5 +1,6 @@
 """[임시 연구 — 병합 금지] 나라장터 계약정보 API 명세·이용 조건·한도 확인(시험 아님, 자료 값은 요청하지 않음). PROTOCOL §9-14, docs/research/g2b-probe.md.
-공공데이터포털 화면과 참고문서만 읽는다(키 사용 0). robots.txt는 2026-12-25 15:46 확인(우리 경로 금지 없음). 간격 20초, 접속 실패 시 재시도 없이 멈춤."""
+공공데이터포털 화면과 참고문서만 읽는다(키 사용 0). robots.txt는 2026-12-25 15:46 확인(우리 경로 금지 없음). 간격 20초, 접속 실패 시 재시도 없이 멈춤.
+인자(예: 15129397:api 15174268:file)를 주면 그 자료만: 화면 1건씩 열어 이용허락범위가 "제한 없음"일 때만 참고문서·파일을 받는다(docs/research/award-probe.md)."""
 import html, io, os, re, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 UA, BASE, GAP = "research-probe/0.1 (academic research)", "https://www.data.go.kr", 20
@@ -24,6 +25,33 @@ def docx(b):
     return re.sub(r"[ \t]+", " ", html.unescape(re.sub(r"<[^>]+>", "", x)))
 
 os.makedirs("/tmp/g2b/keep", exist_ok=True)
+
+def one(pk, kind):
+    page = f"{BASE}/data/{pk}/{'openapi' if kind == 'api' else 'fileData'}.do"
+    st, b, _ = get(page); h = b.decode("utf-8", "replace"); t = text(h)
+    m = re.search(r"이용허락범위\s*\n?\s*([^\n]{1,60})", t); lic = m.group(1).strip() if m else ""
+    i = max(t.find("파일데이터 정보" if kind == "file" else "오픈API 정보"), 0)
+    print(f"\n######## {pk} 화면 {st} {len(b)}B · 이용허락범위 [{lic}]\n{t[i:i + 4500]}")
+    names = list(dict.fromkeys(re.findall(r"[^\s<>\"']+\.(?:docx|hwpx?|zip|pdf|csv|xlsx)", h)))
+    fs = list(dict.fromkeys(re.findall(r"fn_fileDownload\('([^']+)'\s*,\s*'([^']+)'", h) + [(x.group(1), x.group(2)) for x in re.finditer(r"atchFileId=([A-Za-z0-9_]+)(?:&amp;|&|\\u0026)fileDetailSn=(\d+)", h)]))
+    print("  파일 이름", names[:6], "· 내려받기 번호", fs[:4], "· 내려받기 함수", list(dict.fromkeys(re.findall(r"fn_file\w*\([^)]{0,120}\)", h)))[:5])
+    if "제한 없음" not in lic and "제한없음" not in lic: print("  이용허락범위가 '제한 없음'으로 확인되지 않아 파일을 받지 않음"); return
+    for fid, sn in fs[:1]:
+        st, d, hd = get(f"{BASE}/cmm/cmm/fileDownload.do?atchFileId={fid}&fileDetailSn={sn}&insertDataPrcus=N")
+        print(f"  받은 파일 {st} {len(d)}B {hd.get('Content-Type')} {urllib.parse.unquote(hd.get('Content-Disposition', ''))[:160]}")
+        if kind == "api":
+            if d[:2] != b"PK": print("  문서 형식 아님"); continue
+            open(f"/tmp/g2b/keep/spec_{pk}.docx", "wb").write(d); x = re.sub(r"\n\s*\n+", "\n", docx(d)); open(f"/tmp/g2b/keep/spec_{pk}.txt", "w").write(x); print(f"  본문 {len(x)}자\n<<<DOC {pk}\n{x}\nDOC>>>")
+        else:
+            open(f"/tmp/g2b/keep/file_{pk}.bin", "wb").write(d) # 내용은 출력하지 않는다(머리글과 행 수만)
+            for e in ("utf-8-sig", "cp949"):
+                try: x = d.decode(e); break
+                except UnicodeDecodeError: x = ""
+            L = x.splitlines(); print(f"  글자표 {e} · {len(L)}줄 · 머리글 {L[0][:300] if L else '-'}")
+
+if len(sys.argv) > 1:
+    for a in sys.argv[1:]: one(*a.split(":"))
+    sys.exit(0)
 for pk, want in PAGES:
     st, b, _ = get(f"{BASE}/data/{pk}/openapi.do?format=md"); print(f"\n######## {pk} md {st} {len(b)}B\n{b.decode('utf-8', 'replace')[:9000]}")
     st, b, _ = get(f"{BASE}/data/{pk}/openapi.do"); h = b.decode("utf-8", "replace"); t = text(h)

@@ -1,2 +1,3 @@
 type,stop_date,exec_date,code,name,peak_close_adj,stop_close_adj,exec_close_adj,exec_close_raw,ret21_pct,asof_date
 trigger,2026-12-11,2026-12-14,402340,SK스퀘어,851000.0000,680000.0000,687000.0000,687000,,
+trigger,2026-12-17,2026-12-18,078930,GS,91400.0000,72600.0000,70200.0000,70200,,

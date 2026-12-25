@@ -1581,6 +1581,16 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
+      - name: KRX 종료 대응 — 금융위원회 시세 API 안내 화면·가이드와 KRX 공지 화면 읽기 (which=vequity, only=fscspec, ids=자료 번호; 키 사용 0, 간격 25초)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'fscspec' }}
+        run: |
+          python3 -I scripts/probe-fsc-spec.py ${IDS//,/ }
+          npx tsx --conditions=react-server scripts/upload-krxeol.ts
+        env:
+          IDS: ${{ inputs.ids }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
       - name: 공공데이터포털 활용신청 후보 안내 화면 확인 (which=vequity, only=g2bcand, ids=쉼표 구분 자료 번호; 화면만, 간격 25초, 키 사용 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'g2bcand' }}
         run: python3 -I scripts/probe-dgk.py ${IDS//,/ }

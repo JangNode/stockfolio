@@ -22,23 +22,23 @@ export function scrub(s: string): string {
   return t.replace(/serviceKey=[^&\s"'<]+/gi, "serviceKey=[키]");
 }
 
-let counts: Record<string, number> | null = null, last = 0;
-const today = kstDate();
+let counts: Record<string, number> | null = null, last = 0; // 날짜는 부를 때마다 다시 본다(자정을 넘기는 실행)
 export async function loadCalls(): Promise<Record<string, number>> {
   if (!counts) { const b = await downloadBuf(CALLS); counts = b ? (JSON.parse(Buffer.from(b).toString("utf-8")) as Record<string, number>) : {}; }
   return counts;
 }
 export async function saveCalls(): Promise<void> { if (counts) await uploadBuf(CALLS, Buffer.from(JSON.stringify(counts))); }
-export const usedToday = (s: G2bService): number => counts?.[`${today}|${s}`] ?? 0;
+export const usedToday = (s: G2bService): number => counts?.[`${kstDate()}|${s}`] ?? 0;
 
 interface Envelope { response?: { header?: { resultCode?: string; resultMsg?: string }; body?: { totalCount?: number | string; items?: unknown } } }
 const parseJson = (t: string): Envelope | null => { try { return JSON.parse(t) as Envelope; } catch { return null; } }; // XML 오류 응답이면 null
 
 export async function g2b(service: G2bService, op: string, params: Record<string, string | number>): Promise<G2bRes> {
-  const c = await loadCalls(), k = `${today}|${service}`;
+  const c = await loadCalls();
   const q = Object.entries(params).map(([a, b]) => `${a}=${encodeURIComponent(String(b))}`).join("&");
   let err = "";
   for (let a = 0; a <= RETRY; a++) {
+    const k = `${kstDate()}|${service}`;
     if ((c[k] ?? 0) >= G2B_DAY_CAP[service]) throw new Error(`오늘 호출 상한 ${G2B_DAY_CAP[service]}건(${service})`);
     await sleep(Math.max(0, last + GAP_MS - Date.now()) + (a ? 10_000 * a : 0));
     c[k] = (c[k] ?? 0) + 1;

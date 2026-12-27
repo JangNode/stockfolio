@@ -12865,7 +12865,7 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     const { cN, Wx, from, sigSet } = await r32Setup();
     console.log(`LZP1 시험 설정(queue-20261227-lzp.md): 데이터: K200P 17건 보정 + 의심 종목-일 0% 처리 ${suspectLog.length}건, 소멸 관례 vbVanishLoss | 첫 신호일 ${CAL[cN]}, 수익률 집계 ${from}~${h.dataEnd} | 구간 ${Wx.NW.map(([n, w]) => `${n} ${w.from}~${w.to === "9999-12-31" ? h.dataEnd : w.to}`).join(" / ")}`);
     const trial = tn++;
-    if (trial !== R32_TRIAL) throw new Error(`LZP1 시험 번호 ${trial} ≠ 사전등록 ${R32_TRIAL}(before=${R32_TRIAL - 1} 필요) — 중단`);
+    if (trial !== R32_TRIAL) throw new Error(`LZP1 시험 번호 ${trial} ≠ 사전등록 ${R32_TRIAL}(before=${R32_TRIAL} 필요) — 중단`);
     trialNums.push(trial);
     console.log(`\n연속 평가(LZP1, 시험 ${trial})`);
     verdicts.push(evaluate(h, Wx, r32Spec(cN, Wx, sigSet)));
@@ -12912,7 +12912,7 @@ ${nm}: 평균 배당수익률 ${f2(avg(yv) * 100)}%(중앙값 ${f2(median(yv) * 
     const { cN, Wx, from, sigSet } = await r33Setup();
     console.log(`ESN1 시험 설정(queue-20261227-esn.md): 데이터: K200P 17건 보정 + 의심 종목-일 0% 처리 ${suspectLog.length}건, 소멸 관례 vbVanishLoss | 첫 신호일 ${CAL[cN]}, 수익률 집계 ${from}~${h.dataEnd} | 구간 ${Wx.NW.map(([n, w]) => `${n} ${w.from}~${w.to === "9999-12-31" ? h.dataEnd : w.to}`).join(" / ")}`);
     const trial = tn++;
-    if (trial !== R33_TRIAL) throw new Error(`ESN1 시험 번호 ${trial} ≠ 사전등록 ${R33_TRIAL}(before=${R33_TRIAL - 1} 필요) — 중단`);
+    if (trial !== R33_TRIAL) throw new Error(`ESN1 시험 번호 ${trial} ≠ 사전등록 ${R33_TRIAL}(before=${R33_TRIAL} 필요) — 중단`);
     trialNums.push(trial);
     console.log(`\n연속 평가(ESN1, 시험 ${trial})`);
     verdicts.push(evaluate(h, Wx, r33Spec(cN, Wx, sigSet)));

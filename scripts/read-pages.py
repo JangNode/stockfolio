@@ -7,6 +7,10 @@ import html, os, re, time, urllib.error, urllib.parse, urllib.request, urllib.ro
 UA = "research-probe"
 AI_BOTS = ["ClaudeBot", "Claude-Web", "anthropic-ai", "GPTBot", "CCBot"]
 PAGES = {
+    # 한국 시장 이상현상 148개 재현(공개 논문, JDQS 2020): 어떤 신호가 가치가중에서도 남는지
+    "r13b": [
+        ("https://www.emerald.com/insight/content/doi/10.1108/jdqs-03-2020-0004/full/html", r"\|.*\d\.\d|value-weighted|KOSPI|categor|surviv|sample period|licen|Creative Commons|large", 260),
+    ],
     # 2026-12-27 자율 회차 13 준비: 웹사이트 방문 순위(근거·자료 이용 조건), 현금전환주기(근거)
     "r13": [
         ("https://newsroom.haas.berkeley.edu/companies-website-traffic-proves-powerful-predictor-of-financial-performance-and-stock-returns/", r"traffic|return|sampl|journal|author|institution|large|cost|visit", 26),
@@ -39,13 +43,14 @@ def get(url: str, gap: float = 5.0):
 
 def text(raw: bytes) -> str:
     t = re.sub(r"(?is)<(script|style|svg|nav|footer|noscript)[^>]*>.*?</\1>", " ", raw.decode("utf-8", "replace"))
-    t = re.sub(r"(?i)</(p|div|li|h\d|tr|td|br)>|<br\s*/?>", "\n", t)
+    t = re.sub(r"(?i)</t[dh]>\s*", " | ", re.sub(r"\s*\n\s*", " ", t))
+    t = re.sub(r"(?i)</(p|div|li|h\d|tr|br|section|caption)>|<br\s*/?>", "\n", t)
     return html.unescape(re.sub(r"[ \t]+", " ", re.sub(r"<[^>]+>", " ", t)))
 
 
 robots: dict = {}
 n = 0
-for url, words, cap in PAGES[os.environ.get("READ_SET", "r13")]:
+for url, words, cap in PAGES[os.environ.get("READ_SET") or "r13b"]:
     host = urllib.parse.urlsplit(url).netloc
     if host not in robots:
         code, raw, _ = get(f"https://{host}/robots.txt"); n += 1

@@ -363,6 +363,21 @@ function check(rows: Row[], days: string[], memb: Map<string, string[]>, corpOf:
   console.log(`계산 가능 비율(연도별): ${[...yr].map(([y, [a, b]]) => `${y} ${((a / b) * 100).toFixed(1)}`).join(" · ")}`);
   console.log(`월말별: ${per.map((p) => `${p.d.slice(0, 7)} ${p.n}/${p.k}`).join(" · ")}`);
   console.log(`T10: 60% 이상이 이어지는 첫 월말 ${start}(기준 ${K.startBy} 이전), 그 뒤 최소 종목 수 ${minN}(기준 ${K.minStocks}) → ${start !== "없음" && start <= K.startBy && minN >= K.minStocks ? "통과" : "미달"}`);
+  // 기록용: 60%에 못 미친 달(첫 통과 월 뒤)과 다른 해 4월에 값이 없는 이유(판정에 쓰지 않는다)
+  const ok0 = per.findIndex((p) => p.n / p.k >= K.coverage);
+  for (const p of per.slice(ok0)) if (p.n / p.k < K.coverage || p.d.slice(5, 7) === "04") {
+    const why = { "금융사(뺀 종목)": 0, "회사 코드나 자료 없음": 0, "사업보고서 접수번호가 신호일 이후(정정본)": 0, "그 밖에 최신 보고서가 200일 넘게 묵음": 0, "값을 만들 수 없음": 0 };
+    for (const c of memb.get(p.d) as string[]) {
+      const l = byCorp.get(corpOf.get(c) ?? "") ?? [];
+      if (r30At(l, p.d) !== null) continue;
+      const seen = l.filter((z) => z.rcept < p.d), top = seen.reduce((a, z) => (z.pend > a ? z.pend : a), ""), y = Number(p.d.slice(0, 4)) - 1;
+      if (C.R30_FIN_CODES.has(c)) why["금융사(뺀 종목)"]++;
+      else if (!l.length) why["회사 코드나 자료 없음"]++;
+      else if ((Date.parse(p.d) - Date.parse(top)) / DAY > C.R30_MAX_AGE_DAYS || !top) why[l.some((z) => z.fy === y && z.ord === 4 && z.rcept >= p.d) ? "사업보고서 접수번호가 신호일 이후(정정본)" : "그 밖에 최신 보고서가 200일 넘게 묵음"]++;
+      else why["값을 만들 수 없음"]++;
+    }
+    console.log(`  값 없음 ${p.d} ${p.k - p.n}종목: ${Object.entries(why).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
+  }
   const m = OLD.map(([id]) => ({ id, n: corr[id].length, v: corr[id].reduce((a, b) => a + b, 0) / corr[id].length }));
   console.log(`T11: 월말 순위상관 평균 ${m.map((x) => `${x.id} ${x.v.toFixed(3)}(${x.n}개월)`).join(" · ")} → ${m.every((x) => x.v < K.maxCorr) ? "통과" : "미달"}`);
   console.log(`${storageLine()} | 외부 호출 0 | 연구 DB 쓰기 0`);

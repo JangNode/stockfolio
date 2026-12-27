@@ -1,6 +1,6 @@
 /**
  * [임시 연구 — 병합 금지] 자율 회차 9: DART 거래소공시 목록 점검·수집. 규칙과 기준: docs/research/dfq-probe.md(자료를 받기 전 커밋).
- * DFQ_MODE=probe(표본 40곳, 누적 800건 이내, 이어받기) | collect(K200P 이력 종목 전부, 이어받기) | check(C1·C2, 외부 호출 0).
+ * DFQ_MODE=probe(표본 40곳, 누적 800건 이내, 이어받기) | collect(K200P 이력 종목 전부, 이어받기) | check(C1·C2·C4, 외부 호출 0).
  * list.json(pblntf_ty=I)과 corpCode.xml만. 연구용 키 3 → 2, 요청 간격 2초. 연구 DB 쓰기 0, 저장은 비공개 Storage research/dfq/뿐.
  * 제출인 이름은 저장하지 않는다. 키 값·요청 주소 출력 없음, 수익률 계산 없음.
  */
@@ -9,6 +9,10 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { encodeTable, decodeTable, downloadBuf, uploadBuf, readTable, storageUsage, MiB, kstDate, kstTime, type ColDef, type Row } from "@/lib/nBookStore";
 import * as C from "@/lib/dfqConfig";
 import { AGM_STORE } from "@/lib/agmConfig";
+import { R28_FIRST_SIGNAL, R28_VIEWS_PATH, R28_WIN } from "@/lib/autoRound28Config";
+import { buildRp4, rst1At } from "@/lib/autoRound4Fin";
+import { AX8_FIN_START } from "@/lib/autoRound8Config";
+import { VEQ_AR_DATA_FILE, VEQ_DATA_FILE } from "@/lib/valueEquityConfig";
 import { loadHarness, loadK200P, mulberry32, selectAll, SNAP_END, storageLine, verifySnapshotManifest } from "./researchHarness";
 
 const T0 = Date.now(), DAY = 86_400_000;
@@ -20,7 +24,7 @@ const pct = (a: number, b: number): string => `${a}/${b} = ${b ? ((a / b) * 100)
 
 /** got: 받은 행 수, n: 접수번호가 다른 행 수. */
 interface Done { got: number; n: number; total: number; pages: number; blank: number }
-interface Progress { version: 1; daily: Record<string, Record<string, number>>; total: number; done: Record<string, Done>; runs: { at: string; mode: string; calls: number; stop: string }[] }
+interface Progress { version: 1; daily: Record<string, Record<string, number>>; total: number; done: Record<string, Done>; /** 종목코드 → 고유번호(K200P 이력 종목). */ map?: Record<string, string>; runs: { at: string; mode: string; calls: number; stop: string }[] }
 interface Raw { report_nm?: string; rcept_no?: string; rcept_dt?: string; flr_nm?: string; rm?: string }
 interface Page { status: string; total_count?: number; total_page?: number; list?: Raw[] }
 /** 한 공시. by: K 거래소가 냄, C 회사가 냄, ? 제출인 빈칸. */
@@ -175,12 +179,12 @@ async function main(): Promise<void> {
   const rows = await load();
   for (const e of C.DFQ_KEY_ENVS) { const v = process.env[e]; if (v) pool.keys.push({ name: e, value: v }); }
   if (!pool.keys.length) throw new Error("연구용 DART 키가 없다");
-  pool.cap = MODE === "probe" ? C.DFQ_SAMPLE_CALL_CAP - prog.total : MODE === "collect" ? C.DFQ_ROUND_CALL_CAP : 1;
+  pool.cap = MODE === "probe" ? C.DFQ_SAMPLE_CALL_CAP - prog.total : MODE === "collect" ? C.DFQ_ROUND_CALL_CAP : 0;
 
   const days = h.monthEnds.filter((d) => d >= C.DFQ_SIGNAL_FROM), memb = new Map(days.map((d) => [d, kAt(d).map((s) => s.code)])), all = [...new Set([...memb.values()].flat())].sort();
   const corpRows = await selectAll<Record<string, unknown>>("dart_corp_codes", (f, t) => supabaseAdmin.from("dart_corp_codes").select("stock_code, corp_code").range(f, t));
-  const corpOf = new Map(corpRows.map((r) => [str(r.stock_code), str(r.corp_code)])), inDb = all.filter((c) => corpOf.has(c)).length;
-  if (inDb < all.length) {
+  const corpOf = new Map([...Object.entries(prog.map ?? {}), ...corpRows.map((r) => [str(r.stock_code), str(r.corp_code)] as [string, string])]), inDb = all.filter((c) => corpOf.has(c)).length;
+  if (inDb < all.length && MODE !== "check") {
     const z = await dart("고유번호 파일", "corpCode.xml", "x=1", async (r) => { const b = Buffer.from(await r.arrayBuffer()); return b.subarray(0, 2).toString() === "PK" ? { status: "000", v: b } : { status: /<status>(\d+)<\/status>/.exec(b.toString("utf8"))?.[1] ?? "형식 오류", v: b }; });
     if (!z) throw new Error(`고유번호 파일을 받지 못함: ${pool.stop}`);
     const xml = new AdmZip(z.v).getEntries().map((e) => e.getData().toString("utf8")).join("");
@@ -194,7 +198,8 @@ async function main(): Promise<void> {
     return { code, first, last, dead: last < h.dataEnd, corp: corpOf.get(code), years };
   };
   const cos = all.map(co), noCorp = cos.filter((c) => !c.corp);
-  console.log(`K200P 월말 ${days.length}개(${days[0]}~${days[days.length - 1]}), 종목 ${all.length}개(가격 기록이 끝난 곳 ${cos.filter((c) => c.dead).length}) | 고유번호: DB ${inDb}, 파일로 보충 뒤 없음 ${noCorp.length} ${noCorp.map((c) => c.code).join(",")}`);
+  prog.map = Object.fromEntries(cos.flatMap((c) => (c.corp ? [[c.code, c.corp]] : [])));
+  console.log(`K200P 월말 ${days.length}개(${days[0]}~${days[days.length - 1]}), 종목 ${all.length}개(가격 기록이 끝난 곳 ${cos.filter((c) => c.dead).length}) | 고유번호: 저장된 대응 ${inDb}, 파일로 보충 뒤 없음 ${noCorp.length} ${noCorp.map((c) => c.code).join(",")}`);
 
   const have = (c: Co): boolean => c.corp !== undefined && prog.done[c.corp] !== undefined;
   const fetchAll = async (todo: Co[], deadline: number): Promise<{ n: number; fail: number }> => {
@@ -218,13 +223,51 @@ async function main(): Promise<void> {
   const finish = async (): Promise<number> => { prog.runs.push({ at: `${kstDate()} ${kstTime()}`, mode: MODE, calls: pool.run, stop: pool.stop ?? "전부 받음" }); return save(rows); };
   const tail = (): string => `DART 이번 실행 ${pool.run}건, 누적 ${prog.total}건(재시도 ${stats.retries}, 접속 실패 ${stats.netFail})${pool.stop ? ` | 정지: ${pool.stop}` : ""}`;
 
-  if (MODE === "check") { // C1·C2
+  /** C4와 참고값. 점수만 비교하고 수익률은 쓰지 않는다. */
+  const overlap = async (): Promise<void> => {
+    const dts = new Map<string, string[]>();
+    for (const f of rows) if (counts(f)) (dts.get(f.corp) ?? dts.set(f.corp, []).get(f.corp)!).push(f.dt);
+    const byCo = new Map(cos.map((c) => [c.code, c])), scoreOf = (code: string, d: string): number | null => { const c = byCo.get(code) as Co, lo = plus(d, -C.DFQ_WINDOW_DAYS); return c.corp && prog.done[c.corp] && c.first <= plus(d, -C.DFQ_ELIGIBLE_DAYS) ? (dts.get(c.corp) ?? []).filter((x) => x >= lo && x < d).length : null; };
+    const vb = await downloadBuf(R28_VIEWS_PATH);
+    if (!vb) throw new Error(`${R28_VIEWS_PATH} 없음`);
+    const w = JSON.parse(Buffer.from(vb).toString("utf8")) as { map: [string, { title: string }][]; redirects: [string, string[]][]; views: Record<string, [string, number][]> }, rd = new Map(w.redirects), views = new Map<string, Map<string, number>>();
+    for (const [code, { title }] of w.map) { const m = new Map<string, number>(); for (const t of new Set([title, ...(rd.get(title) ?? [])])) for (const [ym, n] of w.views[t] ?? []) m.set(ym, (m.get(ym) ?? 0) + n); views.set(code, m); }
+    const tbl = async (p: string): Promise<Row[]> => { const b = await downloadBuf(p); if (!b) throw new Error(`${p} 없음`); return decodeTable(b); };
+    const { byCode: rp } = buildRp4(await tbl("research/r_allcap/fin.parquet"), await tbl(VEQ_DATA_FILE), await tbl(VEQ_AR_DATA_FILE));
+    const spear = (a: number[], b: number[]): number => {
+      const rk = (v: number[]): number[] => { const o = v.map((x, i) => [x, i] as const).sort((p, q) => p[0] - q[0]), r = new Array<number>(v.length); for (let i = 0; i < o.length;) { let j = i; while (j + 1 < o.length && o[j + 1][0] === o[i][0]) j++; for (let k = i; k <= j; k++) r[o[k][1]] = (i + j) / 2; i = j + 1; } return r; };
+      const x = rk(a), y = rk(b), mx = x.reduce((p, q) => p + q, 0) / x.length, my = y.reduce((p, q) => p + q, 0) / y.length;
+      let sxy = 0, sxx = 0, syy = 0;
+      for (let i = 0; i < x.length; i++) { sxy += (x[i] - mx) * (y[i] - my); sxx += (x[i] - mx) ** 2; syy += (y[i] - my) ** 2; }
+      return sxy / Math.sqrt(sxx * syy);
+    };
+    const corr: Record<string, number[]> = { WAT2: [], RST1: [], 시가총액: [] }, edge: string[] = [];
+    let tie = 0;
+    for (const d of days) {
+      const xs = (memb.get(d) as string[]).flatMap((code) => { const x = scoreOf(code, d), s = h.byCode.get(code)!, i = s.idx.get(d), cap = i === undefined ? 0 : s.mcapRow[i]; return x === null || !(cap > 0) ? [] : [{ code, x, cap }]; }).sort((a, b) => a.x - b.x || b.cap - a.cap);
+      if (xs[5].x === xs[6].x) tie++;
+      if (d.slice(5, 7) === "01") edge.push(`${d.slice(0, 4)} ${xs[0].x}/${xs[5].x}/${xs[11].x}/${xs[Math.floor(xs.length / 2)].x}`);
+      const add = (id: string, get: (z: (typeof xs)[number]) => number | null): void => { const a: number[] = [], b: number[] = []; for (const z of xs) { const v = get(z); if (v !== null) { a.push(z.x); b.push(v); } } if (a.length >= 30) corr[id].push(spear(a, b)); };
+      add("시가총액", (z) => z.cap);
+      if (d >= AX8_FIN_START.RST1) add("RST1", (z) => rst1At(rp.get(z.code) ?? [], d, 400));
+      if (d >= R28_FIRST_SIGNAL) {
+        const y = Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1, ym = (k: number): string => `${Math.floor((y - k) / 12)}-${String(((y - k) % 12) + 1).padStart(2, "0")}`, pts = xs.flatMap((z) => { const v = Array.from({ length: R28_WIN }, (_, k) => views.get(z.code)?.get(ym(k + 1)) ?? 0); return v.every((q) => q > 0) ? [{ code: z.code, lx: Math.log(z.cap), ly: Math.log(v.reduce((a, q) => a + q, 0) / v.length) }] : []; });
+        const mx = pts.reduce((a, q) => a + q.lx, 0) / pts.length, my = pts.reduce((a, q) => a + q.ly, 0) / pts.length, k = pts.reduce((a, q) => a + (q.lx - mx) * (q.ly - my), 0) / pts.reduce((a, q) => a + (q.lx - mx) ** 2, 0), res = new Map(pts.map((q) => [q.code, q.ly - my - k * (q.lx - mx)]));
+        add("WAT2", (z) => res.get(z.code) ?? null);
+      }
+    }
+    const m = Object.entries(corr).map(([id, v]) => ({ id, n: v.length, v: v.reduce((a, b) => a + b, 0) / v.length })), bad = m.filter((x) => x.id !== "시가총액" && !(Math.abs(x.v) < C.DFQ_CRIT.maxCorr));
+    console.log(`C4: 월말 순위상관 평균 ${m.map((x) => `${x.id} ${x.v.toFixed(3)}(${x.n}개월)`).join(" · ")} → ${bad.length ? `미달(${bad.map((x) => x.id).join("·")})` : "통과"}(시가총액은 참고)`);
+    console.log(`참고 | 6위와 7위가 동점인 달 ${pct(tie, days.length)} | 1월 말 건수 1위/6위/12위/중앙: ${edge.join(" · ")}`);
+  };
+  if (MODE === "check") { // C1·C2·C4
     const res = await judge(cos, rows, "C1 전체 회사");
     console.log(`C1: ${["L1", "L2", "L4", "L5"].every((k) => res[k] === true) ? "통과" : "미달"}`);
     const got = new Set(cos.filter(have).map((c) => c.code)), byCo = new Map(cos.map((c) => [c.code, c]));
     const per = days.map((d) => { const l = memb.get(d) as string[]; return { d, k: l.length, n: l.filter((c) => got.has(c) && (byCo.get(c) as Co).first <= plus(d, -C.DFQ_ELIGIBLE_DAYS)).length }; });
     const bad = per.filter((p) => p.n / p.k < C.DFQ_CRIT.coverage || p.n < C.DFQ_CRIT.minStocks);
     console.log(`C2: 신호 월말 ${per.length}개, 점수 있는 종목 최소 ${Math.min(...per.map((p) => p.n))}, 비율 최소 ${Math.min(...per.map((p) => (p.n / p.k) * 100)).toFixed(1)}% → ${bad.length ? `미달(${bad.length}개월: ${bad.slice(0, 12).map((p) => `${p.d} ${p.n}/${p.k}`).join(" · ")})` : "통과"}`);
+    await overlap();
     console.log(storageLine());
     return;
   }

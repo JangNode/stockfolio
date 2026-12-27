@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall"
+        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday"
         type: string
         required: true
       target:
@@ -58,8 +58,17 @@ jobs:
           EOF
           node /tmp/k.mjs
 
+      - name: Holidays for 2027 (KIS, stored calendar, public pages)
+        if: ${{ inputs.mode == 'holiday' }}
+        run: |
+          python3 -I scripts/diagnose-holiday-pages.py
+          npx tsx --conditions=react-server scripts/diagnose-holiday-2027.ts
+        env:
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+
       - name: Restore Parquet cache
-        if: ${{ inputs.mode != 'time' && inputs.mode != 'krxcall' }}
+        if: ${{ inputs.mode != 'time' && inputs.mode != 'krxcall' && inputs.mode != 'holiday' }}
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:

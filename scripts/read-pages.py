@@ -7,6 +7,12 @@ import html, os, re, subprocess, tempfile, time, urllib.error, urllib.parse, url
 UA = "research-probe"
 AI_BOTS = ["ClaudeBot", "Claude-Web", "anthropic-ai", "GPTBot", "CCBot"]
 PAGES = {
+    # 2026-12-27 자율 회차 15: 업종 공통 이익 소식(Hui·Yeung 2013)과 한국의 업종 동질성·이익 발표 뒤 표류(Shin 외 2019)
+    "r15": [
+        ("https://ideas.repec.org/a/bla/joares/v51y2013i4p701-737.html", r"industry-wide|firm-specific|drift|persisten|underreact|fixation", 10),
+        ("https://ejournal.usm.my/aamjaf/article/download/aamjaf_vol15-no1-2019_5/pdf/876", r"homogene|drift|industry|KOSPI|KSE|sampl|period|quintile|decile|large|size", 34),
+        ("https://core.ac.uk/download/143480819.pdf", r"industry.level|IPEAD|peer|slowly|month|drift|large|visib", 34),
+    ],
     # 2026-12-27 자율 회차 12: GDELT 이용 약관 원문(홈페이지 소개 화면이 안내 화면으로 바뀌어 새 주소와 보관본을 확인)
     "gdelt": [
         ("https://gdeltproject.org/about", r"terms|unrestricted|redistribut|citation|without fee|license|API|transition|interim", 20),
@@ -79,7 +85,7 @@ def text(raw: bytes) -> str:
 
 robots: dict = {}
 n = 0
-for url, words, cap in PAGES[os.environ.get("READ_SET") or "gdelt"]:
+for url, words, cap in PAGES[os.environ.get("READ_SET") or "r15"]:
     host = urllib.parse.urlsplit(url).netloc
     if host not in robots:
         code, raw, _ = get(f"https://{host}/robots.txt"); n += 1

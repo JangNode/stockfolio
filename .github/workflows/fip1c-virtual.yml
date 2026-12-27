@@ -53,6 +53,7 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
           FIP1C_VIRTUAL_DRY_FROM: ${{ inputs.dry_from }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

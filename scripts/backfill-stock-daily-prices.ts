@@ -38,9 +38,10 @@
  * "react-server" 조건으로 실행해야 한다:
  *   tsx --conditions=react-server scripts/backfill-stock-daily-prices.ts
  *
- * 필요 환경변수: KRX_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+ * 필요 환경변수: DATA_GO_KR_KEY(기본), KRX_API_KEY(예비, 종료 전까지), NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
 
+import { assertKrxDaySource, fetchKrxDay } from "@/lib/krxDailySource";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import {
   downloadYearPrices,
@@ -49,12 +50,9 @@ import {
   type StockDailyPriceRow,
 } from "@/lib/stockDailyPricesStorage";
 
-const KRX_BASE_URL = "https://data-dbg.krx.co.kr/svc/apis/sto";
 const BACKFILL_START_YEAR = 2011; // 10년 백테스트(2016~) + 5년 배당 lookback
 const DATA_SOURCE = "krx_price" as const;
 const CONCURRENCY = 8;
-const CALL_RETRY_COUNT = 2;
-const CALL_RETRY_DELAY_MS = 1500;
 const FORCE_REFETCH_ALL_YEARS = process.env.FORCE_REFETCH_ALL_YEARS === "true";
 // MERGE_EXISTING_ROWS=true: 기존 연도 파일의 행은 값 그대로 보존하고, 새로 받은 행 중 (종목,
 // 날짜) 키가 없는 것만 추가한다(덮어쓰기 없음). SKIP_EXISTING_DATES=true는 여기에 더해 기존
@@ -63,22 +61,6 @@ const FORCE_REFETCH_ALL_YEARS = process.env.FORCE_REFETCH_ALL_YEARS === "true";
 const SKIP_EXISTING_DATES = process.env.SKIP_EXISTING_DATES === "true";
 const MERGE_EXISTING_ROWS = process.env.MERGE_EXISTING_ROWS === "true" || SKIP_EXISTING_DATES;
 
-interface KrxTradeRow {
-  ISU_CD: string;
-  TDD_CLSPRC: string;
-  TDD_OPNPRC: string;
-  TDD_HGPRC: string;
-  TDD_LWPRC: string;
-  ACC_TRDVOL: string;
-  ACC_TRDVAL: string;
-  MKTCAP: string;
-  LIST_SHRS: string;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function toDateKey(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
@@ -86,10 +68,6 @@ function toDateKey(date: Date): string {
 function isWeekend(date: Date): boolean {
   const day = date.getUTCDay();
   return day === 0 || day === 6;
-}
-
-function toBasDd(dateKey: string): string {
-  return dateKey.replaceAll("-", "");
 }
 
 async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
@@ -102,26 +80,6 @@ async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T
     }
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, runOne));
-}
-
-async function fetchKrxDaily(
-  endpoint: "stk_bydd_trd" | "ksq_bydd_trd",
-  basDd: string,
-  apiKey: string
-): Promise<KrxTradeRow[]> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt <= CALL_RETRY_COUNT; attempt++) {
-    try {
-      const res = await fetch(`${KRX_BASE_URL}/${endpoint}?basDd=${basDd}`, { headers: { AUTH_KEY: apiKey } });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as { OutBlock_1?: KrxTradeRow[] };
-      return body.OutBlock_1 ?? [];
-    } catch (error) {
-      lastError = error;
-      if (attempt < CALL_RETRY_COUNT) await sleep(CALL_RETRY_DELAY_MS);
-    }
-  }
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 async function recordCheckpoint(
@@ -156,7 +114,6 @@ function weekdaysInYear(year: number, endDate: Date): string[] {
 async function backfillYear(
   year: number,
   targetDates: string[],
-  apiKey: string,
   existingRows: StockDailyPriceRow[] | null
 ): Promise<{ rows: number; errors: number }> {
   const yearRows: StockDailyPriceRow[] = [];
@@ -164,11 +121,10 @@ async function backfillYear(
   let completed = 0;
 
   await runWithConcurrency(targetDates, CONCURRENCY, async (dateKey) => {
-    const basDd = toBasDd(dateKey);
     try {
       const [kospi, kosdaq] = await Promise.all([
-        fetchKrxDaily("stk_bydd_trd", basDd, apiKey),
-        fetchKrxDaily("ksq_bydd_trd", basDd, apiKey),
+        fetchKrxDay("stk_bydd_trd", dateKey),
+        fetchKrxDay("ksq_bydd_trd", dateKey),
       ]);
       for (const row of [...kospi, ...kosdaq]) {
         if (!row.ISU_CD || !row.TDD_CLSPRC || row.TDD_CLSPRC === "-" || !row.LIST_SHRS || row.LIST_SHRS === "-") {
@@ -240,8 +196,7 @@ async function backfillYear(
 }
 
 async function main(): Promise<void> {
-  const apiKey = process.env.KRX_API_KEY;
-  if (!apiKey) throw new Error("KRX_API_KEY 환경 변수가 없습니다.");
+  assertKrxDaySource();
 
   const startedAt = new Date();
   const currentYear = new Date().getUTCFullYear();
@@ -283,7 +238,7 @@ async function main(): Promise<void> {
     }
 
     console.log(`${year}년 백필 시작: ${targetDates.length}개 평일 (${targetDates[0]} ~ ${targetDates[targetDates.length - 1]})`);
-    const { rows, errors } = await backfillYear(year, targetDates, apiKey, existingRows);
+    const { rows, errors } = await backfillYear(year, targetDates, existingRows);
     totalRows += rows;
     totalErrors += errors;
 

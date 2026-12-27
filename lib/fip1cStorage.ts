@@ -1,5 +1,6 @@
 import "server-only";
 import { parquetReadObjects } from "hyparquet";
+import { fetchKrxDay } from "@/lib/krxDailySource";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { loadAllStockSeriesFromParquet, type StockDailyPriceRow } from "@/lib/stockDailyPricesStorage";
 import { loadAppliedAdjustments } from "@/lib/stockPriceAdjustmentsStorage";
@@ -15,13 +16,12 @@ import {
   FIP1C_DATA_START_YEAR,
   FIP1C_DB_GUARD_BYTES,
   FIP1C_KRX_KOSPI_MIN_ROWS,
-  FIP1C_KRX_STOCK_URL,
   FIP1C_PRICE_OVERRIDES,
 } from "@/lib/fip1cConfig";
 
 /**
  * FIP1C 운영 스크리닝의 DB·Storage·KRX 입출력(서버 전용). 계산은 lib/fip1cEngine.ts.
- * 외부 호출은 KRX Open API(sto/stk_bydd_trd, 월말 KOSPI 목록)만 — KIS는 호출하지 않는다.
+ * 외부 호출은 일별 시세(lib/krxDailySource.ts, 월말 KOSPI 목록)만 — KIS는 호출하지 않는다.
  */
 
 const PAGE_SIZE = 1000;
@@ -170,12 +170,9 @@ function shortCode(r: { ISU_CD?: string; ISU_SRT_CD?: string }): string | null {
 }
 
 /** KRX stk_bydd_trd(dateIso) 1회로 그날 KOSPI 상장 종목 코드(거래 여부 무관, 연구 수집기와 같은 기준). 응답이 너무 적으면 던진다. */
-export async function fetchKrxKospiCodes(dateIso: string, apiKey: string): Promise<string[]> {
-  const res = await fetch(`${FIP1C_KRX_STOCK_URL}?basDd=${dateIso.replaceAll("-", "")}`, { headers: { AUTH_KEY: apiKey } });
-  if (!res.ok) throw new Error(`KRX stk_bydd_trd(${dateIso}) HTTP ${res.status}`);
-  const body = (await res.json()) as { OutBlock_1?: { ISU_CD?: string; ISU_SRT_CD?: string }[] };
+export async function fetchKrxKospiCodes(dateIso: string): Promise<string[]> {
   const codes = new Set<string>();
-  for (const r of body.OutBlock_1 ?? []) { const c = shortCode(r); if (c) codes.add(c); }
+  for (const r of await fetchKrxDay("stk_bydd_trd", dateIso)) { const c = shortCode(r); if (c) codes.add(c); }
   if (codes.size < FIP1C_KRX_KOSPI_MIN_ROWS) throw new Error(`KRX stk_bydd_trd(${dateIso}) KOSPI ${codes.size}종목 < ${FIP1C_KRX_KOSPI_MIN_ROWS} — 미반영 또는 이상 응답`);
   return [...codes].sort();
 }

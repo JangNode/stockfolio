@@ -83,9 +83,8 @@ export const FIP1C_PRICE_OVERRIDES: readonly { code: string; date: string; ret: 
 // ---- 월말 시장 구분(KOSPI 목록) ----
 /**
  * 2010-01~2026-10(마지막 2026-10-23)은 연구 수집 파일(KRX stk_bydd_trd·ksq_bydd_trd 월말, 시장 국면 백필이 이미 읽는 파일)을
- * 첫 실행 때 fip1c_kospi_month_end에 한 번 옮겨 담고(source = research_snapshot), 그 뒤 월말은 신호일마다 KRX stk_bydd_trd 1회로 채운다.
+ * 첫 실행 때 fip1c_kospi_month_end에 한 번 옮겨 담고(source = research_snapshot), 그 뒤 월말은 신호일마다 하루치 시세(lib/krxDailySource.ts)로 채운다.
  */
-export const FIP1C_KRX_STOCK_URL = "https://data-dbg.krx.co.kr/svc/apis/sto/stk_bydd_trd";
 /** KRX KOSPI 응답이 이보다 적으면 이상 응답으로 보고 저장하지 않는다(KOSPI 보통주·우선주 합 900여 종목). */
 export const FIP1C_KRX_KOSPI_MIN_ROWS = 700;
 

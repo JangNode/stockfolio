@@ -1,4 +1,5 @@
 import "server-only";
+import { fetchKrxDay } from "@/lib/krxDailySource";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { downloadYearPrices, getDailyPricesForStocksOnOrBefore, type StockDailyPriceRow } from "@/lib/stockDailyPricesStorage";
 import { loadAppliedAdjustmentsForCodes } from "@/lib/stockPriceAdjustmentsStorage";
@@ -7,7 +8,6 @@ import { computeTrailingAvgTradingValue } from "@/lib/pitUniverse";
 import { PIT_LIQUIDITY_LOOKBACK_DAYS } from "@/lib/strategyBacktestSummaryConfig";
 import { prevOpenDayFromCalendar, resolveKssPrevTradingDay, type KssPrevDayResult, type KssSignal, type KssStockSeries } from "@/lib/kodexSectorSatellite";
 import {
-  KSS_KRX_BASE_URL,
   KSS_ETF_CODE,
   KSS_HISTORY_PAD_DAYS,
   KSS_KRX_KOSPI_MIN_ROWS,
@@ -19,7 +19,7 @@ import {
 
 /**
  * KODEX 200 + 업종 모멘텀 위성 전략의 DB·KRX 입출력(서버 전용). 계산은 lib/kodexSectorSatellite.ts.
- * 외부 호출은 KRX Open API(sto/stk_bydd_trd, etp/etf_bydd_trd)만 쓴다 — KIS는 호출하지 않는다.
+ * 외부 호출은 일별 시세(lib/krxDailySource.ts: 금융위원회 자료, 예비 KRX)만 쓴다 — KIS는 호출하지 않는다.
  */
 
 const PAGE_SIZE = 1000;
@@ -43,16 +43,9 @@ export interface KrxStockDayRow {
   listedShares: number;
 }
 
-async function fetchKrx<T>(path: string, dateIso: string, apiKey: string): Promise<T[]> {
-  const res = await fetch(`${KSS_KRX_BASE_URL}/${path}?basDd=${dateIso.replaceAll("-", "")}`, { headers: { AUTH_KEY: apiKey } });
-  if (!res.ok) throw new Error(`KRX ${path}(${dateIso}) HTTP ${res.status}`);
-  const body = (await res.json()) as { OutBlock_1?: T[] };
-  return body.OutBlock_1 ?? [];
-}
-
 /** 신호일 KOSPI 전종목(sto/stk_bydd_trd 1회). 종가가 없거나 거래량 0인 행은 뺀다(Parquet 백필과 같은 규칙). */
-export async function fetchKrxKospiDay(dateIso: string, apiKey: string): Promise<KrxStockDayRow[]> {
-  const rows = await fetchKrx<Record<string, string>>("sto/stk_bydd_trd", dateIso, apiKey);
+export async function fetchKrxKospiDay(dateIso: string): Promise<KrxStockDayRow[]> {
+  const rows = await fetchKrxDay("stk_bydd_trd", dateIso);
   const out: KrxStockDayRow[] = [];
   for (const r of rows) {
     if (!r.ISU_CD || !r.TDD_CLSPRC || r.TDD_CLSPRC === "-") continue;
@@ -65,8 +58,8 @@ export async function fetchKrxKospiDay(dateIso: string, apiKey: string): Promise
 }
 
 /** 069500 원 종가(etp/etf_bydd_trd 1회). 없으면 null. */
-export async function fetchKrxEtfClose(dateIso: string, apiKey: string): Promise<number | null> {
-  const rows = await fetchKrx<Record<string, string>>("etp/etf_bydd_trd", dateIso, apiKey);
+export async function fetchKrxEtfClose(dateIso: string): Promise<number | null> {
+  const rows = await fetchKrxDay("etf_bydd_trd", dateIso);
   const r = rows.find((x) => x.ISU_CD === KSS_ETF_CODE);
   const close = r ? Number(r.TDD_CLSPRC) : NaN;
   return Number.isFinite(close) && close > 0 ? close : null;
@@ -103,12 +96,12 @@ export async function getPrevTradingDay(dateIso: string): Promise<string | null>
  * 오늘 직전 거래일. 캘린더에서 못 찾으면(매년 1월 2일 캘린더가 통째로 교체돼 전년도 말일이 없는 경우) stock_daily_prices_recent의 오늘 이전 가장 최근 날짜로 폴백한다
  * (hot 표가 하루 뒤처질 수 있어 그 뒤 평일은 KRX 응답으로 확인 — 판정은 lib/kodexSectorSatellite.ts resolveKssPrevTradingDay). 폴백을 쓰면 로그에 남긴다.
  */
-export async function getPrevTradingDayWithFallback(today: string, apiKey: string): Promise<KssPrevDayResult> {
+export async function getPrevTradingDayWithFallback(today: string): Promise<KssPrevDayResult> {
   const calendarPrev = await getPrevTradingDay(today);
   const result = await resolveKssPrevTradingDay(today, {
     calendarPrev,
     hotLatestBeforeToday: calendarPrev === null ? await getLatestHotDateBefore(today) : null,
-    hasKrxData: async (d) => (await fetchKrxKospiDay(d, apiKey)).length >= KSS_KRX_KOSPI_MIN_ROWS,
+    hasKrxData: async (d) => (await fetchKrxKospiDay(d)).length >= KSS_KRX_KOSPI_MIN_ROWS,
     searchDays: KSS_NEXT_TRADING_DAY_SEARCH_DAYS,
   });
   if (result.source !== "calendar") console.warn(`[kodexSector] 직전 거래일 폴백: ${result.note}`);

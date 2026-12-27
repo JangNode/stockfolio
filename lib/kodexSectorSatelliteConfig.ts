@@ -50,8 +50,6 @@ export const KSS_SECTOR_NAMES: Record<string, string> = {
   "84": "공공 행정", "85": "교육", "86": "보건", "87": "사회복지", "90": "창작·예술·여가", "91": "스포츠·오락", "94": "협회·단체", "95": "개인·소비용품 수리", "96": "기타 개인 서비스",
 };
 
-/** KRX Open API(주식·ETF 일별매매정보). 인증 헤더 AUTH_KEY = GitHub Secret KRX_API_KEY. */
-export const KSS_KRX_BASE_URL = "https://data-dbg.krx.co.kr/svc/apis";
 
 /** 연구 성적표(가격 기준, 개발 데이터 내 성적) — research v3.2 실행(0158359, run 39697841491) 로그의 A 80:20 표. */
 export const KSS_RESEARCH_SCORECARD = {
@@ -72,5 +70,7 @@ export const KSS_KRX_KOSPI_MIN_ROWS = 700;
 export const KSS_HISTORY_PAD_DAYS = 31;
 // 직전·다음 거래일(신호일·체결일)을 캘린더에서 찾는 범위(달력 일). 설·추석 연휴도 10일 안에 끝난다.
 export const KSS_NEXT_TRADING_DAY_SEARCH_DAYS = 10;
+// 정규장 마감(KST). 이 시각이 지나 계산된 신호는 그날 종가에 쓸 수 없었던 신호라 화면에 "복구한 신호"로 표시한다.
+export const KSS_MARKET_CLOSE_HM = "15:30";
 // 모의 추적에서 그날 행이 없는 종목(거래정지 등)의 직전 종가를 찾는 범위(달력 일, 연구 B는 기간 제한 없는 직전 종가).
 export const KSS_PRICE_LOOKBACK_DAYS = 31;

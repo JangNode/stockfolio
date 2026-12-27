@@ -34,9 +34,15 @@ interface Envelope {
   body?: { totalCount?: number | string; items?: { item?: unknown } | unknown[] | string };
 }
 
-let lastCallAt = 0;
+let nextSlotAt = 0;
 let calls = 0;
 export const fscCallCount = (): number => calls;
+/** 요청 시작 사이를 FSC_CALL_GAP_MS 이상 띄운다(여러 요청이 동시에 와도 차례로 자리를 잡는다). */
+async function waitForSlot(): Promise<void> {
+  const at = Math.max(Date.now(), nextSlotAt);
+  nextSlotAt = at + FSC_CALL_GAP_MS;
+  await sleep(at - Date.now());
+}
 
 export interface FscPage {
   total: number;
@@ -70,16 +76,14 @@ export async function fetchFscPage(op: FscOp, params: Record<string, string>, pa
   const url = `${FSC_BASE_URL}/${FSC_OPS[op]}?serviceKey=${encodedKey()}&${query.toString()}`;
   let last = "";
   for (let attempt = 0; attempt <= FSC_RETRY_WAITS_MS.length; attempt++) {
-    await sleep(Math.max(0, lastCallAt + FSC_CALL_GAP_MS - Date.now()));
+    await waitForSlot();
     calls++;
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(FSC_TIMEOUT_MS) });
       const text = await res.text();
-      lastCallAt = Date.now();
       if (res.status < 500) return parsePage(op, res.status, text);
       last = `HTTP ${res.status}`;
     } catch (error) {
-      lastCallAt = Date.now();
       if (error instanceof FscApiError) throw error;
       const cause = error instanceof Error ? (error.cause as { code?: string } | undefined)?.code : undefined; // 접속 실패의 종류(시간 초과·연결 끊김 등)
       last = scrubFscKey(error instanceof Error ? `${error.name} ${error.message}${cause ? ` (${cause})` : ""}` : String(error));

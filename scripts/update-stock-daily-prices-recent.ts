@@ -16,30 +16,18 @@
  * "react-server" 조건으로 실행해야 한다:
  *   tsx --conditions=react-server scripts/update-stock-daily-prices-recent.ts
  *
- * 필요 환경변수: KRX_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+ * 필요 환경변수: DATA_GO_KR_KEY(기본), KRX_API_KEY(예비, 종료 전까지), NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
 
+import { assertKrxDaySource, fetchKrxDay } from "@/lib/krxDailySource";
 import { getLatestRecentPriceDate, upsertRecentPrices, type StockDailyPriceRow } from "@/lib/stockDailyPricesStorage";
 import { STOCK_DATA_BACKFILL_MARKET_CAP_FLOOR_EOK } from "@/lib/stockDataConfig";
 import { getThemeFlaggedStockCodes } from "@/lib/stockMaster";
 
-const KRX_BASE_URL = "https://data-dbg.krx.co.kr/svc/apis/sto";
 // stock_daily_prices_recent가 아직 비어있을 리 없지만(시딩 스크립트로 먼저 채움),
 // 혹시 비어있는 상태로 이 배치가 먼저 돌면 최근 며칠만 채우도록 상한을 둔다 — 그
 // 이상 과거는 시딩 스크립트나 아카이빙 로직의 몫이다.
 const MAX_LOOKBACK_DAYS = 10;
-
-interface KrxTradeRow {
-  ISU_CD: string;
-  TDD_CLSPRC: string;
-  TDD_OPNPRC: string;
-  TDD_HGPRC: string;
-  TDD_LWPRC: string;
-  ACC_TRDVOL: string;
-  ACC_TRDVAL: string;
-  MKTCAP: string;
-  LIST_SHRS: string;
-}
 
 function toDateKey(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -50,30 +38,13 @@ function isWeekend(date: Date): boolean {
   return day === 0 || day === 6;
 }
 
-function toBasDd(dateKey: string): string {
-  return dateKey.replaceAll("-", "");
-}
-
-async function fetchKrxDaily(
-  endpoint: "stk_bydd_trd" | "ksq_bydd_trd",
-  basDd: string,
-  apiKey: string
-): Promise<KrxTradeRow[]> {
-  const res = await fetch(`${KRX_BASE_URL}/${endpoint}?basDd=${basDd}`, { headers: { AUTH_KEY: apiKey } });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const body = (await res.json()) as { OutBlock_1?: KrxTradeRow[] };
-  return body.OutBlock_1 ?? [];
-}
-
 async function fetchAndFilterDay(
   dateKey: string,
-  apiKey: string,
   themeFlaggedCodes: Set<string>
 ): Promise<StockDailyPriceRow[]> {
-  const basDd = toBasDd(dateKey);
   const [kospi, kosdaq] = await Promise.all([
-    fetchKrxDaily("stk_bydd_trd", basDd, apiKey),
-    fetchKrxDaily("ksq_bydd_trd", basDd, apiKey),
+    fetchKrxDay("stk_bydd_trd", dateKey),
+    fetchKrxDay("ksq_bydd_trd", dateKey),
   ]);
 
   const rows: StockDailyPriceRow[] = [];
@@ -118,8 +89,7 @@ async function fetchAndFilterDay(
 }
 
 async function main(): Promise<void> {
-  const apiKey = process.env.KRX_API_KEY;
-  if (!apiKey) throw new Error("KRX_API_KEY 환경 변수가 없습니다.");
+  assertKrxDaySource();
 
   const themeFlaggedCodes = await getThemeFlaggedStockCodes();
   const latestStored = await getLatestRecentPriceDate();
@@ -149,7 +119,7 @@ async function main(): Promise<void> {
 
   let total = 0;
   for (const dateKey of targetDates) {
-    const rows = await fetchAndFilterDay(dateKey, apiKey, themeFlaggedCodes);
+    const rows = await fetchAndFilterDay(dateKey, themeFlaggedCodes);
     if (rows.length > 0) {
       await upsertRecentPrices(rows);
       total += rows.length;

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import useSWR from "swr";
 import { authJsonFetcher } from "@/lib/authFetch";
-import { rebalanceKssAccount } from "@/lib/kodexSectorSatellite";
+import { isKssRecoveredSignal, rebalanceKssAccount } from "@/lib/kodexSectorSatellite";
 import type { KssSignalRow, KssTrackRow } from "@/lib/kodexSectorStorage";
 import {
   KSS_ETF_CODE,
@@ -24,6 +24,7 @@ const won = (x: number): string => `${Math.round(x).toLocaleString("ko-KR")}원`
 const pct = (x: number, digits = 2): string => `${(x * 100).toFixed(digits)}%`;
 const sectorLabel = (code: string): string => `${code} ${KSS_SECTOR_NAMES[code] ?? ""}`.trim();
 const seedLabel = (seed: number): string => `${(seed / 10_000).toLocaleString("ko-KR")}만`;
+const kstDate = (iso: string): string => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
 
 function SeedCalculator({ signal }: { signal: KssSignalRow }) {
   const [seed, setSeed] = useState<number>(KSS_SEEDS_WON[2]);
@@ -115,7 +116,7 @@ function SeedCalculator({ signal }: { signal: KssSignalRow }) {
   );
 }
 
-function TrackSummary({ track }: { track: KssTrackRow[] }) {
+function TrackSummary({ track, signals }: { track: KssTrackRow[]; signals: KssSignalRow[] }) {
   if (track.length === 0) {
     return <p className="text-sm text-ink-muted">아직 모의 추적 기록이 없습니다. 첫 운영 신호의 체결 결과는 그다음 달 신호 때 함께 기록됩니다.</p>;
   }
@@ -124,6 +125,8 @@ function TrackSummary({ track }: { track: KssTrackRow[] }) {
     const last = list[list.length - 1];
     return { seed, count: list.length, last };
   }).filter((r) => r.last);
+  const tradeDates = new Set(track.map((r) => r.trade_date));
+  const recovered = signals.filter((s) => tradeDates.has(s.trade_date) && isKssRecoveredSignal(s)).map((s) => s.trade_date).sort();
 
   return (
     <div className="overflow-x-auto">
@@ -152,6 +155,7 @@ function TrackSummary({ track }: { track: KssTrackRow[] }) {
           })}
         </tbody>
       </table>
+      {recovered.length > 0 && <p className="mt-2 text-xs text-est">{recovered.join(", ")} 체결은 나중에 복구한 신호로 계산한 값입니다(그날 실제로는 매매할 수 없었습니다).</p>}
     </div>
   );
 }
@@ -191,6 +195,11 @@ export default function KodexSectorSatellite() {
                 <p className="mb-2 text-xs text-ink-muted">
                   신호일 {latest.signal_date} · 체결일 {latest.trade_date} · 모멘텀 구간 {latest.momentum_from}~{latest.momentum_to} · K200P {latest.k200p_count}종목
                 </p>
+                {isKssRecoveredSignal(latest) && (
+                  <p className="mb-2 rounded-card bg-est-soft px-3 py-2 text-xs text-est">
+                    복구한 신호: 체결일에 계산이 실패해 {kstDate(latest.computed_at)}에 {latest.signal_date}까지의 시세로 다시 계산했습니다. 그날 종가에 실제로는 매매할 수 없었습니다.
+                  </p>
+                )}
                 <div className="mb-3 grid gap-2 sm:grid-cols-3">
                   {latest.top_sectors.map((code, i) => {
                     const r = latest.sector_ranks.find((x) => x.sector === code);
@@ -246,7 +255,7 @@ export default function KodexSectorSatellite() {
 
           <section className="mt-5">
             <p className="mb-2 text-sm font-medium text-ink">모의 추적 (첫 운영 신호부터)</p>
-            <TrackSummary track={data?.track ?? []} />
+            <TrackSummary track={data?.track ?? []} signals={data?.signals ?? []} />
           </section>
         </>
       )}

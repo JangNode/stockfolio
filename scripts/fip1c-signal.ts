@@ -15,9 +15,10 @@
  * 외부 호출: KRX Open API stk_bydd_trd(월말 KOSPI 목록이 없을 때 그 월말마다 1회). KIS 호출 없음.
  *
  *   tsx --conditions=react-server scripts/fip1c-signal.ts
- * 필요 환경변수: KRX_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. 권장: PARQUET_CACHE_DIR, NODE_OPTIONS=--max-old-space-size=12288
+ * 필요 환경변수: DATA_GO_KR_KEY(기본), KRX_API_KEY(예비, 종료 전까지), NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. 권장: PARQUET_CACHE_DIR, NODE_OPTIONS=--max-old-space-size=12288
  */
 import { computeFip1cSignal, coreHoldingsAt, prepareFip1c, signalCloseField, type Fip1cData, type Fip1cSignal } from "@/lib/fip1cEngine";
+import { assertKrxDaySource } from "@/lib/krxDailySource";
 import {
   assertDbGuard,
   fetchKrxKospiCodes,
@@ -82,8 +83,7 @@ function toRow(sig: Fip1cSignal, nameOf: (code: string) => string, closeOf: (cod
 }
 
 async function main(): Promise<void> {
-  const apiKey = process.env.KRX_API_KEY;
-  if (!apiKey) throw new Error("KRX_API_KEY 환경 변수가 없습니다.");
+  assertKrxDaySource();
   const verifyDates = (process.env.FIP1C_VERIFY_DATES ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   const manual = (process.env.FIP1C_SIGNAL_DATE ?? "").trim();
   const verify = verifyDates.length > 0;
@@ -140,7 +140,7 @@ async function main(): Promise<void> {
   }
   const fetched: KospiMonthEnd[] = [];
   for (const d of needed) {
-    const codes = await fetchKrxKospiCodes(d, apiKey);
+    const codes = await fetchKrxKospiCodes(d);
     fetched.push({ date: d, codes });
     snapshots.push({ date: d, codes: new Set(codes) });
     console.log(`월말 KOSPI 목록 ${d}: KRX ${codes.length}종목`);

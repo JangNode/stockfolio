@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14"
+        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch"
         type: string
         required: true
       target:
@@ -162,6 +162,29 @@ jobs:
           KR_MODE=${MODE#kodex} npx tsx --conditions=react-server scripts/diagnose-kodex-recovery.ts
         env:
           MODE: ${{ inputs.mode }}
+
+      - name: Compare the new source path with KRX in real jobs (writes blocked)
+        if: ${{ inputs.mode == 'switch' }}
+        run: |
+          set +e -uo pipefail
+          npx tsx --conditions=react-server scripts/diagnose-krx-day-source.ts
+          job() { # $1 이름, $2 맞출 시각, $3 npm 스크립트, 나머지는 환경변수. 새 경로만 / KRX만 두 번 돌려 출력을 비교한다
+            n=$1; at=$2; s=$3; shift 3
+            for src in fsc krx; do
+              if [ $src = fsc ]; then off=KRX_API_KEY=; else off=DATA_GO_KR_KEY=; fi
+              env "$off" NY_NOW="$at" NODE_OPTIONS="--max-old-space-size=12288 --import=$PWD/scripts/diagnose-newyear-preload.mjs" "$@" npm run -s "$s" > $n-$src.log 2>&1
+              echo "SWITCH $n $src 종료 코드 $?"
+              grep -vE 'parquet-cache|시세 출처|\[연습\]|실행 시간|[0-9.]+초|초$|finished_at|started_at|computed_at' $n-$src.log > $n-$src.txt
+            done
+            if diff -q $n-fsc.txt $n-krx.txt > /dev/null; then echo "SWITCH $n 출력 $(wc -l < $n-fsc.txt)줄 → 같음"; else echo "SWITCH $n → 다름"; diff $n-fsc.txt $n-krx.txt | cut -c1-400 | head -20; fi
+            tail -6 $n-fsc.txt | cut -c1-300 | sed "s/^/    /"
+          }
+          job recent 2026-12-24T14:05:00+09:00 update:stock-daily-prices-recent NY_DATA_END=2026-12-21
+          job scan 2026-12-24T14:06:00+09:00 scan:latest-price-adjustment NY_DATA_END=2026-12-23
+          job regime 2026-12-24T14:07:00+09:00 market-regime MARKET_REGIME_DRY_RUN=1
+          job kodex "$(TZ=Asia/Seoul date +%FT%T+09:00)" kodex:sector-signal KSS_SIGNAL_DATE=2026-11-30
+          job fip "$(TZ=Asia/Seoul date +%FT%T+09:00)" fip1c:signal FIP1C_VERIFY_DATES=2026-11-30
+          job sm3 "$(TZ=Asia/Seoul date +%FT%T+09:00)" sm3:daily SM3_DRY_FROM=2026-11-30
 
       - name: Rehearse the first trading day of 2027 (all writes kept in a local copy)
         if: ${{ inputs.mode == 'day14' }}

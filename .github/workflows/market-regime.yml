@@ -74,6 +74,7 @@ jobs:
           npm run backfill:stock-daily-prices
         env:
           SKIP_EXISTING_DATES: "true"
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -85,6 +86,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=12288
           MARKET_REGIME_TARGET: ${{ inputs.target }}
           MARKET_REGIME_DRY_RUN: ${{ inputs.dry_run }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

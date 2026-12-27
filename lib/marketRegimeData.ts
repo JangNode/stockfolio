@@ -5,6 +5,7 @@ import { loadAppliedAdjustments } from "@/lib/stockPriceAdjustmentsStorage";
 import { applyAdjustmentsInPlace } from "@/lib/priceAdjustment";
 import { computeTrailingAvgTradingValue } from "@/lib/pitUniverse";
 import { PIT_LIQUIDITY_LOOKBACK_DAYS } from "@/lib/strategyBacktestSummaryConfig";
+import { assertKrxDaySource, fetchKrxDay } from "@/lib/krxDailySource";
 import { getIndexPriceSeries, getLatestIndexPriceDate, upsertIndexPrices } from "@/lib/betaPriceHistoryStorage";
 import { indexStock, type IndexPoint } from "@/lib/marketRegime";
 import type { PriceBook } from "@/lib/marketRegimeCompute";
@@ -58,26 +59,22 @@ export async function loadKospiSeries(startDate: string, endDate: string): Promi
   return (await getIndexPriceSeries("KOSPI", startDate, endDate)).map((p) => ({ date: p.tradeDate, close: p.closePrice }));
 }
 
-const KRX_IDX_URL = "https://data-dbg.krx.co.kr/svc/apis/idx/kospi_dd_trd";
 const addDays = (d: string, n: number): string => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
 /** 호출 사이 대기(REGIME_IDX_THROTTLE_MS)를 지키고, 실패하면 5·15·60초 간격으로 재시도한다. 끝까지 실패하면 던진다(그날은 저장하지 않는다). */
-async function fetchKospiClose(basDd: string, apiKey: string): Promise<number | null> {
+async function fetchKospiClose(date: string): Promise<number | null> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= REGIME_RETRY_WAITS_MS.length; attempt++) {
     await sleep(REGIME_IDX_THROTTLE_MS);
     try {
-      const res = await fetch(`${KRX_IDX_URL}?basDd=${basDd.replaceAll("-", "")}`, { headers: { AUTH_KEY: apiKey }, signal: AbortSignal.timeout(30_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as { OutBlock_1?: { IDX_NM: string; CLSPRC_IDX: string }[] };
-      const row = (body.OutBlock_1 ?? []).find((r) => r.IDX_NM === "코스피");
+      const row = (await fetchKrxDay("kospi_dd_trd", date)).find((r) => r.IDX_NM === "코스피");
       return row ? Number(row.CLSPRC_IDX.replaceAll(",", "")) : null; // 휴장일은 빈 응답 → null
     } catch (e) {
       lastError = e;
       if (attempt < REGIME_RETRY_WAITS_MS.length) await sleep(REGIME_RETRY_WAITS_MS[attempt]);
     }
   }
-  throw new Error(`KRX 지수 ${basDd} 조회 실패(재시도 ${REGIME_RETRY_WAITS_MS.length}회): ${lastError instanceof Error ? lastError.message : String(lastError)}`);
+  throw new Error(`코스피 지수 ${date} 조회 실패(재시도 ${REGIME_RETRY_WAITS_MS.length}회): ${lastError instanceof Error ? lastError.message : String(lastError)}`);
 }
 
 /**
@@ -85,8 +82,7 @@ async function fetchKospiClose(basDd: string, apiKey: string): Promise<number | 
  * 기존 지수 갱신 배치와 같은 (market, trade_date) 표에 같은 값만, 충돌 시 무시(insert-only)로 넣는다. 반환: 새로 넣으려 한 일수.
  */
 export async function refreshKospiIndexUpTo(target: string, maxGapDays: number): Promise<number> {
-  const apiKey = process.env.KRX_API_KEY;
-  if (!apiKey) throw new Error("KRX_API_KEY 환경 변수가 없습니다.");
+  assertKrxDaySource();
   const last = await getLatestIndexPriceDate("KOSPI");
   if (!last) throw new Error("beta_price_history에 KOSPI 자료가 없습니다 — 지수 백필이 먼저 필요합니다.");
   if (last >= target) return 0;
@@ -95,7 +91,7 @@ export async function refreshKospiIndexUpTo(target: string, maxGapDays: number):
   if (days.length > maxGapDays) throw new Error(`KOSPI 지수가 ${last}까지만 있어 ${days.length}일을 따라잡아야 합니다(상한 ${maxGapDays}일) — 지수 백필(backfill:index-daily-prices)을 먼저 실행하세요.`);
   const rows: { market: "KOSPI"; tradeDate: string; closePrice: number }[] = [];
   for (const d of days) {
-    const close = await fetchKospiClose(d, apiKey);
+    const close = await fetchKospiClose(d);
     if (close !== null && Number.isFinite(close) && close > 0) rows.push({ market: "KOSPI", tradeDate: d, closePrice: close });
   }
   await upsertIndexPrices(rows, { insertOnly: true });

@@ -5,7 +5,10 @@
  */
 import AdmZip from "adm-zip";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { decodeTable, downloadBuf } from "@/lib/nBookStore";
 import { mainXml, termFreq } from "@/lib/reportText";
+import { R32_FILINGS } from "@/lib/autoRound32Config";
+import { r32Filings, r32Key } from "@/lib/autoRound32Sig";
 import { loadHarness, loadK200P, mulberry32, selectAll, SNAP_END } from "./researchHarness";
 import { loadHoldout } from "./holdoutSig";
 
@@ -36,6 +39,7 @@ const hangulAll = (xml: string): number => (xml.replace(/<[^>]*>/g, " ").match(/
 const NO_ORIG: [string, number][] = [["126560", 2010], ["002780", 2010], ["000810", 2009], ["000810", 2010], ["009970", 2009], ["009970", 2010], ["138250", 2013], ["045710", 2010], ["005900", 2010], ["000830", 2011], ["103130", 2009], ["004010", 2010], ["004010", 2011], ["117930", 2011], ["101060", 2009], ["101060", 2010], ["003190", 2010], ["011780", 2009], ["011780", 2010], ["013570", 2009], ["013570", 2010], ["024720", 2009], ["018880", 2009], ["018880", 2010], ["001430", 2009], ["010520", 2009], ["010520", 2010], ["011760", 2009], ["011760", 2010], ["021240", 2009], ["021240", 2010], ["004150", 2009], ["004150", 2010], ["005440", 2009], ["005440", 2010]];
 const NO_BODY: [string, number][] = [["060980", 2014], ["002270", 2014], ["002270", 2015], ["138250", 2014], ["027390", 2014], ["000030", 2015], ["037620", 2014], ["037620", 2015]];
 const SHORT: [string, number][] = [["027390", 2013], ["045710", 2009], ["005900", 2011], ["000060", 2009], ["002550", 2011], ["024720", 2010], ["001430", 2010], ["006800", 2009], ["006800", 2010], ["004800", 2009], ["004800", 2010], ["003920", 2009], ["003920", 2010], ["025860", 2009], ["025860", 2010], ["000370", 2009], ["000370", 2010]];
+const QTR: [string, number][] = [["001230", 2022], ["036570", 2024], ["018260", 2025], ["002840", 2020], ["020150", 2014], ["060980", 2014], ["000030", 2016], ["003410", 2021], ["000830", 2014], ["117930", 2014]];
 const nameFy = (f: Filing): number | null => { const m = /사업보고서\s*\((\d{4})\.(\d{2})\)/.exec(f.report_nm); return m ? Number(m[1]) : null; };
 
 async function main(): Promise<void> {
@@ -66,6 +70,21 @@ async function main(): Promise<void> {
     if (!f) { console.log(`  ${code} FY${fy}: 목록에 없음`); continue; }
     const b = await get("document.xml", `rcept_no=${f.rcept_no}`), x = b.subarray(0, 2).toString() === "PK" ? mainXml(b, f.rcept_no) : null;
     console.log(`  ${code} FY${fy} ${f.report_nm.trim()}: ${x ? `표 뺀 한글 ${termFreq(x).hangul}, 전체 한글 ${hangulAll(x)}, 문서 ${(x.length / 1024).toFixed(0)}K자` : "본문 없음"}`);
+  }
+
+  console.log("\n[마] 분기·반기 보고서 본문 길이(회차 3에 이미 뽑힌 회사 10개, 보유한 목록의 접수번호로 읽는다)");
+  const fb = await downloadBuf(R32_FILINGS);
+  if (!fb) throw new Error("보유한 공시 목록 없음");
+  const { by } = r32Filings(await decodeTable(fb));
+  for (const [code, fy] of QTR) {
+    const out: string[] = [];
+    for (const ord of [1, 2, 3]) {
+      const f = by.get(r32Key(corpOf.get(code) as string, fy, ord)), nm = ["", "1분기", "반기", "3분기"][ord];
+      if (!f) { out.push(`${nm} 목록에 없음`); continue; }
+      const b = await get("document.xml", `rcept_no=${f.no}`), x = b.subarray(0, 2).toString() === "PK" ? mainXml(b, f.no) : null;
+      out.push(`${nm} ${x ? `${termFreq(x).hangul}(표 포함 ${hangulAll(x)})` : b.subarray(0, 2).toString() === "PK" ? `본문 이름 다름(${new AdmZip(b).getEntries().map((e) => `${e.entryName} ${(e.header.size / 1024).toFixed(0)}KiB`).slice(0, 4).join(", ")})` : "zip 아님"}`);
+    }
+    console.log(`  ${code} FY${fy}: ${out.join(" · ")}`);
   }
 
   console.log("\n[라] 2001~2010 확인 가능 여부: 거래대금 상위 200에 든 적 있는 회사 20개(끝난 회사 10 + 계속 10)");

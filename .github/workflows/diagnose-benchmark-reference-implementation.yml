@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday"
+        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14"
         type: string
         required: true
       target:
@@ -150,6 +150,22 @@ jobs:
           else
             tool mkcache; signals .parquet-cache-fsc fsc; judge fsc any
           fi
+
+      - name: KODEX sector signal recovery (recompute into a local copy, then backup or verify)
+        if: ${{ inputs.mode == 'kodexbackup' || inputs.mode == 'kodexverify' }}
+        run: |
+          set -euo pipefail
+          export SHADOW_DIR=$PWD/.shadow
+          for d in 2026-10-30 2026-11-30; do
+            env NY_NOW="$(TZ=Asia/Seoul date +%FT%T+09:00)" NODE_OPTIONS="--max-old-space-size=12288 --import=$PWD/scripts/diagnose-shadow-preload.mjs" KSS_SIGNAL_DATE=$d npm run -s kodex:sector-signal 2>&1 | grep -v '^\[parquet-cache\]'
+          done
+          KR_MODE=${MODE#kodex} npx tsx --conditions=react-server scripts/diagnose-kodex-recovery.ts
+        env:
+          MODE: ${{ inputs.mode }}
+
+      - name: Rehearse the first trading day of 2027 (all writes kept in a local copy)
+        if: ${{ inputs.mode == 'day14' }}
+        run: bash scripts/diagnose-day14.sh
 
       - name: Rehearse jobs (writes blocked)
         if: ${{ startsWith(inputs.mode, 'newyear') || inputs.mode == 'kodex' }}

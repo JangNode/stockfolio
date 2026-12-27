@@ -188,13 +188,17 @@ jobs:
         if: ${{ inputs.mode == 'switch' }}
         run: |
           set +e -uo pipefail
-          npx tsx --conditions=react-server scripts/diagnose-krx-day-source.ts
-          job() { # $1 이름, $2 맞출 시각, $3 npm 스크립트, 나머지는 환경변수. 새 경로만 / KRX만 두 번 돌려 출력을 비교한다
+          # 연결이 안 되는 실행기면 값 대조 대신, 두 키를 모두 둔 실제 설정에서 예비 경로(KRX)로 넘어가는지만 본다
+          first=fsc; curl -4 -s -o /dev/null --connect-timeout 10 --max-time 20 https://apis.data.go.kr/ ; [ $? = 28 ] && first=both
+          echo "SWITCH 금융위원회 서버 연결: $([ $first = fsc ] && echo 됨 || echo '안 됨 → 예비 경로 확인')"
+          [ $first = fsc ] && npx tsx --conditions=react-server scripts/diagnose-krx-day-source.ts
+          job() { # $1 이름, $2 맞출 시각, $3 npm 스크립트, 나머지는 환경변수. 새 경로만(또는 두 키 모두) / KRX만 두 번 돌려 출력을 비교한다
             n=$1; at=$2; s=$3; shift 3
             for src in fsc krx; do
-              if [ $src = fsc ]; then off=KRX_API_KEY=; else off=DATA_GO_KR_KEY=; fi
+              if [ $src = krx ]; then off=DATA_GO_KR_KEY=; elif [ $first = fsc ]; then off=KRX_API_KEY=; else off=SWITCH_BOTH=1; fi
+              t0=$SECONDS
               env "$off" NY_NOW="$at" NODE_OPTIONS="--max-old-space-size=12288 --import=$PWD/scripts/diagnose-newyear-preload.mjs" "$@" npm run -s "$s" > $n-$src.log 2>&1
-              echo "SWITCH $n $src 종료 코드 $?"
+              echo "SWITCH $n $src 종료 코드 $? ($((SECONDS - t0))초, 금융위원회 연결 실패로 KRX를 쓴 기록 $(grep -c '연결하지 못함\|회 실패' $n-$src.log)줄)"
               grep -vE 'parquet-cache|시세 출처|\[연습\]|실행 시간|[0-9.]+초|초$|finished_at|started_at|computed_at' $n-$src.log > $n-$src.txt
             done
             if diff -q $n-fsc.txt $n-krx.txt > /dev/null; then echo "SWITCH $n 출력 $(wc -l < $n-fsc.txt)줄 → 같음"; else echo "SWITCH $n → 다름"; diff $n-fsc.txt $n-krx.txt | cut -c1-400 | head -20; fi

@@ -40,6 +40,10 @@ async function main(): Promise<void> {
   if (!got) throw new Error(`${LOST} 신호가 저장돼 있지 않음`);
   const d = diff(got, sh(LOST), ["computed_at"]);
   console.log(`${LOST} 저장된 값 ↔ 따로 다시 계산한 값: ${d.length ? `다른 칸 ${d.join(", ")}` : "모든 칸 같음"}`);
+  // 신호에 쓰는 구간(모멘텀 시작 월말~신호일) 안의 분할·병합 가운데, 원래 실행할 시각(12-01 10:00) 뒤에 알게 된 것이 있는가
+  const { data: late, error: lateErr } = await supabaseAdmin.from("stock_price_adjustment_events").select("stock_code, event_date, detected_at").eq("status", "applied").gt("event_date", "2026-05-31").lte("event_date", LOST).gt("detected_at", "2026-12-01T01:00:00Z");
+  if (lateErr) throw new Error(lateErr.message);
+  console.log(`2026-05-31~${LOST} 분할·병합 중 12-01 10:00 뒤에 알게 된 것: ${late?.length ?? 0}건 ${(late ?? []).map((x) => `${x.stock_code} ${x.event_date} (알게 된 때 ${String(x.detected_at).slice(0, 10)})`).join(" · ")}`);
   const dl = await supabaseAdmin.storage.from(BUCKET).download(FILE);
   if (dl.error) throw new Error(`백업 읽기 실패: ${dl.error.message}`);
   const bk = JSON.parse(await dl.data.text()) as { kodex_sector_signals: Row[]; kodex_sector_track: Row[] };

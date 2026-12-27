@@ -7,7 +7,7 @@ import html, os, re, time, urllib.error, urllib.parse, urllib.request, urllib.ro
 UA = "research-probe"
 AI_BOTS = ["ClaudeBot", "Claude-Web", "anthropic-ai", "GPTBot", "CCBot"]
 PAGES = {
-    # 한국 시장 이상현상 148개 재현(공개 논문, JDQS 2020): 어떤 신호가 가치가중에서도 남는지
+    # 한국 시장 이상현상 148개 재현(공개 논문, JDQS 2020) — 2026-12-27 19:26 HTTP 403(자동 접속 거부). 다시 요청하지 않는다
     "r13b": [
         ("https://www.emerald.com/insight/content/doi/10.1108/jdqs-03-2020-0004/full/html", r"\|.*\d\.\d|value-weighted|KOSPI|categor|surviv|sample period|licen|Creative Commons|large", 260),
     ],

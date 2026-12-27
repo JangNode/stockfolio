@@ -123,3 +123,13 @@ export function buildSm3State(
     holdings: (last?.holdings ?? []).map((h) => ({ role: h.role, code: h.code, name: o.nameOf(h.code), qty: h.qty, close: h.close, from_peak: h.fromPeak })),
   };
 }
+
+/**
+ * 지금 가격 파일에 들어 있어야 하는 마지막 거래일. 파일은 다음 거래일 오전에 갱신되므로, 오늘이 거래일이고 갱신 시각이 지났으면 직전 거래일,
+ * 아니면(휴장일·갱신 전) 그 앞 거래일이다. openDays는 오늘까지의 개장일(오름차순), nowKst는 "YYYY-MM-DD HH:MM". 알 수 없으면 null.
+ */
+export function expectedPriceEnd(openDays: readonly string[], nowKst: string, readyHm: string): string | null {
+  const today = nowKst.slice(0, 10), past = openDays.filter((d) => d < today);
+  const refreshed = openDays.includes(today) && nowKst.slice(11, 16) >= readyHm;
+  return past[past.length - (refreshed ? 1 : 2)] ?? null;
+}

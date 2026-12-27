@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildSm3State, toLedgerRows, toPositionRows } from "@/lib/sm3Account";
+import { buildSm3State, expectedPriceEnd, toLedgerRows, toPositionRows } from "@/lib/sm3Account";
 import type { Sm3Day, Sm3Run, Sm3Trade } from "@/lib/sm3Engine";
 
 const trade = (over: Partial<Sm3Trade>): Sm3Trade => ({
@@ -50,4 +50,14 @@ test("buildSm3State: 마지막 날 평가액·보유·목표·다음 거래일 �
   assert.equal(st.holdings[0].from_peak, -0.19);
   assert.equal(st.next_exec_date, "2027-01-05");
   assert.equal(st.stops.lv, 1);
+});
+
+test("expectedPriceEnd: 가격 파일에 있어야 하는 마지막 거래일", () => {
+  const open = ["2026-12-28", "2026-12-29", "2026-12-30", "2027-01-04"];
+  const at = (now: string, days = open): string | null => expectedPriceEnd(days, now, "10:30");
+  assert.equal(at("2027-01-04 11:36"), "2026-12-30"); // 첫 거래일, 갱신 뒤: 전년 마지막 거래일
+  assert.equal(at("2027-01-04 09:50"), "2026-12-29"); // 갱신 전에는 그 앞 거래일까지만 있어도 된다
+  assert.equal(at("2026-12-31 20:00"), "2026-12-29"); // 휴장일에는 12-30 자료가 아직 없다
+  assert.equal(at("2027-01-02 13:00"), "2026-12-29");
+  assert.equal(at("2027-01-04 11:36", ["2027-01-04"]), null); // 캘린더에 지난 거래일이 없으면 알 수 없다
 });

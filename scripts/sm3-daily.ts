@@ -12,7 +12,7 @@
  * SM3_DRY_FROM=YYYY-MM-DD(월 마지막 거래일): 저장 없이(DB·Storage 쓰기 0) 그 날을 첫 신호일로 빈 계좌에서 시작해 계산해 출력만 한다(연구 대조·실데이터 확인용).
  *
  *   tsx --conditions=react-server scripts/sm3-daily.ts
- * 필요 환경변수: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. 069500 종가·새 월말 KOSPI 목록: KRX_API_KEY.
+ * 필요 환경변수: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. 069500 종가·새 월말 KOSPI 목록: DATA_GO_KR_KEY(기본) 또는 KRX_API_KEY(예비).
  */
 import { prepareFip1c, type Fip1cData } from "@/lib/fip1cEngine";
 import {
@@ -21,6 +21,7 @@ import {
 import { listStoredSnapshots } from "@/lib/fip1cVirtualStorage";
 import { summarizeVirtual } from "@/lib/fip1cVirtual";
 import { fetchKrxEtfClose } from "@/lib/kodexSectorStorage";
+import { hasKrxDaySource } from "@/lib/krxDailySource";
 import { getSecuritiesTaxRate } from "@/lib/transactionCost";
 import { FEE_PCT_PER_SIDE } from "@/lib/transactionCostConfig";
 import { buildSm3State, expectedPriceEnd, toLedgerRows, toPositionRows } from "@/lib/sm3Account";
@@ -37,7 +38,7 @@ async function main(): Promise<void> {
   if (dryFrom && !DATE_RE.test(dryFrom)) throw new Error(`SM3_DRY_FROM=${dryFrom} 형식 오류(YYYY-MM-DD)`);
   const dry = dryFrom !== "";
   const firstSignal = dry ? dryFrom : SM3_FIRST_SIGNAL;
-  const apiKey = process.env.KRX_API_KEY?.trim();
+  const hasSource = hasKrxDaySource();
   console.log(`SM3 소액 8종목(관찰) ${dry ? `확인 실행(저장 없음) 첫 신호일 ${firstSignal}` : `첫 신호일 ${firstSignal}(체결 ${SM3_START})`} · 시작 금액 ${won(SM3_CAPITAL)} · 관문 I 미확인, 관찰용, 매매 권유 아님`);
 
   // ---- 월말 KOSPI 목록: 연구 수집 파일(~2026-10-23) + 그 뒤 월말(fip1c_kospi_month_end) ----
@@ -80,9 +81,9 @@ async function main(): Promise<void> {
     if (isMonthEnd) needed.push(d);
   }
   const fetched: KospiMonthEnd[] = [];
-  if (needed.length && !apiKey) throw new Error(`월말 KOSPI 목록(${needed.join(", ")})이 없는데 KRX_API_KEY가 없다`);
+  if (needed.length && !hasSource) throw new Error(`월말 KOSPI 목록(${needed.join(", ")})이 없는데 시세를 받을 키(DATA_GO_KR_KEY·KRX_API_KEY)가 없다`);
   for (const d of needed) {
-    const codes = await fetchKrxKospiCodes(d, apiKey as string);
+    const codes = await fetchKrxKospiCodes(d);
     fetched.push({ date: d, codes });
     snapshots.push({ date: d, codes: new Set(codes) });
     console.log(`월말 KOSPI 목록 ${d}: KRX ${codes.length}종목`);
@@ -99,16 +100,16 @@ async function main(): Promise<void> {
   const last = run.days[run.days.length - 1];
   const ledger = toLedgerRows(run.trades, name);
 
-  // ---- 069500 종가: 저장된 값을 쓰고 없는 날짜만 KRX에서 받는다 ----
+  // ---- 069500 종가: 저장된 값을 쓰고 없는 날짜만 받는다 ----
   const account = dry ? null : await getSm3Account();
   const stored2 = account ? await listStoredSnapshots(account.portfolioId) : [];
   const storedBy = new Map(stored2.map((s) => [s.snapshot_date, s]));
   const bench = new Map<string, number | null>(stored2.map((s) => [s.snapshot_date, s.benchmark_close]));
   const fetchedBench = new Set<string>();
-  if (!apiKey) console.warn("KRX_API_KEY 없음 — 069500 종가를 받지 않음(비교 열이 빈 날짜는 다음 실행에서 채움)");
+  if (!hasSource) console.warn("DATA_GO_KR_KEY·KRX_API_KEY 없음 — 069500 종가를 받지 않음(비교 열이 빈 날짜는 다음 실행에서 채움)");
   if (!dry) for (const day of run.days) {
-    if (bench.get(day.date) != null || !apiKey) continue;
-    const c = await fetchKrxEtfClose(day.date, apiKey);
+    if (bench.get(day.date) != null || !hasSource) continue;
+    const c = await fetchKrxEtfClose(day.date);
     bench.set(day.date, c);
     if (c !== null) fetchedBench.add(day.date);
   }

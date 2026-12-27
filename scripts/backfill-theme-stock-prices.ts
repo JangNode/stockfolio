@@ -23,9 +23,10 @@
  * "react-server" 조건으로 실행해야 한다:
  *   tsx --conditions=react-server scripts/backfill-theme-stock-prices.ts
  *
- * 필요 환경변수: KRX_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+ * 필요 환경변수: DATA_GO_KR_KEY(기본), KRX_API_KEY(예비, 종료 전까지), NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
 
+import { assertKrxDaySource, fetchKrxDay } from "@/lib/krxDailySource";
 import {
   hotWindowStartDate,
   upsertRecentPrices,
@@ -36,28 +37,9 @@ import { STOCK_DATA_BACKFILL_MARKET_CAP_FLOOR_EOK } from "@/lib/stockDataConfig"
 import { THEME_CONSTITUENTS_RETENTION_YEARS } from "@/lib/themeConfig";
 import { getThemeFlaggedStockCodes } from "@/lib/stockMaster";
 
-const KRX_BASE_URL = "https://data-dbg.krx.co.kr/svc/apis/sto";
 const CONCURRENCY = 8;
-const CALL_RETRY_COUNT = 2;
-const CALL_RETRY_DELAY_MS = 1500;
 const HOT_PROGRESS_LOG_INTERVAL = 50;
 const COLD_PROGRESS_LOG_INTERVAL = 100;
-
-interface KrxTradeRow {
-  ISU_CD: string;
-  TDD_CLSPRC: string;
-  TDD_OPNPRC: string;
-  TDD_HGPRC: string;
-  TDD_LWPRC: string;
-  ACC_TRDVOL: string;
-  ACC_TRDVAL: string;
-  MKTCAP: string;
-  LIST_SHRS: string;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 function toDateKey(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -66,10 +48,6 @@ function toDateKey(date: Date): string {
 function isWeekend(date: Date): boolean {
   const day = date.getUTCDay();
   return day === 0 || day === 6;
-}
-
-function toBasDd(dateKey: string): string {
-  return dateKey.replaceAll("-", "");
 }
 
 async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
@@ -84,37 +62,15 @@ async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, runOne));
 }
 
-async function fetchKrxDaily(
-  endpoint: "stk_bydd_trd" | "ksq_bydd_trd",
-  basDd: string,
-  apiKey: string
-): Promise<KrxTradeRow[]> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt <= CALL_RETRY_COUNT; attempt++) {
-    try {
-      const res = await fetch(`${KRX_BASE_URL}/${endpoint}?basDd=${basDd}`, { headers: { AUTH_KEY: apiKey } });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as { OutBlock_1?: KrxTradeRow[] };
-      return body.OutBlock_1 ?? [];
-    } catch (error) {
-      lastError = error;
-      if (attempt < CALL_RETRY_COUNT) await sleep(CALL_RETRY_DELAY_MS);
-    }
-  }
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
-}
-
 /** "시가총액 5천억 이상 OR 테마 소속" 필터로 하루치를 받는다 —
  * scripts/backfill-stock-daily-prices.ts의 저장 필터와 동일하다. */
 async function fetchAndFilterDay(
   dateKey: string,
-  apiKey: string,
   themeFlaggedCodes: Set<string>
 ): Promise<StockDailyPriceRow[]> {
-  const basDd = toBasDd(dateKey);
   const [kospi, kosdaq] = await Promise.all([
-    fetchKrxDaily("stk_bydd_trd", basDd, apiKey),
-    fetchKrxDaily("ksq_bydd_trd", basDd, apiKey),
+    fetchKrxDay("stk_bydd_trd", dateKey),
+    fetchKrxDay("ksq_bydd_trd", dateKey),
   ]);
 
   const rows: StockDailyPriceRow[] = [];
@@ -183,7 +139,6 @@ function weekdaysInYearRange(year: number, rangeEnd: Date): string[] {
 
 async function backfillHotDates(
   dates: string[],
-  apiKey: string,
   themeFlaggedCodes: Set<string>
 ): Promise<{ rows: number; errors: number }> {
   let totalRows = 0;
@@ -192,7 +147,7 @@ async function backfillHotDates(
 
   await runWithConcurrency(dates, CONCURRENCY, async (dateKey) => {
     try {
-      const rows = await fetchAndFilterDay(dateKey, apiKey, themeFlaggedCodes);
+      const rows = await fetchAndFilterDay(dateKey, themeFlaggedCodes);
       if (rows.length > 0) {
         await upsertRecentPrices(rows);
         totalRows += rows.length;
@@ -215,7 +170,6 @@ async function backfillHotDates(
 async function backfillColdYear(
   year: number,
   targetDates: string[],
-  apiKey: string,
   themeFlaggedCodes: Set<string>
 ): Promise<{ rows: number; errors: number }> {
   const yearRows: StockDailyPriceRow[] = [];
@@ -224,7 +178,7 @@ async function backfillColdYear(
 
   await runWithConcurrency(targetDates, CONCURRENCY, async (dateKey) => {
     try {
-      const rows = await fetchAndFilterDay(dateKey, apiKey, themeFlaggedCodes);
+      const rows = await fetchAndFilterDay(dateKey, themeFlaggedCodes);
       yearRows.push(...rows);
     } catch (error) {
       errors++;
@@ -248,8 +202,7 @@ async function backfillColdYear(
 }
 
 async function main(): Promise<void> {
-  const apiKey = process.env.KRX_API_KEY;
-  if (!apiKey) throw new Error("KRX_API_KEY 환경 변수가 없습니다.");
+  assertKrxDaySource();
 
   const themeFlaggedCodes = await getThemeFlaggedStockCodes();
   console.log(`오늘 기준 테마 소속 종목 ${themeFlaggedCodes.size}개(전체 구간에 근사 적용)`);
@@ -271,7 +224,7 @@ async function main(): Promise<void> {
   if (hotRangeStart <= endDate) {
     const hotDates = weekdaysInRange(hotRangeStart, endDate);
     console.log(`hot 구간 백필 시작: ${hotDates.length}개 평일 (${hotDates[0]} ~ ${hotDates[hotDates.length - 1]})`);
-    const { rows, errors } = await backfillHotDates(hotDates, apiKey, themeFlaggedCodes);
+    const { rows, errors } = await backfillHotDates(hotDates, themeFlaggedCodes);
     totalRows += rows;
     totalErrors += errors;
     console.log(`hot 구간 완료: ${rows}행 upsert, 실패 ${errors}건`);
@@ -292,7 +245,7 @@ async function main(): Promise<void> {
       if (targetDates.length === 0) continue;
 
       console.log(`${year}년 cold 구간 재백필 시작: ${targetDates.length}개 평일`);
-      const { rows, errors } = await backfillColdYear(year, targetDates, apiKey, themeFlaggedCodes);
+      const { rows, errors } = await backfillColdYear(year, targetDates, themeFlaggedCodes);
       totalRows += rows;
       totalErrors += errors;
 

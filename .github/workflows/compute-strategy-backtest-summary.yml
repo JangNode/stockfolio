@@ -67,6 +67,7 @@ jobs:
       - name: Update index prices
         run: npm run backfill:index-daily-prices
         env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -81,6 +82,7 @@ jobs:
           npm run backfill:stock-daily-prices
         env:
           SKIP_EXISTING_DATES: "true"
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

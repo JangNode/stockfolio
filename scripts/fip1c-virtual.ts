@@ -12,7 +12,7 @@
  * FIP1C_VIRTUAL_DRY_FROM=YYYY-MM-DD: 저장 없이(DB 쓰기 0) 그 체결일부터 계산해 출력만 한다(실데이터 확인용).
  *
  *   tsx --conditions=react-server scripts/fip1c-virtual.ts
- * 필요 환경변수: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. 069500 종가: KRX_API_KEY(없으면 비교 열이 비고 경고).
+ * 필요 환경변수: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. 069500 종가: DATA_GO_KR_KEY 또는 KRX_API_KEY(없으면 비교 열이 비고 경고).
  */
 import { simulateVirtual, summarizeVirtual, type VirtualEvent, type VirtualSignal } from "@/lib/fip1cVirtual";
 import {
@@ -22,6 +22,7 @@ import { assertDbGuard, getDbBytes } from "@/lib/fip1cStorage";
 import { downloadYearPrices } from "@/lib/stockDailyPricesStorage";
 import { loadAppliedAdjustmentsForCodes } from "@/lib/stockPriceAdjustmentsStorage";
 import { fetchKrxEtfClose } from "@/lib/kodexSectorStorage";
+import { hasKrxDaySource } from "@/lib/krxDailySource";
 import { getSecuritiesTaxRate } from "@/lib/transactionCost";
 import { FEE_PCT_PER_SIDE } from "@/lib/transactionCostConfig";
 import { FIP1C_ENDED_GRACE_DAYS, FIP1C_PRICE_OVERRIDES, FIP1C_SLIP_K200, FIP1C_VANISH_HALT_DAYS, FIP1C_VANISH_MIN_CLOSE, FIP1C_VANISH_WINDOW_DAYS } from "@/lib/fip1cConfig";
@@ -83,17 +84,17 @@ async function main(): Promise<void> {
   for (const v of run.vanished) console.warn(`${v.date} ${v.code}: 거래가 끝난 종목(상장폐지 등) — 연구 소멸 규칙대로 ${v.loss ? "전액 손실" : "마지막 종가 청산"}`);
   for (const s of run.skipped) console.warn(`${s.date} ${s.code}: 체결일 종가 없음(거래정지 등) — 매매하지 않고 보유 유지`);
 
-  // 069500 종가: 저장된 값을 쓰고, 없는 날짜만 KRX에서 받는다.
+  // 069500 종가: 저장된 값을 쓰고, 없는 날짜만 받는다.
   const account = dry ? null : await getFip1cAccount();
   const stored = account ? await listStoredSnapshots(account.portfolioId) : [];
   const storedBy = new Map(stored.map((s) => [s.snapshot_date, s]));
   const bench = new Map<string, number | null>(stored.map((s) => [s.snapshot_date, s.benchmark_close]));
   const fetched = new Set<string>();
-  const apiKey = process.env.KRX_API_KEY?.trim();
-  if (!apiKey) console.warn("KRX_API_KEY 없음 — 069500 종가를 받지 않음(비교 열이 빈 날짜는 다음 실행에서 채움)");
+  const hasSource = hasKrxDaySource();
+  if (!hasSource) console.warn("DATA_GO_KR_KEY·KRX_API_KEY 없음 — 069500 종가를 받지 않음(비교 열이 빈 날짜는 다음 실행에서 채움)");
   for (const d of dates) {
-    if (bench.get(d) != null || !apiKey) continue;
-    const c = await fetchKrxEtfClose(d, apiKey);
+    if (bench.get(d) != null || !hasSource) continue;
+    const c = await fetchKrxEtfClose(d);
     bench.set(d, c);
     if (c !== null) fetched.add(d);
   }

@@ -50,8 +50,6 @@ export const KSS_SECTOR_NAMES: Record<string, string> = {
   "84": "공공 행정", "85": "교육", "86": "보건", "87": "사회복지", "90": "창작·예술·여가", "91": "스포츠·오락", "94": "협회·단체", "95": "개인·소비용품 수리", "96": "기타 개인 서비스",
 };
 
-/** KRX Open API(주식·ETF 일별매매정보). 인증 헤더 AUTH_KEY = GitHub Secret KRX_API_KEY. */
-export const KSS_KRX_BASE_URL = "https://data-dbg.krx.co.kr/svc/apis";
 
 /** 연구 성적표(가격 기준, 개발 데이터 내 성적) — research v3.2 실행(0158359, run 39697841491) 로그의 A 80:20 표. */
 export const KSS_RESEARCH_SCORECARD = {

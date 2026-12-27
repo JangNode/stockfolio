@@ -14,9 +14,10 @@
  * KIS는 호출하지 않는다.
  *
  *   tsx --conditions=react-server scripts/kodex-sector-signal.ts
- * 필요 환경변수: KRX_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+ * 필요 환경변수: DATA_GO_KR_KEY(기본), KRX_API_KEY(예비, 종료 전까지), NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  * 선택: KSS_SIGNAL_DATE(YYYY-MM-DD, 월 마지막 거래일) — 첫 거래일 실행이 실패했을 때 그 신호를 다시 계산(수동 복구용).
  */
+import { assertKrxDaySource } from "@/lib/krxDailySource";
 import { isKrxTradingDay } from "@/lib/krxTradingCalendar";
 import { applyKssShareAdjustments, computeKssSignal, monthEndMonthsBefore, rebalanceKssAccount, type KssAccount } from "@/lib/kodexSectorSatellite";
 import {
@@ -47,7 +48,7 @@ function todayKst(): string {
 }
 
 /** 체결일이 이번 신호일 이전인데 추적 행이 없는 신호를 순서대로 리밸런싱한다. 평가일 = 다음 신호일(이번 신호일이면 그날 KRX 종가). */
-async function runTrack(signalDate: string, kospiSignal: KrxStockDayRow[], etfSignal: number, apiKey: string): Promise<Omit<KssTrackRow, "computed_at">[]> {
+async function runTrack(signalDate: string, kospiSignal: KrxStockDayRow[], etfSignal: number): Promise<Omit<KssTrackRow, "computed_at">[]> {
   const signals = (await listKssSignals()).reverse();
   const track = await listKssTrack();
   const done = new Set(track.map((r) => r.trade_date));
@@ -67,9 +68,9 @@ async function runTrack(signalDate: string, kospiSignal: KrxStockDayRow[], etfSi
   for (const s of pending) {
     const T = s.trade_date;
     const markDate = signals.find((x) => x.signal_date > s.signal_date)?.signal_date ?? signalDate;
-    const etfT = await fetchKrxEtfClose(T, apiKey);
+    const etfT = await fetchKrxEtfClose(T);
     if (etfT === null) throw new Error(`069500 ${T} 종가가 KRX 응답에 없습니다.`);
-    const etfMark = markDate === signalDate ? etfSignal : await fetchKrxEtfClose(markDate, apiKey);
+    const etfMark = markDate === signalDate ? etfSignal : await fetchKrxEtfClose(markDate);
     if (etfMark === null) throw new Error(`069500 ${markDate} 종가가 KRX 응답에 없습니다.`);
 
     const codes = new Set(s.holdings.map((h) => h.code));
@@ -113,8 +114,7 @@ async function runTrack(signalDate: string, kospiSignal: KrxStockDayRow[], etfSi
 }
 
 async function main(): Promise<void> {
-  const apiKey = process.env.KRX_API_KEY;
-  if (!apiKey) throw new Error("KRX_API_KEY 환경 변수가 없습니다.");
+  assertKrxDaySource();
   const manual = process.env.KSS_SIGNAL_DATE?.trim();
   if (manual && !/^\d{4}-\d{2}-\d{2}$/.test(manual)) throw new Error(`KSS_SIGNAL_DATE 형식 오류: ${manual}`);
 
@@ -131,7 +131,7 @@ async function main(): Promise<void> {
       console.log(`${today}: 휴장일 — 종료`);
       return;
     }
-    const prevResult = await getPrevTradingDayWithFallback(today, apiKey);
+    const prevResult = await getPrevTradingDayWithFallback(today);
     const prev = prevResult.date;
     if (prevResult.source !== "calendar") console.log(`직전 거래일 폴백 사용: ${prevResult.note}`);
     if (prev === null) {
@@ -154,9 +154,9 @@ async function main(): Promise<void> {
     if (!prevDay) console.log(`신호일 ${signalDate}의 직전 거래일이 캘린더에 없어(신년 교체 직후 등) stock_daily_prices_recent 갱신 확인을 생략합니다(최신 ${latestHot ?? "없음"}).`);
     if (prevDay && (!latestHot || latestHot < prevDay)) throw new Error(`stock_daily_prices_recent가 ${prevDay}까지 갱신되지 않았습니다(최신 ${latestHot ?? "없음"}).`);
 
-    const kospiDay = await fetchKrxKospiDay(signalDate, apiKey);
+    const kospiDay = await fetchKrxKospiDay(signalDate);
     if (kospiDay.length < KSS_KRX_KOSPI_MIN_ROWS) throw new Error(`KRX stk_bydd_trd(${signalDate}) 행 ${kospiDay.length}개 < ${KSS_KRX_KOSPI_MIN_ROWS} — 미반영 또는 응답 이상`);
-    const etfClose = await fetchKrxEtfClose(signalDate, apiKey);
+    const etfClose = await fetchKrxEtfClose(signalDate);
     if (etfClose === null) throw new Error(`KRX etf_bydd_trd(${signalDate})에 ${KSS_ETF_CODE} 종가가 없습니다.`);
     console.log(`KRX: KOSPI ${kospiDay.length}종목, ${KSS_ETF_CODE} 종가 ${etfClose.toLocaleString("ko-KR")}`);
 
@@ -174,7 +174,7 @@ async function main(): Promise<void> {
     console.log(`위성(정리 전 ${sig.preTrimHoldings.length}종목 → 정리 후 ${sig.holdings.length}종목${sig.fallbackToEtf ? ", 069500 대체" : ""})\n| 코드 | 이름 | 업종 | 위성 비중 % | 계좌 비중 % |\n|---|---|---|---|---|`);
     for (const h of sig.holdings) console.log(`| ${h.code} | ${displayNames.get(h.code)} | ${h.sector} | ${pct(h.weight)} | ${pct(h.weight * KSS_SATELLITE_WEIGHT)} |`);
 
-    const trackRows = await runTrack(signalDate, kospiDay, etfClose, apiKey);
+    const trackRows = await runTrack(signalDate, kospiDay, etfClose);
     await upsertKssTrack(trackRows);
     console.log(`모의 추적: ${trackRows.length}행`);
     for (const r of trackRows) console.log(`  시드 ${r.seed_won.toLocaleString("ko-KR")} 체결 ${r.trade_date} 평가 전 ${Math.round(r.value_before).toLocaleString("ko-KR")} → ${r.mark_date} ${Math.round(r.mark_value).toLocaleString("ko-KR")}`);

@@ -7,6 +7,12 @@ import html, os, re, subprocess, tempfile, time, urllib.error, urllib.parse, url
 UA = "research-probe"
 AI_BOTS = ["ClaudeBot", "Claude-Web", "anthropic-ai", "GPTBot", "CCBot"]
 PAGES = {
+    # 2026-12-27 자율 회차 14 보충: r14의 대학 PDF가 느려서, 같은 논문의 정의를 소개 글에서 먼저 확인
+    "r14b": [
+        ("https://alphaarchitect.com/2014/11/earnings-seasonality-and-stock-returns", r"season|rank|quintile|quarter|announce|basis|bps|month|large|value|window|year", 40),
+        ("https://alphaarchitect.com/2017/11/06/academic-research-insight-surprised-unsurprising-earnings-seasonality-stock-returns/", r"season|rank|quintile|quarter|announce|basis|bps|month|large|value|window|year", 40),
+        ("https://rpc.cfainstitute.org/research/cfa-digest/2017/06/being-surprised-by-the-unsurprising-earnings-seasonality-and-stock-returns-digest-summary", r"season|rank|quintile|quarter|announce|basis|month|large|value|window|year", 30),
+    ],
     # 2026-12-27 자율 회차 14: 이익의 계절성(Chang·Hartzmark·Solomon·Soltes 2017) — 정의와 결과
     "r14": [
         ("https://corpgov.law.harvard.edu/2016/09/22/being-surprised-by-the-unsurprising-earnings-seasonality-and-stock-returns", r"season|quintile|basis points|value|announce|analyst|sampl|return", 30),
@@ -67,7 +73,7 @@ def text(raw: bytes) -> str:
 
 robots: dict = {}
 n = 0
-for url, words, cap in PAGES[os.environ.get("READ_SET") or "r14"]:
+for url, words, cap in PAGES[os.environ.get("READ_SET") or "r14b"]:
     host = urllib.parse.urlsplit(url).netloc
     if host not in robots:
         code, raw, _ = get(f"https://{host}/robots.txt"); n += 1

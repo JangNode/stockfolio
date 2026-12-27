@@ -47,7 +47,7 @@ function setAvgTv(h: Harness, tvOf: (s: S, i: number) => number): void {
 }
 
 /** 수집 자료로 2000~2010 하네스·유니버스 정보를 만든다(사전등록 §1~§3). */
-async function loadHoldout(): Promise<{ h: Harness; k: K200PInfo; items: Item[]; k200: Ser; volZero: number; lastRaw: Map<string, string>; rawDates: Map<string, string[]> }> {
+export async function loadHoldout(): Promise<{ h: Harness; k: K200PInfo; items: Item[]; k200: Ser; volZero: number; lastRaw: Map<string, string>; rawDates: Map<string, string[]> }> {
   const lb = await downloadBuf(`${HSIG_PREFIX}/list.json`), ib = await downloadBuf(`${HSIG_PREFIX}/idx.json`);
   if (!lb || !ib) throw new Error("list.json·idx.json 없음");
   const items = (JSON.parse(Buffer.from(lb).toString("utf8")) as { items: Item[] }).items;

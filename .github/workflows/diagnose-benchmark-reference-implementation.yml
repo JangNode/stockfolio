@@ -1715,6 +1715,18 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
+      - name: 자율 회차 11 사업보고서 본문 점검의 실패 원인 분해 (which=vequity, only=lazydiag; DART 200건 이내, 저장 없음)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'lazydiag' }}
+        run: npx tsx --conditions=react-server scripts/probe-lazy-diag.ts
+        env:
+          NODE_OPTIONS: --max-old-space-size=12288
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DART_API_KEY_2: ${{ secrets.DART_API_KEY_2 }}
+
       - name: 자율 회차 3 사업보고서 원문 점검 (which=vequity, only=lazyprobe; DART 500건 이내·요청 간격 2초, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'lazyprobe' }}
         run: npx tsx --conditions=react-server scripts/probe-lazy.ts

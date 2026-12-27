@@ -13,6 +13,8 @@ export const DFQ_PAGE_ROWS = 100;
 export const DFQ_EXCHANGE_FILER = /시장본부|거래소/;
 /** 이름 맨 앞 대괄호 안에 "정정"이 있으면 정정본. */
 export const DFQ_CORRECTION = /^\[[^\]]*정정[^\]]*\]/;
+/** 그때 알 수 있던 날: 접수일과 접수번호 앞 8자리가 다르면 늦은 쪽(dfq-probe.md §4). */
+export const dfqKnownDate = (dt: string, no: string): string => { const n = `${no.slice(0, 4)}-${no.slice(4, 6)}-${no.slice(6, 8)}`; return /^\d{14}$/.test(no) && n > dt ? n : dt; };
 export const DFQ_WINDOW_DAYS = 365;
 /** 가격 기록이 이만큼 앞에서부터 있어야 점수를 준다. */
 export const DFQ_ELIGIBLE_DAYS = 365;

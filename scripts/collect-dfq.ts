@@ -147,6 +147,8 @@ async function judge(cos: Co[], rows: F[], label: string): Promise<Record<string
     ["L6 전체 건수", have.length === corps.length && full.length === have.length && blank / mine.length <= K.blankFiler, `건수 일치 ${full.length}/${corps.length}곳, 접수번호가 겹친 행 ${dup}건, 제출인 빈칸 ${blank}건`],
   ];
   for (const [n, ok, v] of T) console.log(`${n}: ${v} → ${ok === null ? "확인 안 됨(비교 건수 부족)" : ok ? "통과" : "미달"}`);
+  const odd = mine.filter((f) => !/^\d{14}$/.test(f.no) || isoOf(f.no.slice(0, 8)) !== f.dt);
+  if (odd.length) console.log(`L3 어긋남 ${odd.length}건(최대 20, 접수일 ↔ 접수번호): ${odd.slice(0, 20).map((f) => `${f.dt} ↔ ${f.no}`).join(" · ")}`);
   if (L1[2].length) console.log(`L1 빈 해(최대 30): ${L1[2].slice(0, 30).join(" · ")}`);
   if (L2[2].length) console.log(`L2 빈 해(최대 30): ${L2[2].slice(0, 30).join(" · ")}`);
   if (aMiss.length) console.log(`L4 어긋남 ${aMiss.length}건(최대 25): ${aMiss.slice(0, 25).join(" · ")}`);
@@ -226,7 +228,7 @@ async function main(): Promise<void> {
   /** C4와 참고값. 점수만 비교하고 수익률은 쓰지 않는다. */
   const overlap = async (): Promise<void> => {
     const dts = new Map<string, string[]>();
-    for (const f of rows) if (counts(f)) (dts.get(f.corp) ?? dts.set(f.corp, []).get(f.corp)!).push(f.dt);
+    for (const f of rows) if (counts(f)) (dts.get(f.corp) ?? dts.set(f.corp, []).get(f.corp)!).push(C.dfqKnownDate(f.dt, f.no));
     const byCo = new Map(cos.map((c) => [c.code, c])), scoreOf = (code: string, d: string): number | null => { const c = byCo.get(code) as Co, lo = plus(d, -C.DFQ_WINDOW_DAYS); return c.corp && prog.done[c.corp] && c.first <= plus(d, -C.DFQ_ELIGIBLE_DAYS) ? (dts.get(c.corp) ?? []).filter((x) => x >= lo && x < d).length : null; };
     const vb = await downloadBuf(R28_VIEWS_PATH);
     if (!vb) throw new Error(`${R28_VIEWS_PATH} 없음`);

@@ -50,7 +50,7 @@ import { R28_IDS, R28_TRIAL, R28_N, R28_KEEP_MULT, R28_WIN, R28_FIRST_SIGNAL, R2
 import { R30_FILE, R30_FIRST_FY, R30_FIRST_SIGNAL, R30_KEEP_MULT, R30_MAX_AGE_DAYS, R30_N, R30_NBS, R30_OFF_TOL, R30_P0, R30_SCORE_TOL, R30_TAX_TOL, R30_TITLE, R30_TRIAL, type R30P } from "@/lib/autoRound30Config";
 import { r30At, r30FromRow, type R30Rep } from "@/lib/autoRound30Sig";
 import { R31_FIRST_SIGNAL, R31_KEEP_MULT, R31_N, R31_NBS, R31_OFF_TOL, R31_P0, R31_TITLE, R31_TRIAL, type R31P } from "@/lib/autoRound31Config";
-import { DFQ_CORRECTION, DFQ_ELIGIBLE_DAYS, DFQ_FILE, DFQ_PROGRESS } from "@/lib/dfqConfig";
+import { DFQ_CORRECTION, DFQ_ELIGIBLE_DAYS, DFQ_FILE, DFQ_PROGRESS, dfqKnownDate } from "@/lib/dfqConfig";
 import { A_MIN_ENTRIES } from "@/lib/prefSpreadConfig";
 import { pearsonPaired, dedupeBySector, greedyLowCorrOrder, excludeCoreCorrelated } from "@/lib/autoRound22Sel";
 import { SM_HYPS, SM_FIRST_TRIAL, SM_KEEP_MULT, SM_FIP_N_ALONE, SM_LV_SLOTS, SM_LV_KEEP, SM_STOP, SM_DS13L_REF, type SmHyp } from "@/lib/autoRound21Config";
@@ -7879,7 +7879,7 @@ async function main(): Promise<void> {
     const pg = JSON.parse(Buffer.from(pb).toString("utf-8")) as { done: Record<string, unknown>; map?: Record<string, string> };
     if (!pg.map) throw new Error("종목 → 고유번호 대응이 없다 — 수집을 먼저 끝내야 한다");
     for (const [code, corp] of Object.entries(pg.map)) { if (!pg.done[corp]) throw new Error(`수집 미완료 ${code} — 중단`); r31Corp.set(code, corp); r31Dts.set(corp, []); }
-    for (const r of r31Raw) if (r.by !== "K" && !DFQ_CORRECTION.test(String(r.name))) r31Dts.get(String(r.corp))?.push(String(r.dt));
+    for (const r of r31Raw) if (r.by !== "K" && !DFQ_CORRECTION.test(String(r.name))) r31Dts.get(String(r.corp))?.push(dfqKnownDate(String(r.dt), String(r.no)));
   };
   /** 신호일 c의 점수 = −(세는 기간 안에 회사가 낸 거래소공시 건수). 높을수록(건수가 적을수록) 우선. 자격이 없는 종목은 빠진다. */
   const r31Scores = (c: number, P: R31P): Map<string, number> => {
@@ -7960,7 +7960,7 @@ async function main(): Promise<void> {
           if (!corp || (sig - new Date(`${s.dates[0]}T00:00:00Z`).getTime()) / 86_400_000 < DFQ_ELIGIBLE_DAYS) continue;
           const nos = new Set<string>();
           for (const r of byCorp.get(corp) ?? []) {
-            const nm = String(r.name), head = nm.startsWith("[") ? nm.slice(0, nm.indexOf("]")) : "", age = (sig - new Date(`${String(r.dt)}T00:00:00Z`).getTime()) / 86_400_000;
+            const nm = String(r.name), head = nm.startsWith("[") ? nm.slice(0, nm.indexOf("]")) : "", no8 = String(r.no).slice(0, 8), seen = Math.max(new Date(`${String(r.dt)}T00:00:00Z`).getTime(), Date.UTC(Number(no8.slice(0, 4)), Number(no8.slice(4, 6)) - 1, Number(no8.slice(6))) || 0), age = (sig - seen) / 86_400_000;
             if (r.by === "K" || head.includes("정정") || age < 1 || age > P.win) continue;
             if (Number(String(r.no).slice(0, 8)) >= Number(CAL[c].replaceAll("-", ""))) pit++;
             nos.add(String(r.no));

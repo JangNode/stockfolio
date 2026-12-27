@@ -1,7 +1,7 @@
 /**
  * [임시 연구 — 병합 금지] 시험 묶음 32 DART 정기보고서 본문이 전년과 비슷한 정도: 재점검·수집(자율 회차 11). 문서: docs/research/dart-text-probe.md "재점검 규칙".
- * R32_MODE=probe2(새 표본 50개 회사-해, 500건 이내) | collect(K200P 구성 기간에 필요한 보고서만, 회사 단위 이어받기) | check(수집 뒤 점검, 외부 호출 0).
- * DART document.xml만(목록은 보유한 filings.parquet). 연구용 키 2 → 3(키당 하루 16,000건), 간격 0.15초·동시 16건(PROTOCOL §9-18).
+ * R32_MODE=list(2013년 접수 목록, 시장 전체) | probe2(새 표본 50개 회사-해, 500건 이내) | collect(K200P 구성 기간에 필요한 보고서만, 회사 단위 이어받기) | check(수집 뒤 점검, 외부 호출 0).
+ * DART list.json(2013년분만)과 document.xml만(2014년 이후 목록은 보유한 filings.parquet). 연구용 키 2 → 3(키당 하루 16,000건), 간격 0.15초·동시 16건(PROTOCOL §9-18).
  * 원문은 저장하지 않고 유사도·글자 수만 비공개 Storage research/r32/에 둔다. 연구 DB 쓰기 0, 키 값·요청 주소 출력 없음, 수익률 계산 없음.
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -29,6 +29,31 @@ function reserve(): { name: string; value: string } | null {
   if (!k) { pool.stop = "모든 키가 오늘 한도에 도달"; return null; }
   day[k.name] = (day[k.name] ?? 0) + 1; prog.total++; pool.run++;
   return k;
+}
+/** 시장 전체 정기공시 목록 한 쪽(보유 목록이 없는 해). null = 접속 실패나 상한. */
+async function listPage(bgn: string, end: string, page: number): Promise<{ rows: Row[]; pages: number; total: number } | null> {
+  for (let a = 0; a <= C.R32_MAX_RETRIES; a++) {
+    const k = reserve();
+    if (!k) return null;
+    const now = Date.now(), s = Math.max(now, nextSlot);
+    nextSlot = s + C.R32_GAP_MS;
+    if (s > now) await sleep(s - now);
+    try {
+      const r = await fetch(`https://opendart.fss.or.kr/api/list.json?bgn_de=${bgn}&end_de=${end}&pblntf_ty=A&last_reprt_at=N&page_count=100&page_no=${page}&sort=date&sort_mth=asc&crtfc_key=${k.value}`, { signal: AbortSignal.timeout(C.R32_FETCH_TIMEOUT_MS) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const j = (await r.json()) as { status?: string; total_page?: number; total_count?: number; list?: { corp_code?: string; report_nm?: string; rcept_no?: string; rcept_dt?: string }[] }, st = str(j.status);
+      stats.row = 0;
+      if (st === "020") { pool.off.add(k.name); a--; continue; }
+      if (st !== "000") { pool.stop = `목록 status ${st}`; return null; }
+      return { pages: Number(j.total_page), total: Number(j.total_count), rows: (j.list ?? []).map((x) => ({ corp_code: str(x.corp_code), rcept_no: str(x.rcept_no), rcept_dt: str(x.rcept_dt).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"), report_nm: str(x.report_nm) })) };
+    } catch (e) {
+      stats.netFail++; stats.row++;
+      console.log(`  (목록 요청 실패 ${bgn} ${page}쪽: ${(e as Error).name} ${((e as Error).cause as { code?: string } | undefined)?.code ?? ""})`);
+      if (stats.row >= C.R32_NET_FAIL_STOP) { pool.stop = `접속 실패 ${C.R32_NET_FAIL_STOP}회 연속`; return null; }
+      if (a < C.R32_MAX_RETRIES) { stats.retries++; await sleep(C.R32_RETRY_BASE_MS * 2 ** a); }
+    }
+  }
+  return null;
 }
 interface Got { status: string; hangul: number; tf: TF | null }
 /** 원본 한 건. null = 더 보낼 수 없거나 재시도 뒤에도 접속 실패(자료 없음과 구분한다). */
@@ -77,13 +102,35 @@ const rowOf = (code: string, f: R32Filing, g: Got, prev: TF | null): Row => ({ c
 
 async function main(): Promise<void> {
   const MODE = str(process.env.R32_MODE);
-  if (!["probe2", "collect", "check"].includes(MODE)) throw new Error("R32_MODE=probe2|collect|check 필요");
+  if (!["list", "probe2", "collect", "check"].includes(MODE)) throw new Error("R32_MODE=list|probe2|collect|check 필요");
   if (!SNAP_END || process.env.PARQUET_CACHE_FROZEN !== "1") throw new Error("고정 스냅샷 모드가 아니면 실행하지 않는다");
-  console.log(`시험 묶음 32 정기보고서 본문 ${MODE} 시작 ${kstDate()} ${kstTime()} KST | document.xml만, 간격 ${C.R32_GAP_MS / 1000}초, 키 비출력, DB 쓰기 0, 수익률 계산 없음`);
+  console.log(`시험 묶음 32 정기보고서 본문 ${MODE} 시작 ${kstDate()} ${kstTime()} KST | 간격 ${C.R32_GAP_MS / 1000}초, 키 비출력, DB 쓰기 0, 수익률 계산 없음`);
+  for (const e of C.R32_KEY_ENVS) { const v = process.env[e]; if (v) pool.keys.push({ name: e, value: v }); }
+  const pb = await downloadBuf(C.R32_PROGRESS);
+  if (pb) prog = JSON.parse(Buffer.from(pb).toString("utf8")) as Progress;
+  for (const [d, m] of Object.entries(C.R32_PRESPENT)) prog.daily[d] ??= { ...m };
+  const saveProg = (): Promise<unknown> => uploadBuf(C.R32_PROGRESS, new TextEncoder().encode(JSON.stringify(prog)));
+  if (MODE === "list") {
+    pool.cap = C.R32_PROBE.callCap;
+    const out: Row[] = [];
+    for (const [a, b] of C.R32_LIST_EXTRA_WINDOWS) {
+      const y = C.R32_LIST_EXTRA_YEAR, p1 = await listPage(`${y}${a}`, `${y}${b}`, 1);
+      if (!p1) throw new Error(`목록을 받지 못함: ${pool.stop ?? "접속 실패"}`);
+      const rest = await Promise.all(Array.from({ length: p1.pages - 1 }, (_, i) => listPage(`${y}${a}`, `${y}${b}`, i + 2)));
+      const got = [p1, ...rest].flatMap((x) => { if (!x) throw new Error(`목록을 받지 못함: ${pool.stop ?? "접속 실패"}`); return x.rows; }), uniq = new Set(got.map((r) => r.rcept_no)).size;
+      console.log(`  ${y}-${a}~${b}: ${p1.pages}쪽, 전체 ${p1.total}건, 받은 ${got.length}건(서로 다른 접수번호 ${uniq})`);
+      if (uniq !== p1.total) throw new Error("받은 건수가 전체 건수와 다르다 — 저장하지 않는다");
+      out.push(...got);
+    }
+    const keep = out.filter((r) => /사업보고서|반기보고서|분기보고서/.test(str(r.report_nm))), b = encodeTable([...["corp_code", "rcept_no", "rcept_dt", "report_nm"].map((name) => ({ name, type: "STRING" as const }))], keep);
+    await uploadBuf(C.R32_LIST_EXTRA_FILE, b); await saveProg();
+    console.log(`저장 ${keep.length}행 ${(b.byteLength / MiB).toFixed(2)} MiB | DART ${pool.run}건(재시도 ${stats.retries}) | ${storageLine()} | 연구 DB 쓰기 0`);
+    return;
+  }
   console.log(await verifySnapshotManifest());
   const h = await loadHarness(), { kAt, excluded, membAt } = await loadK200P(h);
   const corpOf = new Map((await selectAll<Record<string, unknown>>("dart_corp_codes", (f, t) => supabaseAdmin.from("dart_corp_codes").select("stock_code, corp_code").range(f, t))).map((r) => [str(r.stock_code), str(r.corp_code)]));
-  const { by, nonDec } = r32Filings(await rowsAt(C.R32_FILINGS));
+  const { by, nonDec, oddAnnual } = r32Filings([...await rowsAt(C.R32_LIST_EXTRA_FILE), ...await rowsAt(C.R32_FILINGS)]);
   const listOf = new Map<string, R32Filing[]>();
   for (const f of by.values()) (listOf.get(f.corp) ?? (listOf.set(f.corp, []).get(f.corp) as R32Filing[])).push(f);
   const days = h.monthEnds.filter((d) => d >= C.R32_SIGNAL_FROM && d <= C.R32_SIGNAL_TO), memb = new Map(days.map((d) => [d, kAt(d).map((s) => s.code)])), all = [...new Set([...memb.values()].flat())].sort();
@@ -101,11 +148,9 @@ async function main(): Promise<void> {
     for (const z of [top, before]) for (const fy of [z.fy, z.fy - 1]) { const f = by.get(r32Key(corp, fy, z.ord)); if (f) m.set(r32Key(corp, fy, z.ord), f); }
   }
   const needN = [...need.values()].reduce((a, m) => a + m.size, 0);
-  for (const e of C.R32_KEY_ENVS) { const v = process.env[e]; if (v) pool.keys.push({ name: e, value: v }); }
 
-  if (MODE === "probe2") { await probe2(); return; }
-  const pb = await downloadBuf(C.R32_PROGRESS), old = await downloadBuf(C.R32_FILE), rows: Row[] = old ? await decodeTable(old) : [];
-  if (pb) prog = JSON.parse(Buffer.from(pb).toString("utf8")) as Progress;
+  if (MODE === "probe2") { await probe2(); await saveProg(); return; }
+  const old = await downloadBuf(C.R32_FILE), rows: Row[] = old ? await decodeTable(old) : [];
   if (MODE === "check") { check(rows); return; }
 
   if (!pool.keys.length) throw new Error("연구용 DART 키가 없다");
@@ -151,7 +196,8 @@ async function main(): Promise<void> {
     // 표본 단위 = (회사, 접수연도 Y): 그 해와 그 앞 해에 접수된 정기보고서 4건씩 8건. Y에 K200P였고 Y-1년 1월부터 Y년 12월까지 상장돼 있던 회사만
     const kYears = new Map<string, Set<number>>();
     for (const d of days) for (const c of memb.get(d) as string[]) (kYears.get(c) ?? (kYears.set(c, new Set()).get(c) as Set<number>)).add(Number(d.slice(0, 4)));
-    const listed = (c: string, y: number): boolean => { const s = h.byCode.get(c); return s !== undefined && s.dates[0] <= `${y - 1}-01-31` && last(c) >= `${y}-12-01`; };
+    // 그 두 해에 12월이 아닌 사업보고서를 낸 회사(결산월을 바꾼 금융사 등)는 비교할 짝이 원래 없으므로 뽑지 않는다
+    const listed = (c: string, y: number): boolean => { const s = h.byCode.get(c); return s !== undefined && s.dates[0] <= `${y - 1}-01-31` && last(c) >= `${y}-12-01` && !(oddAnnual.get(corpOf.get(c) ?? "") ?? []).some((d) => d >= `${y - 1}-01-01` && d <= `${y}-12-31`); };
     const yearsOf = (c: string): number[] => [...(kYears.get(c) ?? [])].filter((y) => y <= 2025 && listed(c, y)).sort();
     const cand = all.filter((c) => corpOf.has(c) && !nonDec.has(corpOf.get(c) as string) && !seen.has(c) && yearsOf(c).length > 0);
     const goneAll = cand.filter((c) => last(c) < S.goneBefore), gone = pick(goneAll, S.gone);
@@ -171,8 +217,8 @@ async function main(): Promise<void> {
     const K = C.R32_CRIT, ok = (d: D): boolean => d.got?.status === "ok", why = (d: D): string => (d.f ? (d.got as Got).status : "목록에 최초 제출본 없음");
     for (const d of docs.filter((x) => !ok(x))) console.log(`  실패 ${d.g} ${d.c} FY${d.fy} ${["", "1분기", "반기", "3분기", "사업"][d.ord]}: ${why(d)}`);
     const rate = (l: D[], crit: number): string => `${pct(l.filter(ok).length, l.length)}(기준 ${crit * 100}) → ${l.length > 0 && l.filter(ok).length / l.length >= crit ? "통과" : "미달"}`;
-    const oldest = docs.filter((d) => d.recv <= C.R32_LIST_FROM_YEAR + 1), okd = docs.filter(ok), long = okd.filter((d) => (d.got as Got).hangul >= K.p4Hangul).length;
-    console.log(`P1 원본 확보 ${rate(docs, K.p1)}\nP2 상장폐지 ${rate(docs.filter((d) => d.g === "소멸"), K.p2)}\nP3 가장 이른 두 접수연도(${C.R32_LIST_FROM_YEAR}·${C.R32_LIST_FROM_YEAR + 1}) ${rate(oldest, K.p3)}, 문서 ${oldest.length}건(기준 ${K.p3MinDocs}건 이상)`);
+    const oldest = docs.filter((d) => d.recv <= C.R32_LIST_EXTRA_YEAR + 1), okd = docs.filter(ok), long = okd.filter((d) => (d.got as Got).hangul >= K.p4Hangul).length;
+    console.log(`P1 원본 확보 ${rate(docs, K.p1)}\nP2 상장폐지 ${rate(docs.filter((d) => d.g === "소멸"), K.p2)}\nP3 가장 이른 두 접수연도(${C.R32_LIST_EXTRA_YEAR}·${C.R32_LIST_EXTRA_YEAR + 1}) ${rate(oldest, K.p3)}, 문서 ${oldest.length}건(기준 ${K.p3MinDocs}건 이상)`);
     console.log(`P4 한글 ${K.p4Hangul}자 이상 ${pct(long, okd.length)}(기준 ${K.p4 * 100}) → ${long / okd.length >= K.p4 ? "통과" : "미달"}`);
     let pairs = 0, win = 0; const own: number[] = [], oth: number[] = [], jac: number[] = [], q = (a: number[]): string => { const s = [...a].sort((x, y) => x - y); return [0, 0.25, 0.5, 0.75, 1].map((p) => s[Math.floor(p * (s.length - 1))]?.toFixed(3)).join(" / "); };
     for (const d of okd) {
@@ -190,11 +236,12 @@ async function main(): Promise<void> {
     console.log(`DART ${pool.run}건(재시도 ${stats.retries}, 접속 실패 ${stats.netFail}), 받은 양 ${(stats.bytes / MiB).toFixed(0)} MiB, ${((Date.now() - T0) / 60_000).toFixed(1)}분 | 저장 없음 | 연구 DB 쓰기 0`);
   }
 
-  /** 수집 뒤 점검: 월말 계산 가능 비율과 종목 수, 기존 재료(시가총액·변동성)와의 순위상관. 수익률 계산 없음 */
+  /** 수집 뒤 점검: 월말 계산 가능 비율과 종목 수. 수익률 계산 없음 */
   function check(rs: Row[]): void {
     const docs = new Map<string, R32Doc[]>();
     for (const r of rs) { const c = str(r.stock_code); (docs.get(c) ?? (docs.set(c, []).get(c) as R32Doc[])).push({ corp: str(r.corp_code), fy: Number(r.fy), ord: Number(r.ord), pend: str(r.period_end), no: str(r.rcept_no), dt: str(r.rcept_dt), status: str(r.status), hangul: Number(r.hangul), cos: typeof r.cos === "number" ? r.cos : null, jac: typeof r.jac === "number" ? r.jac : null }); }
-    const per = days.map((d) => { const codes = memb.get(d) as string[]; return { d, n: r32Scores(codes, docs, d).size, k: codes.length }; });
+    // 기본 정의와 이웃값 모두 60%를 넘는 달부터 시작한다(둘 중 적은 쪽으로 센다)
+    const per = days.map((d) => { const codes = memb.get(d) as string[]; return { d, n: Math.min(...[1, 2].flatMap((w) => (["cos", "jac"] as const).map((x) => r32Scores(codes, docs, d, x, w).size))), k: codes.length }; });
     let s = per.length;
     while (s > 0 && per[s - 1].n / per[s - 1].k >= C.R32_CRIT.coverage) s--;
     const start = per[s]?.d ?? "없음", minN = Math.min(...per.slice(s).map((p) => p.n));

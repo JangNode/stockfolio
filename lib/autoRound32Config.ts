@@ -5,11 +5,14 @@ import { FIP1_P0 } from "@/lib/fip1cForwardConfig";
 export const R32_STORE_PREFIX = "research/r32";
 export const R32_FILE = `${R32_STORE_PREFIX}/text.parquet`;
 export const R32_PROGRESS = `${R32_STORE_PREFIX}/_progress.json`;
-/** 이미 받아 둔 정기공시 목록(접수일 2014-01-02~2026-10-23). 새 목록 호출은 하지 않는다. */
+/** 이미 받아 둔 정기공시 목록(접수일 2014-01-02~2026-10-23). */
 export const R32_FILINGS = "research/r_allcap/filings.parquet";
-/** 목록이 시작하는 해. 비교에는 전년 같은 보고서가 필요해 값은 그다음 해 접수분부터 나온다. */
-export const R32_LIST_FROM_YEAR = 2014;
-export const R32_SIGNAL_FROM = "2015-03-01";
+/** 이미 받아 둔 정기공시 목록(접수일 2014-01-02~2026-10-23)에 없는 앞 1년은 시장 전체 목록(3개월 창 4개)으로 더 받는다. */
+export const R32_LIST_EXTRA_YEAR = 2013;
+export const R32_LIST_EXTRA_WINDOWS: [string, string][] = [["0101", "0331"], ["0401", "0630"], ["0701", "0930"], ["1001", "1231"]];
+export const R32_LIST_EXTRA_FILE = `${R32_STORE_PREFIX}/list2013.parquet`;
+/** 가장 이른 신호일. 2013년과 2014년에 접수된 같은 보고서를 비교할 수 있는 첫 월말을 고르기 위한 하한. */
+export const R32_SIGNAL_FROM = "2014-03-01";
 export const R32_SIGNAL_TO = "2026-10-31";
 /** 분기 말이 신호일에서 이보다 오래되면 쓰지 않는다(R30_MAX_AGE_DAYS와 같음). */
 export const R32_MAX_AGE_DAYS = 200;
@@ -17,13 +20,15 @@ export const R32_MAX_AGE_DAYS = 200;
 export const R32_MIN_GROUP = 30;
 
 // 재점검 표본. 1차(회차 3, 시드 20261223)에 뽑힌 회사는 뺀다
-export const R32_PROBE = { seed: 20261229, live: 20, gone: 20, early: 10, earlyYear: 2015, goneBefore: "2025-01-01", callCap: 500, others: 5 } as const;
+export const R32_PROBE = { seed: 20261229, live: 20, gone: 20, early: 10, earlyYear: 2014, goneBefore: "2025-01-01", callCap: 500, others: 5 } as const;
 /** 통과선 P1~P6은 회차 3에서 정한 그대로(dart-text-probe.md). P3는 남긴 기간의 가장 이른 두 접수연도로 읽는다. */
-export const R32_CRIT = { p1: 0.95, p2: 0.9, p3: 0.9, p3MinDocs: 40, p4Hangul: 20_000, p4: 0.95, p5: 0.95, maxCalls: 16_000, maxMib: 20, coverage: 0.6, startBy: "2015-06-30", minStocks: 60, minEntries: 100, maxCorr: 0.9 } as const;
+export const R32_CRIT = { p1: 0.95, p2: 0.9, p3: 0.9, p3MinDocs: 40, p4Hangul: 20_000, p4: 0.95, p5: 0.95, maxCalls: 16_000, maxMib: 20, coverage: 0.6, startBy: "2014-06-30", minStocks: 60, minEntries: 100, maxCorr: 0.9 } as const;
 
 export const R32_KEY_ENVS = ["DART_API_KEY_2", "DART_API_KEY_3"] as const;
 /** 하루 20,000건의 80%(PROTOCOL §9-3·9-15). */
 export const R32_KEY_DAILY_CAP = 16_000;
+/** 같은 날 다른 점검·수집이 이미 쓴 호출 수(키별 하루 상한에 넣는다). 실행 전에 실제 값으로 채운다. */
+export const R32_PRESPENT: Record<string, Record<string, number>> = { "2026-12-27": { DART_API_KEY_3: 11_500, DART_API_KEY_2: 400 } };
 export const R32_ROUND_CALL_CAP = 40_000;
 /** 회차 9~11과 같은 속도(PROTOCOL §9-18 5번). */
 export const R32_GAP_MS = 150;

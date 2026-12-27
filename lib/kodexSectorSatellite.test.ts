@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyKssShareAdjustments, computeKssSignal, isKssExcluded, monthEndMonthsBefore, prevOpenDayFromCalendar, rebalanceKssAccount, resolveKssPrevTradingDay, type KssStockSeries } from "@/lib/kodexSectorSatellite";
+import { applyKssShareAdjustments, computeKssSignal, isKssExcluded, isKssRecoveredSignal, monthEndMonthsBefore, prevOpenDayFromCalendar, rebalanceKssAccount, resolveKssPrevTradingDay, type KssStockSeries } from "@/lib/kodexSectorSatellite";
 
 // 합성 데이터: 2026-03-31(모멘텀 시작) · 2026-08-31(끝) · 2026-09-30(신호일) 세 날짜만 있는 종목들.
 const D = ["2026-03-31", "2026-08-31", "2026-09-30"];
@@ -13,6 +13,13 @@ test("monthEndMonthsBefore는 달력 말일을 준다", () => {
   assert.equal(monthEndMonthsBefore("2026-09-30", 1), "2026-08-31");
   assert.equal(monthEndMonthsBefore("2026-03-31", 1), "2026-02-28");
   assert.equal(monthEndMonthsBefore("2010-06-30", 6), "2009-12-31");
+});
+
+test("복구한 신호: 체결일 정규장 마감(15:30 KST)이 지나 계산된 신호만", () => {
+  assert.equal(isKssRecoveredSignal({ trade_date: "2026-11-02", computed_at: "2026-11-02T01:03:00Z" }), false); // 체결일 10:03 KST
+  assert.equal(isKssRecoveredSignal({ trade_date: "2026-12-01", computed_at: "2026-12-01T06:30:00Z" }), false); // 15:30 정각
+  assert.equal(isKssRecoveredSignal({ trade_date: "2026-12-01", computed_at: "2026-12-01T06:30:01Z" }), true);
+  assert.equal(isKssRecoveredSignal({ trade_date: "2026-12-01", computed_at: "2026-12-27T09:40:00.123456+00:00" }), true);
 });
 
 test("제외 규칙(4c1557a)", () => {

@@ -1591,9 +1591,9 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
-      - name: 자율 회차 11 선행 연구 공개본 읽기 (which=vequity, only=paper; 요청 2건, 키 사용 0, 저장 없음)
+      - name: 자율 회차 11 선행 연구 초록·본문 읽기 (which=vequity, only=paper; 요청 3건, 키 사용 0, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'paper' }}
-        run: pip install --quiet pypdf && python3 scripts/probe-paper.py
+        run: python3 -I scripts/probe-paper.py
 
       - name: 자율 회차 12 GDELT 공식 문서·약관 읽기 (which=vequity, only=gdeltdoc; 자료 요청 없음, 간격 5초, 키 사용 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'gdeltdoc' }}

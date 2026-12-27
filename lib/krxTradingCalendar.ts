@@ -6,9 +6,9 @@ import { getDomesticHolidayCheck, type KrxHolidayCheckDay } from "@/lib/kis";
  * 한국거래소(KRX) 거래일 캘린더. KIS 국내휴장일조회(chk-holiday)가 한 번 호출에
  * baseDate부터 정확히 24일치만 주기 때문에(2026-09-25 실측 확인), 필요한 개월 수를
  * 채울 때까지 이어서 호출해 모은다.
- * scripts/sync-krx-trading-calendar.ts가 연 1회 이 모듈로 전체 재수집 →
- * 검증 → 교체를 수행한다(FOMC/금통위 일정 동기화와 동일 패턴, lib/scheduleStorage.ts
- * 참고).
+ * scripts/sync-krx-trading-calendar.ts가 연 1회 이 모듈로 오늘부터 재수집 →
+ * 검증 → 그 날짜부터 교체를 수행한다(지난 날짜는 남긴다. FOMC/금통위 일정 동기화와
+ * 비슷한 패턴, lib/scheduleStorage.ts 참고).
  */
 
 function todayKstYyyymmdd(): string {
@@ -99,15 +99,16 @@ export function validateKrxTradingCalendarCoverage(days: KrxTradingDay[]): strin
   return null;
 }
 
-/** 검증까지 통과했을 때만 호출된다 — 캘린더 전체를 새 결과로 교체한다(FOMC/금통위
- * replaceFomcSchedule과 동일 패턴, delete-all-then-insert). */
+/** 검증까지 통과했을 때만 호출된다 — 새로 받은 첫 날짜부터 뒤를 새 결과로 교체하고, 그 앞의
+ * 지난 날짜는 남긴다. 전부 지우면 1월 첫 거래일에 전년도 마지막 거래일을 찾지 못해
+ * scripts/market-regime.ts가 휴장일(1월 1일)을 직전 거래일로 잡고 실패한다. */
 export async function replaceKrxTradingCalendar(days: KrxTradingDay[]): Promise<void> {
+  if (days.length === 0) return;
   const { error: deleteError } = await supabaseAdmin
     .from("krx_trading_calendar")
     .delete()
-    .gte("trade_date", "1900-01-01");
+    .gte("trade_date", days[0].date); // days는 날짜순(fetchKrxTradingCalendar)
   if (deleteError) throw new Error(`KRX 거래일 캘린더 삭제 실패: ${deleteError.message}`);
-  if (days.length === 0) return;
 
   const { error } = await supabaseAdmin.from("krx_trading_calendar").insert(
     days.map((d) => ({

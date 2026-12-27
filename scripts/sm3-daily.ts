@@ -23,10 +23,10 @@ import { summarizeVirtual } from "@/lib/fip1cVirtual";
 import { fetchKrxEtfClose } from "@/lib/kodexSectorStorage";
 import { getSecuritiesTaxRate } from "@/lib/transactionCost";
 import { FEE_PCT_PER_SIDE } from "@/lib/transactionCostConfig";
-import { buildSm3State, toLedgerRows, toPositionRows } from "@/lib/sm3Account";
+import { buildSm3State, expectedPriceEnd, toLedgerRows, toPositionRows } from "@/lib/sm3Account";
 import { makeSm3Kit, simSm3, type Sm3Env } from "@/lib/sm3Engine";
-import { SM3_CAPITAL, SM3_DATA_START_YEAR, SM3_ENDED_GRACE_DAYS, SM3_FIRST_SIGNAL, SM3_MAX_STOCKS, SM3_START } from "@/lib/sm3Config";
-import { getSm3Account, insertMissingSm3Trades, listSm3TradeKeys, recordSm3Attempt, saveSm3State, syncSm3Positions, updateSm3Cash, upsertSm3Snapshots } from "@/lib/sm3Storage";
+import { SM3_CAPITAL, SM3_DATA_START_YEAR, SM3_ENDED_GRACE_DAYS, SM3_FIRST_SIGNAL, SM3_MAX_STOCKS, SM3_PRICE_READY_HM, SM3_START } from "@/lib/sm3Config";
+import { getSm3Account, insertMissingSm3Trades, listRecentOpenDays, listSm3TradeKeys, recordSm3Attempt, saveSm3State, syncSm3Positions, updateSm3Cash, upsertSm3Snapshots } from "@/lib/sm3Storage";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const won = (x: number): string => `${Math.round(x).toLocaleString("en-US")}원`;
@@ -53,6 +53,13 @@ async function main(): Promise<void> {
   const { data, nameOf, dataEnd } = loaded;
   console.log(`가격: 종목 ${data.stocks.length}개, 거래일 ${data.cal.length}일 ${data.cal[0]}~${dataEnd} | 제외 규칙 ${data.excluded.size}종목 | 월말 KOSPI 목록 ${stored.length}개 | 읽기 ${((Date.now() - T0) / 1000).toFixed(0)}초`);
   const name = (code: string): string => nameOf.get(code) ?? code;
+  // 가격 자료가 직전 거래일까지 없으면 월말 신호를 놓치거나 지난 주문을 다시 보여 주게 된다 — 저장하지 않고 실패로 알린다.
+  if (!dry) {
+    const now = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" });
+    const expected = expectedPriceEnd(await listRecentOpenDays(now.slice(0, 10)), now, SM3_PRICE_READY_HM);
+    if (expected === null) throw new Error(`거래일 캘린더에 ${now.slice(0, 10)} 앞 거래일이 없어 신호일을 확인할 수 없다 — 저장하지 않는다`);
+    if (dataEnd < expected) throw new Error(`가격 자료가 ${dataEnd}까지만 있다(${expected}까지 있어야 함) — 저장하지 않는다. 시장 국면 배치의 가격 갱신을 확인한 뒤 다시 실행한다`);
+  }
   const startIdx = data.cal.indexOf(firstSignal);
   if (startIdx < 0) {
     console.log(`첫 신호일 ${firstSignal} 가격 자료가 아직 없음(데이터 마지막 ${dataEnd}) — 기록 없음`);
@@ -62,7 +69,8 @@ async function main(): Promise<void> {
 
   // 마지막 데이터일의 다음 거래일(캘린더)이 다른 달이면 마지막 데이터일이 월말이다 — 그 월말 KOSPI 목록도 필요하다.
   const nextExecDate = await getNextOpenDay(dataEnd);
-  const finalIsMonthEnd = nextExecDate !== null && nextExecDate.slice(0, 7) !== dataEnd.slice(0, 7);
+  if (nextExecDate === null) throw new Error(`거래일 캘린더에 ${dataEnd} 다음 거래일이 없어 월말인지 확인할 수 없다 — 저장하지 않는다`);
+  const finalIsMonthEnd = nextExecDate.slice(0, 7) !== dataEnd.slice(0, 7);
   const lastSnap = stored[stored.length - 1].date;
   const needed: string[] = [];
   for (let k = 0; k < data.cal.length; k++) {
@@ -111,7 +119,7 @@ async function main(): Promise<void> {
     console.log(`평가액 ${won(last.total)}(현금 ${won(last.cash)}, 보유 ${new Set(last.holdings.map((h) => h.code)).size}종목) · 누적 ${sum ? pct(sum.cum) : "-"} · 최대 낙폭 ${sum ? pct(sum.mdd) : "-"}`);
   }
   console.log(`마지막 월말 신호 ${run.lastMonthEnd?.date ?? "-"} · FIP1 선정 ${run.lastMonthEnd?.fip.map(name).join(", ") ?? "-"} · LV 변동성 배율 ${run.lvMult}`);
-  console.log(`다음 거래일(${nextExecDate ?? "?"}) 종가 체결 예정 주문 ${run.pending.length}건: ${run.pending.map((p) => `${p.side === "buy" ? "매수" : "매도"} ${name(p.code)}(${p.role}, ${p.reason})`).join(" · ") || "없음"}`);
+  console.log(`다음 거래일(${nextExecDate}) 종가 체결 예정 주문 ${run.pending.length}건: ${run.pending.map((p) => `${p.side === "buy" ? "매수" : "매도"} ${name(p.code)}(${p.role}, ${p.reason})`).join(" · ") || "없음"}`);
   console.log(`목표: ${run.targets.map((t) => `${name(t.code)}(${t.role}) ${(t.weight * 100).toFixed(1)}%`).join(", ")}`);
   if (dry) {
     // 연구 시뮬레이터 대조용 출력(주문·일별 평가). 형식은 docs/research/sm3-crosscheck-fresh-*.csv와 같은 열 순서로 맞춘다.

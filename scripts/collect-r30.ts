@@ -114,11 +114,11 @@ function readFilings(rows: Row[]): { per: Map<string, Per[]>; nonDec: Set<string
 
 async function main(): Promise<void> {
   const MODE = str(process.env.R30_MODE);
-  if (!["probe", "collect", "check"].includes(MODE)) throw new Error("R30_MODE=probe|collect|check 필요");
+  if (!["probe", "collect", "check", "pop2"].includes(MODE)) throw new Error("R30_MODE=probe|collect|check|pop2 필요");
   if (!SNAP_END || process.env.PARQUET_CACHE_FROZEN !== "1") throw new Error("고정 스냅샷 모드가 아니면 실행하지 않는다");
   console.log(`시험 묶음 30 DART ${MODE} 시작 ${kstDate()} ${kstTime()} KST | ${C.R30_API}만, 간격 ${C.R30_GAP_MS / 1000}초, 키 비출력, DB 쓰기 0, 수익률 계산 없음`);
   console.log(await verifySnapshotManifest());
-  const h = await loadHarness(), { kAt } = await loadK200P(h);
+  const h = await loadHarness(), { kAt, indOf } = await loadK200P(h);
   const corpRows = await selectAll<Record<string, unknown>>("dart_corp_codes", (f, t) => supabaseAdmin.from("dart_corp_codes").select("stock_code, corp_code, corp_name").range(f, t));
   const corpOf = new Map(corpRows.map((r) => [str(r.stock_code), str(r.corp_code)]));
   const { per, nonDec, byNo, range } = readFilings(await rowsAt("research/r_allcap/filings.parquet"));
@@ -131,6 +131,17 @@ async function main(): Promise<void> {
   const dec = all.filter((c) => { const k = corpOf.get(c); return k !== undefined && per.has(k) && !nonDec.has(k); });
   const slots = [...memb.values()].reduce((a, l) => a + l.length, 0), decSet = new Set(dec), decSlots = [...memb.values()].reduce((a, l) => a + l.filter((c) => decSet.has(c)).length, 0);
   console.log(`K200P 월말 ${days.length}개(${days[0]}~${days[days.length - 1]}), 종목 ${all.length}개 중 12월 결산·목록 있음 ${dec.length}개(종목-월 ${pct(decSlots, slots)}) | 정기공시 목록 ${range}`);
+
+  if (MODE === "pop2") { // 재점검 표본을 정하기 위한 모집단 확인(DART 요청 0, 받은 자료의 결과는 보지 않는다)
+    const nm = new Map(corpRows.map((r) => [str(r.stock_code), str(r.corp_name)])), last = (c: string): string => { const x = h.byCode.get(c); return x ? x.dates[x.dates.length - 1] : ""; };
+    const line = (c: string): string => `${nm.get(c)}(${c}, ${indOf.get(c) ?? "업종없음"}${last(c) < h.dataEnd ? `, ~${last(c)}` : ""})`, fys = (c: string): string => { const y = (per.get(corpOf.get(c) as string) ?? []).filter((p) => p.fy >= 2016).map((p) => p.fy); return y.length ? `FY${Math.min(...y)}~${Math.max(...y)} ${y.length}분기` : "FY2016 이후 없음"; };
+    console.log(`업종 64·65·66: ${all.filter((c) => /^6[456]/.test(indOf.get(c) ?? "")).map(line).join(" · ")}`);
+    console.log(`다른 업종인데 이름에 금융 낱말·지주·홀딩스: ${all.filter((c) => !/^6[456]/.test(indOf.get(c) ?? "") && /(은행|금융|증권|보험|화재|생명|카드|캐피탈|저축|손해|해상|지주|홀딩스)/.test(nm.get(c) ?? "")).map(line).join(" · ")}`);
+    console.log(`업종 없음: ${all.filter((c) => !indOf.get(c)).map(line).join(" · ") || "없음"}`);
+    for (const c of dec.filter((x) => last(x) !== "" && last(x) < h.dataEnd)) console.log(`소멸 ${line(c)} ${fys(c)}`);
+    console.log(`생존 ${dec.filter((c) => last(c) === h.dataEnd).length} · ${storageLine()} | 외부 호출 0`);
+    return;
+  }
 
   // 필요한 보고서: 구성 월말 직전 lookback일 안에 처음 접수된 분기 + 사업보고서와 짝이 되는 3분기.
   const need = new Map<string, { c: Cand; p: Per }>();

@@ -1315,7 +1315,7 @@ jobs:
 
       - name: 저평가(PBR) 2016년 이전 자본 수집 (only=pilot|collect; DART 연구용 키, list.json·fnlttXbrl.xml만, Storage research/v_equity 한 사본, 연구 DB 쓰기 0)
         id: vequity_run
-        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'gdelt') && inputs.only != 'paper' && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') && !startsWith(inputs.only, 'r19') && !startsWith(inputs.only, 'h01') && !startsWith(inputs.only, 'hsig') && !startsWith(inputs.only, 'r26') && !startsWith(inputs.only, 'amend') && !startsWith(inputs.only, 'wiki') && !startsWith(inputs.only, 'lazy') && !startsWith(inputs.only, 'ftc') && !startsWith(inputs.only, 'ghg') && !startsWith(inputs.only, 'agm') && !startsWith(inputs.only, 'wwg') && !startsWith(inputs.only, 'env') && !startsWith(inputs.only, 'a5') && !startsWith(inputs.only, 'g2b') && !startsWith(inputs.only, 'r30') && !startsWith(inputs.only, 'r32') && !startsWith(inputs.only, 'fsc') && !startsWith(inputs.only, 'krxeol') && !startsWith(inputs.only, 'dfq') }}
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && !startsWith(inputs.only, 'div') && !startsWith(inputs.only, 'gdelt') && inputs.only != 'paper' && inputs.only != 'esn' && !startsWith(inputs.only, 'r9') && !startsWith(inputs.only, 'r10') && !startsWith(inputs.only, 'r11') && !startsWith(inputs.only, 'r12') && !startsWith(inputs.only, 'r13') && !startsWith(inputs.only, 'r18') && !startsWith(inputs.only, 'r19') && !startsWith(inputs.only, 'h01') && !startsWith(inputs.only, 'hsig') && !startsWith(inputs.only, 'r26') && !startsWith(inputs.only, 'amend') && !startsWith(inputs.only, 'wiki') && !startsWith(inputs.only, 'lazy') && !startsWith(inputs.only, 'ftc') && !startsWith(inputs.only, 'ghg') && !startsWith(inputs.only, 'agm') && !startsWith(inputs.only, 'wwg') && !startsWith(inputs.only, 'env') && !startsWith(inputs.only, 'a5') && !startsWith(inputs.only, 'g2b') && !startsWith(inputs.only, 'r30') && !startsWith(inputs.only, 'r32') && !startsWith(inputs.only, 'fsc') && !startsWith(inputs.only, 'krxeol') && !startsWith(inputs.only, 'dfq') }}
         run: npx tsx --conditions=react-server scripts/collect-v-equity.ts
         env:
           V_MODE: ${{ inputs.only }}
@@ -1710,6 +1710,17 @@ jobs:
           BENCH_AUX_069500: "1"
           DART_API_KEY_3: ${{ secrets.DART_API_KEY_3 }}
           DART_API_KEY_2: ${{ secrets.DART_API_KEY_2 }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: 자율 회차 14 이익의 계절성 자료 점검 (which=vequity, only=esn; 저장된 재무·가격만 읽음, 외부 자료 호출 0, 저장 0, 연구 DB 쓰기 0)
+        if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'esn' }}
+        run: npx tsx --conditions=react-server scripts/probe-esn.ts
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          PARQUET_CACHE_FROZEN: "1"
+          RESEARCH_DATA_END: "2026-10-26"
+          BENCH_AUX_069500: "1"
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 

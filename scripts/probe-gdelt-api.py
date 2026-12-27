@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """[임시 연구 — 병합 금지] 자율 회차 12: GDELT DOC 2.0 API가 어떻게 답하는지 확인(판정 아님, 수익률 계산 없음, 저장 없음, 키 없음). 문서: docs/research/gdelt-probe.md
 확인할 것: ① 이용 약관 원문 ② 추이 모드가 2017년부터 나오는지, 날짜 간격 ③ 한국어 기사에서 한글 이름과 영문 이름 중 어느 것으로 찾아지는지.
-요청 30건 이내, 간격 6초. 429(요청 과다)나 접속 실패가 나오면 바로 멈춘다."""
+요청 30건 이내, 간격 6초(응답 안내: 5초에 1건). 429(요청 과다)나 접속 실패가 나오면 바로 멈춘다."""
 import collections, html, json, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 UA, GAP, CAP = "research-probe", 6, 30
@@ -38,15 +38,15 @@ def timeline(query: str, mode: str) -> list[tuple[str, float, float]] | None:
     return [(p["date"][:8], float(p["value"]), float(p.get("norm", 0) or 0)) for p in tl[0]["data"]] if tl else []
 
 
-for u in ("https://www.gdeltproject.org/about.html", "https://www.gdeltproject.org/data.html"):
+# 약관: 2026-12-27 18:55 실행에서 about.html·data.html은 둘 다 안내 화면으로 바뀌어 약관 문구가 없었다. 공식 블로그 검색 화면과 거기 걸린 주소만 본다.
+for u in ("https://blog.gdeltproject.org/?s=%22terms+of+use%22", "https://blog.gdeltproject.org/?s=%22unlimited+and+unrestricted%22"):
     raw = get(u)
+    links = sorted({html.unescape(x) for x in re.findall(r'href="([^"]+)"', raw) if re.search(r"(?i)terms|license|about", x)})
     t = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw))))
     hit = [m.start() for m in re.finditer(r"(?i)terms of use|unlimited and unrestricted|redistribut|without fee", t)]
-    print(f"\n[약관] {u}: 원문 {len(raw)}자, 글자 {len(t)}자, 관련 문구 {len(hit)}곳")
-    for i in hit[:4]:
-        print("  …" + t[max(0, i - 200):i + 700])
-    if not hit:
-        print("  처음 400자: " + t[:400])
+    print(f"\n[약관] {u}: 글자 {len(t)}자, 관련 문구 {len(hit)}곳, 약관·소개 주소 {links[:10]}")
+    for k in hit[:6]:
+        print("  …" + t[max(0, k - 250):k + 450])
 
 for ko, en in NAMES:
     print(f"\n[{ko} / {en}]")

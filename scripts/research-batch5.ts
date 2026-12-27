@@ -47,7 +47,7 @@ import { R23_TRIAL, R23_N, R23_KEEP_MULT, R23_MIN_DAYS, R23_P0, R23_NBS, R23_TIT
 import { R24_TRIAL, R24_N, R24_KEEP_MULT, R24_MIN_FRAC, R24_P0, R24_NBS, R24_TITLE, R24_SCORE_TOL, R24_OFF_TOL, type R24P } from "@/lib/autoRound24Config";
 import { R27_TRIAL, R27_N, R27_KEEP_MULT, R27_MIN_FRAC, R27_MIN_PEERS, R27_LIST_DATES, R27_GROUPS_PATH, R27_P0, R27_NBS, R27_TITLE, R27_SCORE_TOL, R27_OFF_TOL, type R27P } from "@/lib/autoRound27Config";
 import { R28_IDS, R28_TRIAL, R28_N, R28_KEEP_MULT, R28_WIN, R28_FIRST_SIGNAL, R28_VIEWS_PATH, R28_SCORE_TOL, R28_OFF_TOL, R28_TITLE, r28P0, r28Nbs, type R28Id, type R28P } from "@/lib/autoRound28Config";
-import { R30_FILE, R30_FIRST_FY, R30_FIRST_SIGNAL, R30_KEEP_MULT, R30_MAX_AGE_DAYS, R30_N, R30_NBS, R30_OFF_TOL, R30_P0, R30_SCORE_TOL, R30_TAX_TOL, R30_TITLE, R30_TRIAL, type R30P } from "@/lib/autoRound30Config";
+import { R30_FILE, R30_FIN_CODES, R30_FIRST_FY, R30_FIRST_SIGNAL, R30_KEEP_MULT, R30_MAX_AGE_DAYS, R30_N, R30_NBS, R30_OFF_TOL, R30_P0, R30_SCORE_TOL, R30_TAX_TOL, R30_TITLE, R30_TRIAL, type R30P } from "@/lib/autoRound30Config";
 import { r30At, r30FromRow, type R30Rep } from "@/lib/autoRound30Sig";
 import { R31_FIRST_SIGNAL, R31_KEEP_MULT, R31_N, R31_NBS, R31_OFF_TOL, R31_P0, R31_TITLE, R31_TRIAL, type R31P } from "@/lib/autoRound31Config";
 import { DFQ_CORRECTION, DFQ_ELIGIBLE_DAYS, DFQ_FILE, DFQ_PROGRESS, dfqKnownDate } from "@/lib/dfqConfig";
@@ -7719,7 +7719,7 @@ async function main(): Promise<void> {
   const r30Load = async (): Promise<void> => {
     const b = await downloadBuf(R30_FILE);
     if (!b) throw new Error(`${R30_FILE} 없음`);
-    r30Raw = (await decodeTable(b)).filter((r) => r.status === "000");
+    r30Raw = (await decodeTable(b)).filter((r) => r.status === "000" && Number(r.bsns_year) >= R30_FIRST_FY && !R30_FIN_CODES.has(String(r.stock_code)));
     for (const r of r30Raw) { const x = r30FromRow(r); (r30Reps.get(x.corp) ?? (r30Reps.set(x.corp, []).get(x.corp) as R30Rep[])).push(x); }
     for (const r of await selectAll<Record<string, unknown>>("dart_corp_codes", (f, t) => supabaseAdmin.from("dart_corp_codes").select("stock_code, corp_code").range(f, t))) r30Corp.set(String(r.stock_code), String(r.corp_code));
   };

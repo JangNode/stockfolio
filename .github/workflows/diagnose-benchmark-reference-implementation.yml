@@ -1687,7 +1687,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
-      - name: 자율 회차 8 DART 분기 법인세비용 점검·수집 (which=vequity, only=r30probe|r30collect|r30check; 요청 간격 2초, Storage research/r30, 연구 DB 쓰기 0)
+      - name: 자율 회차 8·10 DART 분기 법인세비용 점검·수집 (which=vequity, only=r30probe2|r30collect|r30check; 회차 9~11과 같은 속도, Storage research/r30, 연구 DB 쓰기 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && startsWith(inputs.only, 'r30') && inputs.only != 'r30pre' && inputs.only != 'r30test' && inputs.only != 'r30j' }}
         run: R30_MODE="${ONLY#r30}" npx tsx --conditions=react-server scripts/collect-r30.ts
         env:

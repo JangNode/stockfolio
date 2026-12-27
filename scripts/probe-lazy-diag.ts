@@ -1,5 +1,6 @@
 /**
  * [임시 연구 — 병합 금지] 자율 회차 11: 사업보고서 본문 표본 점검(회차 3)의 실패 원인을 나눠 본다. 문서: docs/research/dart-text-probe.md "재점검 준비".
+ * 회사 코드는 우리 DB dart_corp_codes(매주 갱신, 상장폐지 회사 포함)에서 읽는다. 고유번호 파일(corpCode.xml)은 시간 초과가 잦아 받지 않는다(2026-12-27 18:40 실행 52089245735가 이 파일에서 멈춤).
  * 판정·수익률 계산 없음, 저장 없음, DB 쓰기 0. DART_API_KEY_2 200건 이내, 간격 0.15초(PROTOCOL §9-18). 키 값·요청 주소·사람 이름 출력 없음.
  */
 import AdmZip from "adm-zip";
@@ -41,8 +42,7 @@ async function main(): Promise<void> {
   if (!SNAP_END) throw new Error("고정 스냅샷 모드 필요");
   if (!process.env.DART_API_KEY_2) throw new Error("DART_API_KEY_2 없음");
   const corpRows = await selectAll<Record<string, unknown>>("dart_corp_codes", (f, t) => supabaseAdmin.from("dart_corp_codes").select("stock_code, corp_code").range(f, t)), corpOf = new Map(corpRows.map((r) => [String(r.stock_code), String(r.corp_code)]));
-  const z = new AdmZip(await get("corpCode.xml", "x=1")); let cx = ""; for (const e of z.getEntries()) cx += e.getData().toString("utf-8");
-  for (const m of cx.matchAll(/<corp_code>(\d+)<\/corp_code>\s*<corp_name>[^<]*<\/corp_name>\s*(?:<corp_eng_name>[^<]*<\/corp_eng_name>\s*)?<stock_code>([^<]*)<\/stock_code>/g)) { const c = m[2].trim(); if (c && !corpOf.has(c)) corpOf.set(c, m[1]); }
+  const noCode = [...new Set([...NO_ORIG, ...NO_BODY, ...SHORT].map(([c]) => c))].filter((c) => !corpOf.has(c)); if (noCode.length) throw new Error(`회사 코드 없음: ${noCode.join(",")}`);
   const h = await loadHarness(); await loadK200P(h);
   const lists = new Map<string, Filing[]>();
   const listOf = async (code: string): Promise<Filing[]> => { const hit = lists.get(code); if (hit) return hit; const l = await annual(corpOf.get(code) as string, "20090101", "20261026"); lists.set(code, l); return l; };

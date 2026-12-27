@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch"
+        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch | net"
         type: string
         required: true
       target:
@@ -18,7 +18,24 @@ on:
         default: "16:00"
 
 jobs:
+  # 실행기가 놓인 곳(로그의 Region)에 따라 국내 공식 주소에 연결되는지만 본다. 키 없음, 자료 요청 없음(첫 화면 주소에 한 번 접속).
+  net:
+    if: ${{ inputs.mode == 'net' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        i: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+      - name: Plain connection check
+        run: |
+          for h in apis.data.go.kr data-dbg.krx.co.kr opendart.fss.or.kr openapi.koreainvestment.com:9443; do
+            curl -s -o /dev/null --connect-timeout 10 --max-time 20 -w "NET $h connect=%{time_connect}s code=%{http_code} exit=%{exitcode}\n" "https://$h/" || true
+          done
+
   run:
+    if: ${{ inputs.mode != 'net' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     env:

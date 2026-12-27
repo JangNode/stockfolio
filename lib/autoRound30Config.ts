@@ -49,7 +49,7 @@ export const R30_SOFT_DEADLINE_MINUTES = 255;
 export const R30_FLUSH_EVERY = 1_000;
 
 // ---- 시험(TXM1 552). 사전등록: docs/research/queue-20261225-txm.md(표본 결과를 보기 전 커밋 b4e35f7) ----
-export const R30_TRIAL = 552;
+export const R30_TRIAL = 552; // 552는 DFQ1(자율 회차 9)이 썼다. 되살리면 다음 새 번호로 바꾼다
 /** 첫 신호일 = T10이 정한 월말. 수집 뒤 점검(r30check)이 다른 날을 내면 성과 계산 전에 그 날로 적는다. */
 export const R30_FIRST_SIGNAL = "2015-05-29";
 export const R30_N = 6;

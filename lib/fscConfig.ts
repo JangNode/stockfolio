@@ -22,8 +22,8 @@ export type FscOp = keyof typeof FSC_OPS;
 export const FSC_FIRST_DATE = "2020-01-02";
 /** 한 번에 받을 수 있는 최대 행 수(활용자가이드: 10,000건을 넘겨 요청해도 10,000건까지만). */
 export const FSC_MAX_ROWS = 10_000;
-/** 요청 사이 최소 간격. 활용자가이드의 초당 30건보다 훨씬 느리게 부른다. */
-export const FSC_CALL_GAP_MS = 2_000;
+/** 요청 사이 최소 간격(초당 약 7건). 활용자가이드의 초당 30건 안쪽. */
+export const FSC_CALL_GAP_MS = 150;
 export const FSC_TIMEOUT_MS = 90_000;
 /** 일시 오류(시간 초과, 5xx) 재시도 전 대기. */
 export const FSC_RETRY_WAITS_MS: readonly number[] = [10_000, 30_000];

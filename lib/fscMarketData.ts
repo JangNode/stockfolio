@@ -81,7 +81,8 @@ export async function fetchFscPage(op: FscOp, params: Record<string, string>, pa
     } catch (error) {
       lastCallAt = Date.now();
       if (error instanceof FscApiError) throw error;
-      last = scrubFscKey(error instanceof Error ? `${error.name} ${error.message}` : String(error));
+      const cause = error instanceof Error ? (error.cause as { code?: string } | undefined)?.code : undefined; // 접속 실패의 종류(시간 초과·연결 끊김 등)
+      last = scrubFscKey(error instanceof Error ? `${error.name} ${error.message}${cause ? ` (${cause})` : ""}` : String(error));
     }
     if (attempt < FSC_RETRY_WAITS_MS.length) await sleep(FSC_RETRY_WAITS_MS[attempt]);
   }

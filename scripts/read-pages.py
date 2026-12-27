@@ -2,11 +2,18 @@
 """[임시 연구 — 병합 금지] 이 세션에서 접속이 안 되는 공개 화면(논문 초록, 자료 이용 조건)을 읽는다.
 사이트마다 robots.txt를 먼저 읽고, 막혀 있거나 AI 수집기 이름으로 막혀 있으면 그 사이트는 읽지 않는다. 요청 간격 5초(robots의 Crawl-delay가 더 길면 그 값).
 로그인 없음, 저장 없음, 짧은 발췌만 출력. 묶음은 PAGES에서 고른다(READ_SET)."""
-import html, os, re, time, urllib.error, urllib.parse, urllib.request, urllib.robotparser
+import html, os, re, subprocess, tempfile, time, urllib.error, urllib.parse, urllib.request, urllib.robotparser
 
 UA = "research-probe"
 AI_BOTS = ["ClaudeBot", "Claude-Web", "anthropic-ai", "GPTBot", "CCBot"]
 PAGES = {
+    # 2026-12-27 자율 회차 14: 이익의 계절성(Chang·Hartzmark·Solomon·Soltes 2017) — 정의와 결과
+    "r14": [
+        ("https://corpgov.law.harvard.edu/2016/09/22/being-surprised-by-the-unsurprising-earnings-seasonality-and-stock-returns", r"season|quintile|basis points|value|announce|analyst|sampl|return", 30),
+        ("https://ideas.repec.org/a/oup/rfinst/v30y2017i1p281-323..html", r"season|quintile|basis points|earnings", 8),
+        ("https://www7.uc.cl/economia/finance_uc/docs/conferences/9th/SOLOMON%20Seasonality%204-6-15_FINAL_PUBLIC.pdf",
+         r"earnrank|earnings rank|five years|20 quarters|quarter t|t-23|t-4|quintile|value.weight|large firm|firm size|market capitali[sz]ation|heston|momentum|international|countr|missing|require|hold|portfolio.{0,40}month|expected (earnings )?announcement", 90),
+    ],
     # 한국 시장 이상현상 148개 재현(공개 논문, JDQS 2020) — 2026-12-27 19:26 HTTP 403(자동 접속 거부). 다시 요청하지 않는다
     "r13b": [
         ("https://www.emerald.com/insight/content/doi/10.1108/jdqs-03-2020-0004/full/html", r"\|.*\d\.\d|value-weighted|KOSPI|categor|surviv|sample period|licen|Creative Commons|large", 260),
@@ -41,6 +48,16 @@ def get(url: str, gap: float = 5.0):
         return 0, type(e).__name__.encode(), ""
 
 
+def pdf_text(raw: bytes) -> str:
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "a.pdf"), "wb") as f:
+            f.write(raw)
+        r = subprocess.run(["pipx", "run", "--spec", "pdfminer.six", "pdf2txt.py", os.path.join(d, "a.pdf")], capture_output=True, text=True, timeout=300)
+        if r.returncode:
+            print(f"    PDF를 글자로 바꾸지 못함: {r.stderr.strip()[-160:]}")
+        return re.sub(r"-\n(?=[a-z])", "", r.stdout).replace("\n\n", "\x00").replace("\n", " ").replace("\x00", "\n")
+
+
 def text(raw: bytes) -> str:
     t = re.sub(r"(?is)<(script|style|svg|nav|footer|noscript)[^>]*>.*?</\1>", " ", raw.decode("utf-8", "replace"))
     t = re.sub(r"(?i)</t[dh]>\s*", " | ", re.sub(r"\s*\n\s*", " ", t))
@@ -50,7 +67,7 @@ def text(raw: bytes) -> str:
 
 robots: dict = {}
 n = 0
-for url, words, cap in PAGES[os.environ.get("READ_SET") or "r13b"]:
+for url, words, cap in PAGES[os.environ.get("READ_SET") or "r14"]:
     host = urllib.parse.urlsplit(url).netloc
     if host not in robots:
         code, raw, _ = get(f"https://{host}/robots.txt"); n += 1
@@ -67,7 +84,7 @@ for url, words, cap in PAGES[os.environ.get("READ_SET") or "r13b"]:
     if blocked:
         print(f"  {url}\n    robots.txt가 막음({', '.join(blocked)}) → 읽지 않는다"); continue
     code, raw, kind = get(url, max(5.0, float(rp.crawl_delay("*") or 0))); n += 1
-    t = text(raw)
+    t = pdf_text(raw) if raw[:5] == b"%PDF-" else text(raw)
     print(f"  {url}\n    HTTP {code} {kind} 글자 {len(t)}자")
     seen, k = set(), 0
     for s in re.split(r"\n+|(?<=[.!?]) ", t):

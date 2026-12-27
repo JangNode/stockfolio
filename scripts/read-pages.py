@@ -7,6 +7,12 @@ import html, os, re, subprocess, tempfile, time, urllib.error, urllib.parse, url
 UA = "research-probe"
 AI_BOTS = ["ClaudeBot", "Claude-Web", "anthropic-ai", "GPTBot", "CCBot"]
 PAGES = {
+    # 2026-12-27 자율 회차 12: GDELT 이용 약관 원문(홈페이지 소개 화면이 안내 화면으로 바뀌어 새 주소와 보관본을 확인)
+    "gdelt": [
+        ("https://gdeltproject.org/about", r"terms|unrestricted|redistribut|citation|without fee|license|API|transition|interim", 20),
+        ("https://web.archive.org/web/2026/https://www.gdeltproject.org/about.html", r"terms|unrestricted|redistribut|citation|without fee|license", 20),
+        ("https://blog.gdeltproject.org/?p=24262", r"terms|API|transition|infrastructure|limit|legacy", 14),
+    ],
     # 2026-12-27 자율 회차 14 보충: r14의 대학 PDF가 느려서, 같은 논문의 정의를 소개 글에서 먼저 확인
     "r14b": [
         ("https://alphaarchitect.com/2014/11/earnings-seasonality-and-stock-returns", r"season|rank|quintile|quarter|announce|basis|bps|month|large|value|window|year", 40),
@@ -73,7 +79,7 @@ def text(raw: bytes) -> str:
 
 robots: dict = {}
 n = 0
-for url, words, cap in PAGES[os.environ.get("READ_SET") or "r14b"]:
+for url, words, cap in PAGES[os.environ.get("READ_SET") or "gdelt"]:
     host = urllib.parse.urlsplit(url).netloc
     if host not in robots:
         code, raw, _ = get(f"https://{host}/robots.txt"); n += 1

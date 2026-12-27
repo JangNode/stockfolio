@@ -23,7 +23,9 @@
 
 ## 배치
 
-- `.github/workflows/sm3-daily.yml`: 평일 12:55 KST. 몇 시간 늦어도 결과가 같아(매번 첫 신호일부터 다시 계산) GitHub `schedule`로 충분하다. `scripts/sm3-daily.ts` 실행.
+- `.github/workflows/sm3-daily.yml`: 평일 11:30 KST에 pg_cron `trigger-sm3-daily`가 부른다(휴장일은 건너뜀). `scripts/sm3-daily.ts` 실행. 그날 종가에 체결할 주문(월 체결·손절·LV 매도)이 장중에 화면에 나오게 하기 위해서다.
+- 예비: GitHub `schedule`(12:55 KST 예약)도 그대로 둔다. 실제로는 저녁에 시작하므로(2026-12-17~12-25에 18:59~20:09 KST) 오전 실행이 실패한 날의 재시도 역할만 한다. 매번 첫 신호일부터 다시 계산하고 이미 있는 매매는 건너뛰므로 두 번 돌아도 결과가 같다.
+- 되돌리기: `select cron.unschedule('trigger-sm3-daily');`을 담은 새 마이그레이션.
 - **저장된 계산 상태 없음.** 첫 신호일(2026-12-30)부터 2025년 이후 연도별 Parquet으로 다시 계산해 `paper_trades`·`paper_positions`·`paper_daily_snapshots`·`paper_portfolios.cash`와, 화면용 한 행 `sm3_state`를 덮어쓴다. 거래 기록은 같은 (날짜·종목·방향)이 이미 있으면 다시 넣지 않는다.
 - **신호일 확인**: 거래일 10:30 KST 뒤에는 가격 파일에 직전 거래일까지 있어야 한다. 없거나 캘린더로 월말을 확인할 수 없으면 **저장하지 않고 실패한다**(워크플로 실패 + `schedule_scrape_status` `SM3`의 `last_error`). 월말 신호를 놓치거나 지난 주문을 다시 보여 주지 않기 위해서다.
 - 첫 신호(2026-12-30) 이전에는 아무것도 쓰지 않는다. 시작 체결은 2027-01-04 종가이고, 그 종가는 다음 거래일 낮에 반영된다.

@@ -2,7 +2,7 @@
  * 한국거래소(KRX) 거래일 캘린더를 연 1회 KIS 국내휴장일조회(chk-holiday)에서 자동
  * 수집해 DB에 반영하는 배치. 파싱/검증 실패 시 기존 저장된 캘린더는 그대로 두고
  * 에러만 명확히 남긴다(절대 덮어쓰지 않음) — 워크플로 자체가 실패로 끝나 눈에
- * 띄게 한다. 성공하면 캘린더 전체를 최신 결과로 교체한다.
+ * 띄게 한다. 성공하면 오늘부터의 캘린더를 최신 결과로 교체하고 지난 날짜는 남긴다.
  * scripts/sync-rate-schedules.ts와 동일한 형태다.
  *
  * 필요 환경변수: KIS_APP_KEY, KIS_APP_SECRET, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY

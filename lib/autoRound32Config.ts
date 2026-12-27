@@ -42,8 +42,8 @@ export const R32_SOFT_DEADLINE_MINUTES = 255;
 export const R32_FLUSH_EVERY_CORPS = 40;
 
 // ---- 시험(LZP1). 사전등록: docs/research/queue-20261227-lzp.md ----
-/** 직전까지 쓴 번호 다음. 시험 직전에 실제 누적으로 확인한다. */
-export const R32_TRIAL = 553;
+/** 직전까지 쓴 번호 다음(553은 먼저 시험하는 ESN1이 쓴다). 시험 직전에 실제 누적으로 확인한다. */
+export const R32_TRIAL = 554;
 /** 수집 뒤 점검(only=r32check) P7이 정한 첫 월말. 성과 계산 전에 채운다. */
 export const R32_FIRST_SIGNAL = "2014-05-30";
 export const R32_N = 6;

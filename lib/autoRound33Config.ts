@@ -1,3 +1,5 @@
+import type { FipP } from "@/lib/fip1cForwardConfig";
+import { FIP1_P0 } from "@/lib/fip1cForwardConfig";
 // 시험 묶음 33(ESN1 이익의 계절성) 기준값. 정의·판정 기준: docs/research/esn-probe.md(점검을 돌리기 전 커밋). 결과를 보고 바꾸지 않는다
 /** 순위를 매기는 창은 발표될 분기보다 이만큼 앞선 분기에서 끝난다(논문: 직전 1년은 뺀다). */
 export const R33_GAP_Q = 4;
@@ -20,3 +22,20 @@ export const R33_P0: R33Pick = { n: R33_N, keepRank: R33_N * R33_KEEP_MULT, look
 /** 창이 모두 찬 종목만으로 E2·E3에 못 미칠 때 한 번만 쓰는 대신 규칙(점검 전 고정). */
 export const R33_FALLBACK_SHARE = 0.8;
 export const r33MinQ = (look: number, minShare: number): number => Math.ceil(look * minShare - 1e-9);
+
+// ---- 시험(ESN1). 사전등록: docs/research/queue-20261227-esn.md ----
+/** 직전까지 쓴 번호 다음. 시험 직전에 실제 누적으로 확인한다. */
+export const R33_TRIAL = 553;
+/** 자료 점검 E2가 정한 첫 월말(docs/research/esn-probe.md §4, 대신 규칙). */
+export const R33_FIRST_SIGNAL = "2016-11-30";
+export const R33_SCORE_TOL = 1e-9;
+export const R33_OFF_TOL = 1e-10;
+/** src "fip"는 배선 점검용 off-switch(FIP1 순위표) — 시험 정의가 아니다. */
+export interface R33P extends FipP { look: number; minShare: number; item: R33Item; src: "esn" | "fip" }
+/** 기본 규칙(20개 모두)이 E2에 못 미쳐, 점검 전에 정해 둔 대신 규칙(80% 이상)을 쓴다. */
+export const R33_TP0: R33P = { ...FIP1_P0, ...R33_P0, minShare: R33_FALLBACK_SHARE, src: "esn" };
+export const R33_NBS: [string, Partial<R33P>][] = [
+  ["종목 수 4(유지 8)", { n: 4, keepRank: 8 }], ["종목 수 5(유지 10)", { n: 5, keepRank: 10 }],
+  ["창 16개 분기", { look: 16 }], ["순이익 대신 영업이익", { item: "oi" }],
+];
+export const R33_TITLE = "ESN1: DS6 코어 2(40%) + 이번에 발표될 분기가 해마다 실적이 좋았던 K200P 6종목 위성(60%), 월 리밸런스";

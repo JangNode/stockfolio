@@ -20,7 +20,7 @@ async function get(path: string, q: string): Promise<Buffer> {
       const r = await fetch(`${DART}/${path}?crtfc_key=${process.env.DART_API_KEY_2}&${q}`, { signal: AbortSignal.timeout(90_000) }), b = Buffer.from(await r.arrayBuffer());
       await sleep(GAP_MS);
       return b;
-    } catch (e) { console.log(`  (요청 실패 ${path} ${a}회: ${(e as Error).name})`); if (a >= 3) throw new Error(`DART 요청 3회 실패: ${(e as Error).name}`); await sleep(1000 * 2 ** a); }
+    } catch (e) { const why = `${(e as Error).name} ${((e as Error).cause as { code?: string } | undefined)?.code ?? ""}`.trim(); console.log(`  (요청 실패 ${path} ${a}회: ${why})`); if (a >= 3) throw new Error(`DART 요청 3회 실패: ${why}`); await sleep(1000 * 2 ** a); }
   }
 }
 interface Filing { report_nm: string; rcept_no: string; rcept_dt: string; rm: string }

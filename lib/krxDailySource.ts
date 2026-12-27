@@ -1,6 +1,6 @@
 import "server-only";
 import { FSC_FIRST_DATE } from "@/lib/fscConfig";
-import { fetchFscAll } from "@/lib/fscMarketData";
+import { fetchFscAll, FscApiError } from "@/lib/fscMarketData";
 import { KRX_DAY_MEMO_DATES, KRX_DAY_MIN_ROWS, KRX_DAY_PATHS, KRX_OPEN_API_BASE_URL, KRX_RETRY_WAITS_MS, KRX_TIMEOUT_MS, type KrxDayKind } from "@/lib/krxDailySourceConfig";
 
 /**
@@ -59,7 +59,9 @@ async function fromKrx(kind: KrxDayKind, basDd: string): Promise<KrxDayRow[]> {
     try {
       const res = await fetch(`${KRX_OPEN_API_BASE_URL}/${KRX_DAY_PATHS[kind]}?basDd=${basDd}`, { headers: { AUTH_KEY: krxKey() }, signal: AbortSignal.timeout(KRX_TIMEOUT_MS) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return ((await res.json()) as { OutBlock_1?: KrxDayRow[] }).OutBlock_1 ?? [];
+      const rows = ((await res.json()) as { OutBlock_1?: KrxDayRow[] }).OutBlock_1;
+      if (!Array.isArray(rows)) throw new Error("응답에 자료 항목(OutBlock_1)이 없음");
+      return rows;
     } catch (e) {
       last = e;
       if (attempt < KRX_RETRY_WAITS_MS.length) await sleep(KRX_RETRY_WAITS_MS[attempt]);
@@ -68,34 +70,46 @@ async function fromKrx(kind: KrxDayKind, basDd: string): Promise<KrxDayRow[]> {
   throw new Error(`KRX ${kind}(${basDd}) ${KRX_RETRY_WAITS_MS.length + 1}회 실패: ${messageOf(last)}`);
 }
 
+/**
+ * 이 실행에서 금융위원회 서버에 연결하지 못한 적이 있는지. 연결이 안 되는 GitHub 실행기는 그 실행이 끝날 때까지 계속 안 됐다
+ * (2026-12-27 점검: 36대 중 9대). 예비 경로가 있는 동안은 날짜마다 다시 기다리지 않고 바로 예비 경로를 쓴다.
+ */
+let fscUnreachable = false;
+
 /** 하루치 자료(date는 YYYY-MM-DD 또는 YYYYMMDD). 동작은 파일 위 설명 참고. */
 export async function fetchKrxDay(kind: KrxDayKind, date: string): Promise<KrxDayRow[]> {
-  const basDd = date.replaceAll("-", ""), useFsc = fscKey() !== "" && basDd >= FSC_FIRST_DATE.replaceAll("-", "");
-  let problem = useFsc ? "" : "금융위원회 자료를 쓸 수 없는 날짜이거나 키가 없음";
-  if (useFsc) {
+  const basDd = date.replaceAll("-", ""), hasKrx = krxKey() !== "";
+  const canFsc = fscKey() !== "" && basDd >= FSC_FIRST_DATE.replaceAll("-", ""), useFsc = canFsc && !(fscUnreachable && hasKrx);
+  let problem = "", partial = false;
+  if (!canFsc) problem = "금융위원회 자료를 쓸 수 없는 날짜이거나 키가 없음";
+  else if (!useFsc) problem = "이 실행에서 금융위원회 서버에 연결하지 못함";
+  else {
     try {
       const rows = await fromFsc(kind, basDd);
       if (rows.length >= KRX_DAY_MIN_ROWS[kind]) return rows;
-      if (rows.length > 0) problem = `금융위원회 ${kind}(${basDd}) ${rows.length}행 < ${KRX_DAY_MIN_ROWS[kind]}행 — 아직 올라오는 중으로 봄`;
+      if (rows.length > 0) { partial = true; problem = `금융위원회 ${kind}(${basDd}) ${rows.length}행 < ${KRX_DAY_MIN_ROWS[kind]}행 — 아직 올라오는 중으로 봄`; }
     } catch (e) {
+      if (!(e instanceof FscApiError)) fscUnreachable = true;
       problem = messageOf(e);
     }
   }
-  if (krxKey() === "") {
+  if (!hasKrx) {
     if (problem) throw new Error(`${problem} (예비 경로 KRX 키 없음)`);
     return [];
   }
+  let rows: KrxDayRow[];
   try {
-    const rows = await fromKrx(kind, basDd);
-    if (rows.length > 0) {
-      if (useFsc) console.log(`[시세 출처] ${kind} ${basDd}: 예비 경로 KRX ${rows.length}행 사용(${problem || "금융위원회 자료 없음"})`);
-      return rows;
-    }
+    rows = await fromKrx(kind, basDd);
   } catch (e) {
     if (problem) throw new Error(`${problem} / ${messageOf(e)}`);
     console.warn(`[시세 출처] ${kind} ${basDd}: 금융위원회 자료 없음, 예비 경로 실패(${messageOf(e)}) — 휴장일이거나 아직 올라오지 않은 날로 봄`);
     return [];
   }
-  if (useFsc && problem) throw new Error(`${problem} / KRX에도 자료 없음`);
+  if (rows.length > 0) {
+    if (canFsc) console.log(`[시세 출처] ${kind} ${basDd}: 예비 경로 KRX ${rows.length}행 사용(${problem || "금융위원회 자료 없음"})`);
+    return rows;
+  }
+  // KRX가 정상 응답으로 0행을 주면 휴장일이거나 아직 올라오지 않은 날이다. 새 자료가 일부만 올라온 날은 거래일이므로 던진다.
+  if (partial) throw new Error(`${problem} / KRX에도 자료 없음`);
   return [];
 }

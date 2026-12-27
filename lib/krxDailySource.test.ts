@@ -41,16 +41,30 @@ test("덜 올라온 하루치는 쓰지 않는다: KRX가 있으면 KRX, 없으�
   delete process.env.KRX_API_KEY;
   await assert.rejects(fetchKrxDay("stk_bydd_trd", "2026-12-08"), /아직 올라오는 중/);
 });
-test("새 자료 없음 + KRX 오류(종료 뒤)는 빈 배열, 둘 다 오류면 던지고 키는 드러나지 않는다", async () => {
-  fsc = () => fscBody([]); krx = () => ({ status: 403 });
-  assert.deepEqual(await fetchKrxDay("etf_bydd_trd", "2026-12-09"), []);
-  fsc = (u) => new Error(`연결 실패 ${u.toString()}`);
-  await assert.rejects(fetchKrxDay("etf_bydd_trd", "2026-12-10"), (e: Error) => !e.message.includes("fsc-key-value") && !e.message.includes("krx-key-value") && /HTTP 403/.test(e.message));
-});
 test("2020년 이전은 KRX만 부르고, 지수는 이름이 정확히 같은 것만 돌려준다", async () => {
   fsc = () => new Error("부르면 안 됨"); krx = () => krxRows(900);
   await fetchKrxDay("stk_bydd_trd", "2019-12-30");
   assert.equal(seen.join(), "krx");
   fsc = () => fscBody([{ basDt: "20261223", idxNm: "코스피", clpr: "4,100.50" }, { basDt: "20261223", idxNm: "코스피 200", clpr: "550" }]);
   assert.deepEqual(await fetchKrxDay("kospi_dd_trd", "2026-12-23"), [{ BAS_DD: "20261223", IDX_NM: "코스피", CLSPRC_IDX: "4100.50" }]);
+});
+test("새 자료 없음 + KRX 오류(종료 뒤)는 빈 배열, 둘 다 오류면 던지고 키는 드러나지 않는다", async () => {
+  fsc = () => fscBody([]); krx = () => ({ status: 403 });
+  assert.deepEqual(await fetchKrxDay("etf_bydd_trd", "2026-12-09"), []);
+  fsc = (u) => new Error(`연결 실패 ${u.toString()}`);
+  await assert.rejects(fetchKrxDay("etf_bydd_trd", "2026-12-10"), (e: Error) => !e.message.includes("fsc-key-value") && !e.message.includes("krx-key-value") && /HTTP 403/.test(e.message));
+});
+// 아래는 연결 실패를 기억하는 상태가 남으므로 맨 뒤에 둔다
+test("금융위원회 서버에 연결하지 못하면 그 뒤로는 바로 KRX를 쓰고, KRX의 정상적인 0행은 휴장일로 본다", async () => {
+  fsc = () => new Error("연결 실패"); krx = () => krxRows(950);
+  assert.equal((await fetchKrxDay("stk_bydd_trd", "2026-12-14")).length, 950);
+  krx = () => krxRows(0);
+  assert.deepEqual(await fetchKrxDay("stk_bydd_trd", "2026-12-25"), []);
+  assert.equal(seen.includes("fsc"), false);
+  krx = () => ({ json: { respMsg: "종료" } });
+  await assert.rejects(fetchKrxDay("stk_bydd_trd", "2026-12-15"), /연결하지 못함.*OutBlock_1/);
+});
+test("KRX 키가 없으면(종료 뒤) 연결 실패 뒤에도 금융위원회 서버를 다시 부른다", async () => {
+  delete process.env.KRX_API_KEY; fsc = () => fscBody(fscStock(900, "KOSPI"));
+  assert.equal((await fetchKrxDay("stk_bydd_trd", "2026-12-16")).length, 900);
 });

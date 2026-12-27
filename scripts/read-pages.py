@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""[임시 연구 — 병합 금지] 이 세션에서 접속이 안 되는 공개 화면(논문 초록, 자료 이용 조건)을 읽는다.
+사이트마다 robots.txt를 먼저 읽고, 막혀 있거나 AI 수집기 이름으로 막혀 있으면 그 사이트는 읽지 않는다. 요청 간격 5초(robots의 Crawl-delay가 더 길면 그 값).
+로그인 없음, 저장 없음, 짧은 발췌만 출력. 묶음은 PAGES에서 고른다(READ_SET)."""
+import html, os, re, time, urllib.error, urllib.parse, urllib.request, urllib.robotparser
+
+UA = "research-probe"
+AI_BOTS = ["ClaudeBot", "Claude-Web", "anthropic-ai", "GPTBot", "CCBot"]
+PAGES = {
+    # 2026-12-27 자율 회차 13 준비: 웹사이트 방문 순위(근거·자료 이용 조건), 현금전환주기(근거)
+    "r13": [
+        ("https://newsroom.haas.berkeley.edu/companies-website-traffic-proves-powerful-predictor-of-financial-performance-and-stock-returns/", r"traffic|return|sampl|journal|author|institution|large|cost|visit", 26),
+        ("https://tranco-list.eu/", r"licen|terms|research|commercial|cite|list|date|alexa|umbrella|majestic|crux|radar|farsight", 30),
+        ("https://tranco-list.eu/methodology", r"licen|alexa|umbrella|majestic|quantcast|crux|radar|farsight|20[12]\d|subdomain", 30),
+        ("https://tranco-list.eu/api_documentation", r"limit|rate|date|list|key|auth|rank", 24),
+        ("https://toplists.net.in.tum.de/", r"licen|archive|alexa|umbrella|majestic|20[012]\d|use", 20),
+        ("https://alphaarchitect.com/2019/04/a-remarkable-new-factor-the-cash-conversion-cycle/", r"cash conversion|decile|alpha|quarter|month|large|long|short|industry|receivable|payable", 26),
+        ("https://ideas.repec.org/a/eee/jbfina/v140y2022ics037842662200111x.html", r"CCC|cash conversion|market|effect", 8),
+        ("https://ideas.repec.org/a/eee/jfinec/v133y2019i2p472-497.html", r"CCC|cash conversion|large|decile", 8),
+        ("https://dspace.kaist.ac.kr/handle/10203/284882", r"CCC|cash conversion|현금전환|decile|alpha", 10),
+        ("https://s-space.snu.ac.kr/handle/10371/166344", r"CCC|cash conversion|현금전환|return|alpha", 10),
+    ],
+}
+last = 0.0
+
+
+def get(url: str, gap: float = 5.0):
+    global last
+    time.sleep(max(0.0, last + gap - time.time()))
+    last = time.time()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=60) as r:
+            return r.status, r.read(4_000_000), r.headers.get("content-type", "")
+    except urllib.error.HTTPError as e:
+        return e.code, b"", ""
+    except Exception as e:  # noqa: BLE001 — 접속 실패 종류만 남긴다
+        return 0, type(e).__name__.encode(), ""
+
+
+def text(raw: bytes) -> str:
+    t = re.sub(r"(?is)<(script|style|svg|nav|footer|noscript)[^>]*>.*?</\1>", " ", raw.decode("utf-8", "replace"))
+    t = re.sub(r"(?i)</(p|div|li|h\d|tr|td|br)>|<br\s*/?>", "\n", t)
+    return html.unescape(re.sub(r"[ \t]+", " ", re.sub(r"<[^>]+>", " ", t)))
+
+
+robots: dict = {}
+n = 0
+for url, words, cap in PAGES[os.environ.get("READ_SET", "r13")]:
+    host = urllib.parse.urlsplit(url).netloc
+    if host not in robots:
+        code, raw, _ = get(f"https://{host}/robots.txt"); n += 1
+        body = raw.decode("utf-8", "replace") if code == 200 else ""
+        rp = urllib.robotparser.RobotFileParser(); rp.parse(body.splitlines())
+        ok = code == 404 or (code == 200 and "user-agent" in body.lower()) or (code == 200 and not body.strip())
+        robots[host] = (ok, rp, code)
+        named = [b for b in AI_BOTS if re.search(rf"(?im)^\s*user-agent:\s*{re.escape(b)}\s*$", body)]
+        print(f"\n### {host} robots.txt HTTP {code} {len(body)}자{' ' + raw.decode()[:40] if code == 0 else ''} | 이름이 적힌 AI 수집기: {', '.join(named) or '없음'}")
+    ok, rp, code = robots[host]
+    if not ok:
+        print(f"  {url}\n    robots.txt를 읽지 못해 읽지 않는다"); continue
+    blocked = [b for b in [UA, *AI_BOTS] if not rp.can_fetch(b, url)]
+    if blocked:
+        print(f"  {url}\n    robots.txt가 막음({', '.join(blocked)}) → 읽지 않는다"); continue
+    code, raw, kind = get(url, max(5.0, float(rp.crawl_delay("*") or 0))); n += 1
+    t = text(raw)
+    print(f"  {url}\n    HTTP {code} {kind} 글자 {len(t)}자")
+    seen, k = set(), 0
+    for s in re.split(r"\n+|(?<=[.!?]) ", t):
+        s = s.strip()
+        if 25 < len(s) and s not in seen and re.search(words, s, re.I) and k < cap:
+            seen.add(s); k += 1
+            print(f"    - {s[:420]}")
+print(f"\n요청 {n}건, 저장 0")

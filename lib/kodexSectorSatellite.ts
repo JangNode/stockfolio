@@ -17,6 +17,7 @@ import {
   KSS_TRIM_MIN_ACCOUNT_WEIGHT,
   KSS_SATELLITE_CAP,
   KSS_ETF_SLIPPAGE,
+  KSS_MARKET_CLOSE_HM,
 } from "@/lib/kodexSectorSatelliteConfig";
 
 /**
@@ -92,6 +93,11 @@ export function isKssExcluded(code: string, name: string | undefined, induty: st
 
 export function sectorOf(induty: string | undefined): string | null {
   return induty ? induty.slice(0, KSS_SECTOR_CODE_LENGTH) : null;
+}
+
+/** 체결일 장이 끝난 뒤에 계산된 신호인가 — 그 달 첫 거래일 실행이 실패해 나중에 복구한 신호(그날 종가에 실제로는 매매할 수 없었다). */
+export function isKssRecoveredSignal(s: { trade_date: string; computed_at: string }): boolean {
+  return Date.parse(s.computed_at) > Date.parse(`${s.trade_date}T${KSS_MARKET_CLOSE_HM}:00+09:00`);
 }
 
 /** YYYY-MM-DD의 달에서 months개월 앞 달의 말일(달력 기준). 연구의 "m − k번째 월말 거래일 이하 마지막 행"과 같은 행을 고르는 데 쓴다. */

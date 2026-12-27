@@ -66,6 +66,21 @@ async function dart(corp: string, fy: number, ord: number, fs: string): Promise<
   }
   return null;
 }
+/** 기업개황의 업종 코드만 읽는다(대표자·주소 등 나머지는 버린다). null = 조회 실패. */
+async function industryOf(corp: string): Promise<string | null> {
+  for (let a = 0; a <= C.R30_MAX_RETRIES; a++) {
+    const k = reserve();
+    if (!k) return null;
+    const now = Date.now(), s = Math.max(now, nextSlot);
+    nextSlot = s + C.R30_GAP_MS;
+    if (s > now) await sleep(s - now);
+    try {
+      const r = await fetch(`https://opendart.fss.or.kr/api/company.json?corp_code=${corp}&crtfc_key=${k.value}`, { signal: AbortSignal.timeout(C.R30_FETCH_TIMEOUT_MS) }), j = (await r.json()) as { status?: string; induty_code?: string };
+      return str(j.status) === "000" ? str(j.induty_code) : null;
+    } catch (e) { console.log(`  (기업개황 요청 실패 ${corp}: ${(e as Error).name})`); await sleep(C.R30_RETRY_BASE_MS * 2 ** a); }
+  }
+  return null;
+}
 /** 연결 → 별도. first가 OFS면(보유 자료에 별도만 있음) 순서를 바꾼다. */
 async function statement(corp: string, code: string, p: Per, first: string): Promise<{ rep: R30Rep; status: string; raw: R30Raw[] } | null> {
   for (const fs of first === "OFS" ? ["OFS", "CFS"] : ["CFS", "OFS"]) {
@@ -167,9 +182,19 @@ async function main(): Promise<void> {
     const goneK = dec.filter((c) => !isFin(c) && gone(c)), freshK = goneK.filter(fresh), deadK = freshK.length > C.R30_PROBE_N ? pickN(freshK, C.R30_PROBE_N) : freshK;
     const kospi = new Set<string>();
     for (const d of days) if (d >= C.R30_FILL_FROM) for (const [c, m] of membAt(d) ?? []) if (m === "KOSPI") kospi.add(c);
-    const pool2 = [...kospi].sort().filter((c) => !everK.has(c) && !excluded.has(c) && gone(c) && !nonDec.has(corpOf.get(c) ?? "") && /^\d/.test(indOf.get(c) ?? "") && !/^6[456]/.test(indOf.get(c) as string) && !C.R30_FIN_NAME.test(nm.get(c) ?? "금융") && fresh(c));
+    // 채울 후보: 업종이 저장돼 있지 않은 회사는 DART 기업개황에서 업종만 조회한다(tax-probe.md §4-1).
+    const steps: string[] = [], cut = (label: string, xs: string[], f: (c: string) => boolean): string[] => { const o = xs.filter(f); steps.push(`${label} ${o.length}`); return o; };
+    let cand = cut("코스피 월말 목록에 있던 회사", [...kospi].sort(), () => true);
+    cand = cut("상장폐지", cand, gone); cand = cut("K200P 아님", cand, (c) => !everK.has(c)); cand = cut("우선주·스팩·리츠 아님", cand, (c) => !excluded.has(c));
+    cand = cut("DART 회사 코드 있음", cand, (c) => corpOf.has(c)); cand = cut("정기공시 목록 있음", cand, (c) => per.has(corpOf.get(c) as string)); cand = cut("12월 결산", cand, (c) => !nonDec.has(corpOf.get(c) as string));
+    cand = cut("대상 분기 있음·처음 봄", cand, fresh); cand = cut("이름에 금융 낱말 없음", cand, (c) => !C.R30_FIN_NAME.test(nm.get(c) ?? "금융"));
+    const ind = new Map<string, string>();
+    for (const c of cand) { const v = indOf.get(c) ?? (await industryOf(corpOf.get(c) as string)); if (v) ind.set(c, v); }
+    steps.push(`업종 조회 ${pool.run}건`);
+    const pool2 = cut("금융업 아님", cand, (c) => /^\d/.test(ind.get(c) ?? "") && !/^(6[456]|681)/.test(ind.get(c) as string));
+    console.log(`채울 후보를 고른 순서: ${steps.join(" → ")}`);
     const fill = pickN(pool2, C.R30_PROBE_N - deadK.length), dead = [...deadK, ...fill], live = pickN(dec.filter((c) => !isFin(c) && last(c) === h.dataEnd && fresh(c)), C.R30_PROBE_N);
-    const names = (xs: string[]): string => xs.map((c) => `${nm.get(c)}(${c}, ${indOf.get(c) ?? "업종없음"}, ~${last(c)}, ${appOf(c).length}분기)`).join(" · ");
+    const names = (xs: string[]): string => xs.map((c) => `${nm.get(c)}(${c}, ${indOf.get(c) ?? ind.get(c) ?? "업종없음"}, ~${last(c)}, ${appOf(c).length}분기)`).join(" · ");
     console.log(`1차 표본 ${seen1.size}개사는 뺀다 | K200P였던 비금융 상장폐지사 ${goneK.length}개(대상 분기 있음 ${goneK.filter((c) => appOf(c).length > 0).length}, 처음 보는 회사 ${freshK.length}) | 채울 후보(코스피 비금융 상장폐지, K200P 아님) ${pool2.length}개`);
     console.log(`상장폐지 ⓐ K200P였던 회사 ${deadK.length}: ${names(deadK)}\n상장폐지 ⓑ 채운 회사 ${fill.length}: ${names(fill)}\n생존 ${live.length}: ${live.map((c) => `${nm.get(c)}(${c})`).join(" · ")}`);
     if (dead.length < C.R30_PROBE_N || live.length < C.R30_PROBE_N) throw new Error("표본 20 + 20을 채우지 못함 — 요청하지 않고 멈춘다");

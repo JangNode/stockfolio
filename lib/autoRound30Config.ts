@@ -42,8 +42,8 @@ export const R30_TAX_TOL = { rel: 0.005, abs: 2_000_000 } as const;
 export const R30_PROBE_FYS = [2016, 2017, 2022] as const;
 export const R30_PROBE_N = 20;
 export const R30_PROBE_SEED = 20261227;
-/** 40개사 × 12분기 × 최대 2회(연결 없음 → 별도) = 960. */
-export const R30_PROBE_CALL_CAP = 1_000;
+/** 40개사 × 12분기 × 최대 2회(연결 없음 → 별도) = 960 + 채울 후보의 업종 조회(기업개황) 약 100. */
+export const R30_PROBE_CALL_CAP = 1_100;
 /** T7: 이 사업연도 보고서의 전년 칸을 그 앞 해 보고서와 맞춰 본다. */
 export const R30_PREV_FY = 2017;
 /** 표본을 채울 때 코스피 목록을 보는 첫 월말(2016 사업연도 첫 분기 이후). */

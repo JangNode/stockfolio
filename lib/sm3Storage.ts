@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import type { Sm3Day } from "@/lib/sm3Engine";
 import type { Sm3LedgerRow, Sm3PositionRow, Sm3State } from "@/lib/sm3Account";
+import { FIP1C_CALENDAR_SEARCH_DAYS } from "@/lib/fip1cConfig";
 import { SM3_PAPER_STYLE, SM3_STATUS_SOURCE } from "@/lib/sm3Config";
 
 /**
@@ -86,6 +87,13 @@ export async function syncSm3Positions(account: Sm3Account, holdings: readonly S
     const { error: delError } = await supabaseAdmin.from("paper_positions").delete().in("id", gone);
     if (delError) throw new Error(`SM3 보유 정리 실패: ${delError.message}`);
   }
+}
+
+/** dateIso(포함)까지 최근 개장일(오름차순). */
+export async function listRecentOpenDays(dateIso: string): Promise<string[]> {
+  const { data, error } = await supabaseAdmin.from("krx_trading_calendar").select("trade_date").eq("is_open", true).lte("trade_date", dateIso).order("trade_date", { ascending: false }).limit(FIP1C_CALENDAR_SEARCH_DAYS);
+  if (error) throw new Error(`KRX 거래일 캘린더 조회 실패: ${error.message}`);
+  return (data ?? []).map((r) => r.trade_date as string).reverse();
 }
 
 export async function updateSm3Cash(portfolioId: string, cash: number): Promise<void> {

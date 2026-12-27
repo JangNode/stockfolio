@@ -100,8 +100,9 @@ async function main(): Promise<void> {
     if (open === false) { console.log(`오늘(${today})은 휴장일 — 계산하지 않고 끝낸다.`); return; }
     const prev = await getPrevOpenDay(today);
     if (prev !== null && prev.slice(0, 7) === today.slice(0, 7)) { console.log(`오늘(${today})은 그 달 첫 거래일이 아니다(직전 거래일 ${prev}) — 계산하지 않고 끝낸다.`); return; }
-    if (prev === null) console.log("거래일 캘린더에서 직전 거래일을 찾지 못했다(연초 캘린더 교체) — 가격 데이터의 마지막 거래일로 정한다.");
-    signalDates = prev ? [prev] : [];
+    // 가격 자료의 마지막 날로 대신 정하지 않는다: 그날 가격 갱신이 실패했으면 월말이 아닌 날이 신호일로 저장된다.
+    if (prev === null) throw new Error(`거래일 캘린더에 ${today} 직전 거래일이 없어 신호일이 그 달 마지막 거래일인지 확인할 수 없다 — 저장하지 않는다. 캘린더를 확인한 뒤 signal_date 입력으로 다시 실행한다`);
+    signalDates = [prev];
   }
   if (!verify && signalDates.length === 1 && (await getFip1cSignal(signalDates[0]))) {
     console.log(`신호일 ${signalDates[0]} 행이 이미 있다 — 덮어쓰지 않고 끝낸다.`);
@@ -120,11 +121,6 @@ async function main(): Promise<void> {
   const loaded = await loadFip1cData(snapshots);
   const { data, nameOf, rawCloseAsOf, dataEnd } = loaded;
   console.log(`가격: 종목 ${data.stocks.length}개, 거래일 ${data.cal.length}일 ${data.cal[0]}~${dataEnd} | 제외 규칙 ${data.excluded.size}종목 | 월말 KOSPI 목록 ${stored.length}개(${stored[0].date}~${stored[stored.length - 1].date}, 수집 파일 ~${fileEnd}) | ${((Date.now() - T0) / 1000).toFixed(0)}초`);
-  if (signalDates.length === 0) {
-    if (dataEnd.slice(0, 7) === today.slice(0, 7)) { console.log(`가격 데이터 마지막 거래일 ${dataEnd}이 이번 달이라 첫 거래일로 볼 수 없다 — 끝낸다.`); return; }
-    signalDates = [dataEnd];
-    if (await getFip1cSignal(dataEnd)) { console.log(`신호일 ${dataEnd} 행이 이미 있다 — 덮어쓰지 않고 끝낸다.`); return; }
-  }
   const calSet = new Set(data.cal);
   for (const d of signalDates) {
     if (!calSet.has(d)) throw new Error(`신호일 ${d} 가격 자료가 Parquet에 없다(데이터 마지막 ${dataEnd}) — 시장 국면 배치의 현재 연도 Parquet 갱신이 아직이거나 실패했을 수 있다. 갱신 뒤 signal_date 입력으로 다시 실행한다`);

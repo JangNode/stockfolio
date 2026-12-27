@@ -92,6 +92,8 @@ export const SM3_DATA_START_YEAR = 2025;
 export const SM3_ENDED_GRACE_DAYS = FIP1C_ENDED_GRACE_DAYS;
 
 // ---- 운영 ----
+/** 이 시각(KST)이 지나면 가격 파일에 직전 거래일까지 있어야 한다. 시장 국면 배치가 거래일 10:00에 갱신하고 2분 안에 끝난다(2026-12 실행 기록). */
+export const SM3_PRICE_READY_HM = "10:30";
 /** 화면이 읽는 최근 상태 행 수. */
 export const SM3_API_STATE_LIMIT = 1;
 /** 화면 목표 표에서 같은 신호일 목표를 보여주는 계좌 금액(원) — 시작 금액과 같다. */

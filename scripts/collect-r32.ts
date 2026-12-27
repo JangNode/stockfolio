@@ -7,7 +7,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { encodeTable, decodeTable, downloadBuf, uploadBuf, storageUsage, MiB, kstDate, kstTime, type ColDef, type Row } from "@/lib/nBookStore";
 import * as C from "@/lib/autoRound32Config";
-import { r32Filings, r32Key, r32Latest, r32Scores, type R32Doc, type R32Filing } from "@/lib/autoRound32Sig";
+import { r32DocFromRow, r32Filings, r32Key, r32Latest, r32Scores, type R32Doc, type R32Filing } from "@/lib/autoRound32Sig";
 import { cosine, jaccard, mainXml, termFreq } from "@/lib/reportText";
 import { loadHarness, loadK200P, mulberry32, selectAll, SNAP_END, storageLine, verifySnapshotManifest } from "./researchHarness";
 
@@ -238,8 +238,9 @@ async function main(): Promise<void> {
 
   /** 수집 뒤 점검: 월말 계산 가능 비율과 종목 수. 수익률 계산 없음 */
   function check(rs: Row[]): void {
-    const docs = new Map<string, R32Doc[]>();
-    for (const r of rs) { const c = str(r.stock_code); (docs.get(c) ?? (docs.set(c, []).get(c) as R32Doc[])).push({ corp: str(r.corp_code), fy: Number(r.fy), ord: Number(r.ord), pend: str(r.period_end), no: str(r.rcept_no), dt: str(r.rcept_dt), status: str(r.status), hangul: Number(r.hangul), cos: typeof r.cos === "number" ? r.cos : null, jac: typeof r.jac === "number" ? r.jac : null }); }
+    const byCorp = new Map<string, R32Doc[]>();
+    for (const r of rs) { const x = r32DocFromRow(r); (byCorp.get(x.corp) ?? (byCorp.set(x.corp, []).get(x.corp) as R32Doc[])).push(x); }
+    const docs = new Map(all.map((c) => [c, byCorp.get(corpOf.get(c) ?? "") ?? []]));
     // 기본 정의와 이웃값 모두 60%를 넘는 달부터 시작한다(둘 중 적은 쪽으로 센다)
     const per = days.map((d) => { const codes = memb.get(d) as string[]; return { d, n: Math.min(...[1, 2].flatMap((w) => (["cos", "jac"] as const).map((x) => r32Scores(codes, docs, d, x, w).size))), k: codes.length }; });
     let s = per.length;

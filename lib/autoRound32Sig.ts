@@ -31,6 +31,11 @@ export function r32Filings(rows: readonly Record<string, unknown>[]): { by: Map<
   return { by, nonDec, oddAnnual };
 }
 
+export function r32DocFromRow(r: Record<string, unknown>): R32Doc {
+  const num = (v: unknown): number | null => (typeof v === "number" ? v : null);
+  return { corp: String(r.corp_code), fy: Number(r.fy), ord: Number(r.ord), pend: String(r.period_end), no: String(r.rcept_no), dt: String(r.rcept_dt), status: String(r.status), hangul: Number(r.hangul), cos: num(r.cos), jac: num(r.jac) };
+}
+
 /** 신호일 d보다 먼저 접수된 보고서 중 기간이 가장 늦은 것. 분기 말이 maxAge일보다 오래됐으면 없음. */
 export function r32Latest<T extends R32Filing>(list: readonly T[], d: string, maxAge = R32_MAX_AGE_DAYS): T | null {
   let top: T | null = null;

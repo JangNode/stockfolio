@@ -22,7 +22,7 @@ export const R32_MIN_GROUP = 30;
 // 재점검 표본. 1차(회차 3, 시드 20261223)에 뽑힌 회사는 뺀다
 export const R32_PROBE = { seed: 20261229, live: 20, gone: 20, early: 10, earlyYear: 2014, goneBefore: "2025-01-01", callCap: 500, others: 5 } as const;
 /** 통과선 P1~P6은 회차 3에서 정한 그대로(dart-text-probe.md). P3는 남긴 기간의 가장 이른 두 접수연도로 읽는다. */
-export const R32_CRIT = { p1: 0.95, p2: 0.9, p3: 0.9, p3MinDocs: 40, p4Hangul: 20_000, p4: 0.95, p5: 0.95, maxCalls: 16_000, maxMib: 20, coverage: 0.6, startBy: "2014-06-30", minStocks: 60, minEntries: 100, maxCorr: 0.9 } as const;
+export const R32_CRIT = { p1: 0.95, p2: 0.9, p3: 0.9, p3MinDocs: 40, p4Hangul: 20_000, p4: 0.95, p5: 0.95, maxCalls: 16_000, maxMib: 20, coverage: 0.6, startBy: "2014-06-30", minStocks: 60 } as const;
 
 export const R32_KEY_ENVS = ["DART_API_KEY_2", "DART_API_KEY_3"] as const;
 /** 하루 20,000건의 80%(PROTOCOL §9-3·9-15). */
@@ -42,6 +42,10 @@ export const R32_SOFT_DEADLINE_MINUTES = 255;
 export const R32_FLUSH_EVERY_CORPS = 40;
 
 // ---- 시험(LZP1). 사전등록: docs/research/queue-20261227-lzp.md ----
+/** 직전까지 쓴 번호 다음. 시험 직전에 실제 누적으로 확인한다. */
+export const R32_TRIAL = 554;
+/** 수집 뒤 점검(only=r32check) P7이 정한 첫 월말. 성과 계산 전에 채운다. */
+export const R32_FIRST_SIGNAL = "2014-05-30";
 export const R32_N = 6;
 export const R32_KEEP_MULT = 2;
 export const R32_SCORE_TOL = 1e-9;

@@ -26,13 +26,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        i: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        i: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       - name: Plain connection check
         run: |
-          for h in apis.data.go.kr data-dbg.krx.co.kr opendart.fss.or.kr openapi.koreainvestment.com:9443; do
-            curl -s -o /dev/null --connect-timeout 10 --max-time 20 -w "NET $h connect=%{time_connect}s code=%{http_code} exit=%{exitcode}\n" "https://$h/" || true
+          h=apis.data.go.kr
+          echo "NET dns $(getent ahostsv4 $h | awk '{print $1}' | sort -u | tr '\n' ' ')"
+          for t in 1 2 3 4 5; do
+            curl -4 -s -o /dev/null --connect-timeout 10 --max-time 20 -w "NET try$t ip=%{remote_ip} connect=%{time_connect}s code=%{http_code} exit=%{exitcode}\n" "https://$h/" || true
+            sleep 8
           done
+          curl -4 -s -o /dev/null --connect-timeout 30 --max-time 40 -w "NET try30s ip=%{remote_ip} connect=%{time_connect}s code=%{http_code} exit=%{exitcode}\n" "https://$h/" || true
 
   run:
     if: ${{ inputs.mode != 'net' }}

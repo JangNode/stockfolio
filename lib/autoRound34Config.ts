@@ -25,8 +25,8 @@ export const R34_P0: R34Pick = { n: R34_N, keepRank: R34_N * R34_KEEP_MULT, cap:
 // ---- 시험(IPE1). 사전등록: docs/research/queue-20261227-ipe.md ----
 /** 직전까지 쓴 번호 다음. 시험 직전에 실제 누적으로 확인한다. */
 export const R34_TRIAL = 554;
-/** 자료 점검 I2가 정한 첫 월말. 점검 뒤 커밋으로 고정한다. */
-export const R34_FIRST_SIGNAL = "";
+/** 자료 점검 I2가 정한 첫 월말(docs/research/ipe-probe.md §4). */
+export const R34_FIRST_SIGNAL = "2011-05-31";
 export const R34_SCORE_TOL = 1e-12;
 export const R34_OFF_TOL = 1e-10;
 /** src "fip"는 배선 점검용 off-switch(FIP1 순위표) — 시험 정의가 아니다. */

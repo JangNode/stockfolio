@@ -1,4 +1,5 @@
 import "server-only";
+import { readFileSync } from "node:fs";
 import { parquetReadObjects } from "hyparquet";
 import { fetchKrxDay } from "@/lib/krxDailySource";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -139,7 +140,8 @@ export interface KospiMonthEnd {
 /** 연구 수집 파일 뒤 월말에 KRX에서 받아 둔 KOSPI 목록(fip1c_kospi_month_end). */
 export async function listKospiMonthEnds(): Promise<KospiMonthEnd[]> {
   const rows = await selectAll<{ trade_date: string; codes: string[] }>(MEMBERSHIP, (f, t) => supabaseAdmin.from(MEMBERSHIP).select("trade_date, codes").order("trade_date").range(f, t));
-  return rows.map((r) => ({ date: r.trade_date, codes: r.codes }));
+  const forced = forcedKospiList(); // 점검용: 저장된 같은 날 목록 대신 비교하는 자료의 목록을 쓴다
+  return rows.filter((r) => r.trade_date !== forced?.date).map((r) => ({ date: r.trade_date, codes: r.codes }));
 }
 
 /**
@@ -170,7 +172,14 @@ function shortCode(r: { ISU_CD?: string; ISU_SRT_CD?: string }): string | null {
 }
 
 /** KRX stk_bydd_trd(dateIso) 1회로 그날 KOSPI 상장 종목 코드(거래 여부 무관, 연구 수집기와 같은 기준). 응답이 너무 적으면 던진다. */
+function forcedKospiList(): KospiMonthEnd | null {
+  const f = process.env.CHECK_KOSPI_LIST;
+  return f ? (JSON.parse(readFileSync(f, "utf8")) as KospiMonthEnd) : null;
+}
+
 export async function fetchKrxKospiCodes(dateIso: string): Promise<string[]> {
+  const forced = forcedKospiList(); // 점검용: 비교하는 자료의 코스피 목록을 쓴다
+  if (forced?.date === dateIso) return forced.codes;
   const codes = new Set<string>();
   for (const r of await fetchKrxDay("stk_bydd_trd", dateIso)) { const c = shortCode(r); if (c) codes.add(c); }
   if (codes.size < FIP1C_KRX_KOSPI_MIN_ROWS) throw new Error(`KRX stk_bydd_trd(${dateIso}) KOSPI ${codes.size}종목 < ${FIP1C_KRX_KOSPI_MIN_ROWS} — 미반영 또는 이상 응답`);

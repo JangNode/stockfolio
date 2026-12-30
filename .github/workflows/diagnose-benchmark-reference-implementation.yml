@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch | net | retry3 | kisme | kisnext | kissnap"
+        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch | net | retry3 | kisme | kisnext | kissnap | kisfinal"
         type: string
         required: true
       target:
@@ -165,6 +165,33 @@ jobs:
         run: npx tsx --conditions=react-server scripts/diagnose-kis-snapshot.ts
         env:
           KS_DATE: ${{ inputs.target }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+
+      - name: Compare both KIS month-end values with KRX, then the signals
+        if: ${{ inputs.mode == 'kisfinal' }}
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          npx tsx --conditions=react-server scripts/diagnose-kis-final.ts
+          D=${KF_DATE:-2026-12-30}
+          for v in krx night next; do
+            export PARQUET_CACHE_DIR=$PWD/.parquet-cache-$v CHECK_KOSPI_LIST=$PWD/.parquet-cache-$v/kospi.json
+            FIP1C_VERIFY_DATES=$D npm run -s fip1c:signal > fip-$v.log 2>&1 & a=$!
+            SM3_DRY_FROM=$D npm run -s sm3:daily > sm3-$v.log 2>&1 & b=$!
+            wait $a || { tail -30 fip-$v.log; exit 1; }
+            wait $b || { tail -30 sm3-$v.log; exit 1; }
+            for j in fip sm3; do
+              if grep -E "${D:0:4}\.parquet" $j-$v.log | grep -q '다운로드'; then echo "만든 가격 파일 대신 원래 파일을 받음($j $v) — 대조 무효"; exit 1; fi
+              grep -E '^(FIP1C_|SM3_|목표|다음 거래일|마지막 월말|평가액)' $j-$v.log | sed -E 's/,[0-9.]+초$//' > $j-$v.txt
+            done
+          done
+          grep -E '^(FIP1C_META,|FIP1C_CORE_AT_SIGNAL,|FIP1C_HOLD,)' fip-krx.txt; grep -E '^(목표|다음 거래일|마지막 월말)' sm3-krx.txt
+          for v in night next; do for j in fip sm3; do
+            if diff -q $j-krx.txt $j-$v.txt > /dev/null; then echo "SIGNAL $v $j $(wc -l < $j-krx.txt)줄 → 같음"; else echo "SIGNAL $v $j → 다름"; diff $j-krx.txt $j-$v.txt | head -80 || true; fi
+          done; done
+        env:
+          KF_DATE: ${{ inputs.target }}
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
 

@@ -3,6 +3,8 @@
  * 쓰기는 실제 DB·Storage로 보내지 않고 SHADOW_DIR에만 남기고, 뒤이어 도는 배치는 그 내용을 읽는다(PostgREST의 필요한 부분만 흉내).
  * - NY_NOW: JS 시계를 이 시각으로 맞춘다.
  * - SH_KRX: {"2026-12-24":"2026-12-22",…} 아직 없는 날의 KRX 응답을 실제 과거 날의 응답으로 대신한다. 그 밖의 SH_KRX_FROM 이후 날짜는 빈 응답(휴장).
+ * - SH_FSC: 금융위원회 자료 흉내(KRX 응답을 새 자료 항목 이름으로 바꿔 답함, 실제 호출 없음). ok = 정상, down = 모두 연결 실패, mid = 첫 응답만 주고 그 뒤 연결 실패, 429·403 = 그 상태 코드. 없으면 금융위원회 서버를 부르지 못하게 막음.
+ *   연결 실패일 때 재시도 대기(10초·30초)는 짧게 줄인다.
  * - SH_HOT_END: 최근 가격 표의 마지막 날짜 조회에 이 날짜를 답한다(그날 14:30 배치가 끝난 상태).
  */
 import fs from "node:fs";
@@ -159,10 +161,30 @@ async function krx(url, input, init) {
   return new Response(fs.readFileSync(f, "utf8").replaceAll(src.replaceAll("-", ""), bas), { status: 200, headers: { "content-type": "application/json" } });
 }
 
+let fscSeen = 0;
+async function fsc(url) {
+  const mode = process.env.SH_FSC;
+  if (!mode) throw new Error("막음: 금융위원회 서버");
+  fscSeen++;
+  if (mode === "429" || mode === "403") return new Response("거부", { status: Number(mode) });
+  if (mode === "down" || (mode === "mid" && fscSeen > 1)) { console.log(`[그림자] 금융위원회 연결 실패 흉내(${fscSeen}번째 요청)`); throw new TypeError("fetch failed", { cause: { code: "UND_ERR_CONNECT_TIMEOUT" } }); }
+  const bas = url.searchParams.get("basDt"), op = url.pathname.split("/").pop();
+  const day = async (api) => (await (await krx(new URL(`https://data-dbg.krx.co.kr/svc/apis/${api}?basDd=${bas}`), `https://data-dbg.krx.co.kr/svc/apis/${api}?basDd=${bas}`, { headers: { AUTH_KEY: process.env.KRX_API_KEY } })).json()).OutBlock_1 ?? [];
+  let item;
+  if (op.startsWith("getStockMarketIndex")) { const n = url.searchParams.get("idxNm"); item = (await day(n === "코스피" ? "idx/kospi_dd_trd" : "idx/kosdaq_dd_trd")).filter((r) => r.IDX_NM === n).map((r) => ({ basDt: bas, idxNm: n, clpr: r.CLSPRC_IDX })); }
+  else {
+    const rows = op.startsWith("getETF") ? (await day("etp/etf_bydd_trd")).map((r) => [r, ""]) : [...(await day("sto/stk_bydd_trd")).map((r) => [r, "KOSPI"]), ...(await day("sto/ksq_bydd_trd")).map((r) => [r, "KOSDAQ"])];
+    item = rows.map(([r, m]) => ({ basDt: bas, srtnCd: r.ISU_CD, itmsNm: r.ISU_NM, mrktCtg: m, clpr: r.TDD_CLSPRC, mkp: r.TDD_OPNPRC, hipr: r.TDD_HGPRC, lopr: r.TDD_LWPRC, trqu: r.ACC_TRDVOL, trPrc: r.ACC_TRDVAL, mrktTotAmt: r.MKTCAP, lstgStCnt: r.LIST_SHRS }));
+  }
+  return json({ response: { header: { resultCode: "00", resultMsg: "NORMAL SERVICE." }, body: { totalCount: item.length, items: { item } } } });
+}
+if (process.env.SH_FSC) { const realTimeout = globalThis.setTimeout; globalThis.setTimeout = (fn, ms, ...a) => realTimeout(fn, ms === 10_000 || ms === 30_000 ? 5 : ms, ...a); }
+
 globalThis.fetch = async (input, init = {}) => {
   if (typeof input === "object" && !(input instanceof URL) && "method" in input) throw new Error("흉내 내지 않는 요청 형식(Request 객체)");
   const url = new URL(typeof input === "string" ? input : input.href), method = (init.method ?? "GET").toUpperCase();
   if (url.hostname.endsWith("krx.co.kr") && url.pathname.includes("/svc/apis/")) return krx(url, input, init);
+  if (url.hostname === "apis.data.go.kr") return fsc(url);
   if (!url.href.startsWith(SUPABASE)) {
     if (method !== "GET") throw new Error(`막음: ${method} ${url.hostname}`);
     return realFetch(input, init);

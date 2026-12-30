@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch | net"
+        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch | net | retry3"
         type: string
         required: true
       target:
@@ -210,6 +210,16 @@ jobs:
           job kodex "$(TZ=Asia/Seoul date +%FT%T+09:00)" kodex:sector-signal KSS_SIGNAL_DATE=2026-11-30
           job fip "$(TZ=Asia/Seoul date +%FT%T+09:00)" fip1c:signal FIP1C_VERIFY_DATES=2026-11-30
           job sm3 "$(TZ=Asia/Seoul date +%FT%T+09:00)" sm3:daily SM3_DRY_FROM=2026-11-30
+
+      - name: Rehearse retries on new runners (all writes kept in a local copy, once vs repeated)
+        if: ${{ inputs.mode == 'retry3' }}
+        run: |
+          set +e -uo pipefail
+          bash scripts/diagnose-retry3.sh once > once.log 2>&1 & a=$!
+          bash scripts/diagnose-retry3.sh chain > chain.log 2>&1 & b=$!
+          wait $a; ra=$?; wait $b; rb=$?
+          cat once.log; cat chain.log; node scripts/diagnose-retry3-compare.mjs; rc=$?
+          [ $ra = 0 ] && [ $rb = 0 ] && [ $rc = 0 ]
 
       - name: Rehearse the first trading day of 2027 (all writes kept in a local copy)
         if: ${{ inputs.mode == 'day14' }}

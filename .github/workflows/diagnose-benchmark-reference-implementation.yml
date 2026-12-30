@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch | net | retry3 | kisme"
+        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch | net | retry3 | kisme | kisnext"
         type: string
         required: true
       target:
@@ -146,6 +146,15 @@ jobs:
         if: ${{ inputs.mode == 'kisme' }}
         run: npx tsx --conditions=react-server scripts/diagnose-kis-monthend.ts
         env:
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+
+      - name: Next-day KIS fetch against KRX
+        if: ${{ inputs.mode == 'kisnext' }}
+        run: npx tsx --conditions=react-server scripts/diagnose-kis-nextday.ts
+        env:
+          KN_DATE: ${{ inputs.target }}
+          KN_NEXT: ${{ inputs.until }}
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
 

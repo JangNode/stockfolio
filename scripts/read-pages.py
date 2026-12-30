@@ -23,6 +23,17 @@ PAGES = {
         ("https://www.mdpi.com/2227-7072/6/4/88", r"patent.*(return|stock)|significan|KOSPI|sampl", 30),
         ("https://anderson-review.ucla.edu/underappreciated-investment-edge-company-trademark-filings", r"trademark|return|large|percent", 24),
     ],
+    # 2026-12-30 자율 회차 23 (2): 회사 번호 연결·상표·등록사항 서비스, 화면이 바뀐 곳 확인, EPO 문서(앞서 4MB에서 잘려 글자를 못 읽음 → 1회 더)
+    "r23b": [
+        ("https://www.data.go.kr/data/15059277/openapi.do?format=md", r".", 40),
+        ("https://www.data.go.kr/data/15057851/openapi.do?format=md", r".", 30),
+        ("https://www.data.go.kr/data/15058265/openapi.do?format=md", r".", 30),
+        ("https://www.data.go.kr/data/15056861/openapi.do?format=md", r".", 30),
+        ("https://www.data.go.kr/data/15179424/fileData.do?format=md", r".", 30),
+        ("https://plus.kipris.or.kr/portal/main/apiStatus.do?menuNo=210157", r"상표|특허|출원인|등록", 80),
+        ("https://link.epo.org/web/ops_v3.2_documentation_-_version_1.3.19_en.pdf", r"within|total-result-count|applicant|2000 |maximum|range|throttl|publicationdate|\bpd\b|\bpa\b", 90),
+        ("https://ira.lib.polyu.edu.hk/bitstream/10397/110402/1/hsu-et-al-2021-valuation-of-new-trademarks.pdf", r"total assets|value-weighted|large|big|size|microcap|lag|month|registration|gazette|NTA|alpha", 90),
+    ],
     # 2026-12-27 자율 회차 15: 업종 공통 이익 소식(Hui·Yeung 2013)과 한국의 업종 동질성·이익 발표 뒤 표류(Shin 외 2019)
     "r15": [
         ("https://ideas.repec.org/a/bla/joares/v51y2013i4p701-737.html", r"industry-wide|firm-specific|drift|persisten|underreact|fixation", 10),
@@ -75,7 +86,7 @@ def get(url: str, gap: float = 5.0):
     last = time.time()
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=60) as r:
-            return r.status, r.read(4_000_000), r.headers.get("content-type", "")
+            return r.status, r.read(20_000_000), r.headers.get("content-type", "")
     except urllib.error.HTTPError as e:
         return e.code, b"", ""
     except Exception as e:  # noqa: BLE001 — 접속 실패 종류만 남긴다
@@ -101,7 +112,7 @@ def text(raw: bytes) -> str:
 
 robots: dict = {}
 n = 0
-for url, words, cap in PAGES[os.environ.get("READ_SET") or "r23"]:
+for url, words, cap in PAGES[os.environ.get("READ_SET") or "r23b"]:
     host = urllib.parse.urlsplit(url).netloc
     if host not in robots:
         code, raw, _ = get(f"https://{host}/robots.txt"); n += 1
@@ -113,6 +124,7 @@ for url, words, cap in PAGES[os.environ.get("READ_SET") or "r23"]:
         print(f"\n### {host} robots.txt HTTP {code} {len(body)}자{' ' + raw.decode()[:40] if code == 0 else ''} | 이름이 적힌 AI 수집기: {', '.join(named) or '없음'}")
     ok, rp, code = robots[host]
     if not ok:
+        print(f"    받은 내용 앞부분: {re.sub(r'\\s+', ' ', body[:160])}")
         print(f"  {url}\n    robots.txt를 읽지 못해 읽지 않는다"); continue
     blocked = [b for b in [UA, *AI_BOTS] if not rp.can_fetch(b, url)]
     if blocked:

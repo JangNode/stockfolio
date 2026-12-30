@@ -1593,7 +1593,11 @@ jobs:
 
       - name: 자율 연구 공개 화면 읽기 — 논문 초록·자료 이용 조건 (which=vequity, only=paper; robots.txt 확인 뒤, 키 사용 0, 저장 없음)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'paper' }}
-        run: python3 -I scripts/read-pages.py
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+        run: |
+          python3 -I scripts/probe-ecos-inventory.py
+          env -u ECOS_API_KEY python3 -I scripts/read-pages.py
 
       - name: 자율 회차 12 GDELT 공식 문서·약관 읽기 (which=vequity, only=gdeltdoc; 자료 요청 없음, 간격 5초, 키 사용 0)
         if: ${{ steps.parquet_gate.outputs.gate == 'ok' && inputs.which == 'vequity' && inputs.only == 'gdeltdoc' }}

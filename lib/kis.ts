@@ -492,6 +492,14 @@ export async function getStockPrice(
   };
 }
 
+/** [점검용, 병합 금지] 원주가 일봉과 현재 상장주식수(배치 한도). */
+export async function getRawDailyForCheck(code: string, from: string, to: string): Promise<{ shares: number; capEok: number; rows: Record<string, string>[] }> {
+  const { appKey, appSecret } = getCredentials(), url = new URL("/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice", KIS_BASE_URL);
+  for (const [k, v] of Object.entries({ FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_DATE_1: from, FID_INPUT_DATE_2: to, FID_PERIOD_DIV_CODE: "D", FID_ORG_ADJ_PRC: "1" })) url.searchParams.set(k, v);
+  const d = (await kisFetch(url, "FHKST03010100", await getAccessToken(), appKey, appSecret, "batch")) as KisResponse & { output1?: Record<string, string>; output2?: Record<string, string>[] };
+  return { shares: Number(d.output1?.lstn_stcn), capEok: Number(d.output1?.hts_avls), rows: (d.output2 ?? []).filter((r) => r.stck_bsop_date) };
+}
+
 export interface KrxHolidayCheckDay {
   date: string; // YYYY-MM-DD
   isOpen: boolean;

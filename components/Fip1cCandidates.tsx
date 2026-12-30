@@ -5,6 +5,7 @@ import Link from "next/link";
 import useSWR from "swr";
 import { authJsonFetcher } from "@/lib/authFetch";
 import { useMarket } from "@/components/MarketContext";
+import { KR_PRICE_SOURCE_LABEL } from "@/lib/fscConfig";
 import { fip1cShares } from "@/lib/fip1cEngine";
 import type { Fip1cSignalRow } from "@/lib/fip1cStorage";
 
@@ -169,7 +170,7 @@ export default function Fip1cCandidates() {
                 수량 = 계좌 금액 × 목표 비중 ÷ 신호일 종가, 1주 단위 반올림(반올림 때문에 합계가 계좌 금액을 조금 넘을 수 있음). 신호일에 종가가 없는
                 종목(거래정지 등)은 직전 종가로 계산한다. 체결은 체결 예정일 종가라 실제 금액은
                 달라진다. 코어 비중은 신호일 종가 기준 보유 비중(교체 예정이면 교체 후 시총 비율). 계산 {latest.computed_at?.slice(0, 16).replace("T", " ")} UTC · 가격
-                자료 ~{latest.data_end} · K200P {latest.k200_count}종목 중 신호값 {latest.valid_count}종목.
+                자료 ~{latest.data_end} · K200P {latest.k200_count}종목 중 신호값 {latest.valid_count}종목. {KR_PRICE_SOURCE_LABEL}.
               </p>
             </>
           )}

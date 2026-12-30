@@ -35,3 +35,6 @@ export const FSC_SERVER_ERROR_CODES: readonly string[] = ["01", "02", "04", "05"
  * 간격과 다시 돌리는 일은 .github/actions/fsc-retry가 한다(환경 변수 FSC_ATTEMPT = 몇 번째 실행인지, FSC_RETRY_MARKER = 다시 돌려 달라는 표시 파일).
  */
 export const FSC_MAX_ATTEMPTS = 3;
+
+/** 화면에 적는 출처(공공누리 제1유형 — 출처 표시 조건). */
+export const KR_PRICE_SOURCE_LABEL = "시세 출처: 금융위원회(공공데이터포털)";

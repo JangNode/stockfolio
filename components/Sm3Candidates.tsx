@@ -4,6 +4,7 @@ import Link from "next/link";
 import useSWR from "swr";
 import { authJsonFetcher } from "@/lib/authFetch";
 import { useMarket } from "@/components/MarketContext";
+import { KR_PRICE_SOURCE_LABEL } from "@/lib/fscConfig";
 import { fip1cShares } from "@/lib/fip1cEngine";
 import { SM3_BADGE, SM3_CAPITAL, SM3_FIRST_SIGNAL, SM3_START, SM3_STRATEGY_LABEL } from "@/lib/sm3Config";
 import { SM3_ROLE_LABEL, type Sm3State } from "@/lib/sm3Account";
@@ -165,7 +166,7 @@ export default function Sm3Candidates() {
 
               <p className="mt-3 text-[11px] leading-relaxed text-ink-faint">
                 수량 = 1,000만 원 × 목표 비중 ÷ 신호일 종가, 1주 단위 반올림. 체결은 체결 예정일 종가라 실제 금액은 달라집니다. 이 화면은 {SM3_BADGE}.
-                손절 누적: FIP1 {st.stops.fip}회 · LV1 {st.stops.lv}회. 계산 {data?.row?.computed_at?.slice(0, 16).replace("T", " ")} UTC.
+                손절 누적: FIP1 {st.stops.fip}회 · LV1 {st.stops.lv}회. 계산 {data?.row?.computed_at?.slice(0, 16).replace("T", " ")} UTC. {KR_PRICE_SOURCE_LABEL}.
               </p>
             </>
           )}

@@ -183,7 +183,7 @@ jobs:
             tool selftest; tool mkcache; signals .parquet-cache-fsc self; judge self same
             FSC_PERTURB=1 tool selftest; tool mkcache; signals .parquet-cache-fsc bent; judge bent differ 12
           else
-            tool mkcache; signals .parquet-cache-fsc fsc; judge fsc any
+            tool mkcache; signals .parquet-cache-fsc fsc; judge fsc any 400
           fi
 
       - name: KODEX sector signal recovery (recompute into a local copy, then backup or verify)

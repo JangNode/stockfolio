@@ -1,5 +1,5 @@
 import "server-only";
-import { FSC_BASE_URL, FSC_CALL_GAP_MS, FSC_MAX_ROWS, FSC_OPS, FSC_RETRY_WAITS_MS, FSC_TIMEOUT_MS, type FscOp } from "@/lib/fscConfig";
+import { FSC_BASE_URL, FSC_CALL_GAP_MS, FSC_MAX_ROWS, FSC_OPS, FSC_RETRY_WAITS_MS, FSC_SERVER_ERROR_CODES, FSC_TIMEOUT_MS, type FscOp } from "@/lib/fscConfig";
 
 /**
  * 공공데이터포털 금융위원회 시세 API 클라이언트(서버 전용). 기준값과 출처는 lib/fscConfig.ts.
@@ -22,12 +22,15 @@ export function scrubFscKey(text: string): string {
   return out.replace(/serviceKey=[^&\s"'<]+/gi, "serviceKey=[키]");
 }
 
-/** 응답이 왔지만 정상 코드가 아닌 경우(활용신청 안 됨, 한도 초과, 파라미터 오류 등). 다시 불러도 같은 결과라 재시도하지 않는다. */
+/** 응답이 왔지만 쓸 수 없는 경우(활용신청 안 됨, 한도 초과, 접근 거부, 파라미터 오류, 행 수 불일치 등). 다시 부르지 않고 바로 예비 경로로 간다. */
 export class FscApiError extends Error {
   constructor(readonly op: FscOp, readonly code: string, detail: string) {
     super(`금융위원회 ${op} 응답 오류 ${code}: ${detail}`);
   }
 }
+
+/** 시간 초과·연결 끊김·서버 오류로 끝까지 받지 못한 경우. 다른 실행기에서 다시 시도할 만한 실패는 이것뿐이다. */
+export class FscUnavailableError extends Error {}
 
 interface Envelope {
   header?: { resultCode?: string; resultMsg?: string };
@@ -63,6 +66,7 @@ function parsePage(op: FscOp, status: number, text: string): FscPage {
     const msg = /<returnAuthMsg>([^<]+)</.exec(text)?.[1] ?? text.replace(/\s+/g, " ").slice(0, 160);
     throw new FscApiError(op, reason, scrubFscKey(msg));
   }
+  if (FSC_SERVER_ERROR_CODES.includes(code)) throw new FscUnavailableError(`응답 코드 ${code}`);
   if (code !== "00") throw new FscApiError(op, code, scrubFscKey(env?.header?.resultMsg ?? ""));
   const items = env?.body?.items;
   const list = Array.isArray(items) ? items : typeof items === "object" && items !== null ? items.item : undefined;
@@ -70,7 +74,7 @@ function parsePage(op: FscOp, status: number, text: string): FscPage {
   return { total: Number(env?.body?.totalCount ?? rows.length), rows };
 }
 
-/** 한 페이지 요청. 시간 초과·5xx만 FSC_RETRY_WAITS_MS 간격으로 다시 부른다. */
+/** 한 페이지 요청. 시간 초과·연결 끊김·서버 오류만 FSC_RETRY_WAITS_MS 간격으로 다시 부르고, 끝내 안 되면 FscUnavailableError. */
 export async function fetchFscPage(op: FscOp, params: Record<string, string>, pageNo = 1, numOfRows = FSC_MAX_ROWS): Promise<FscPage> {
   const query = new URLSearchParams({ ...params, resultType: "json", pageNo: String(pageNo), numOfRows: String(numOfRows) });
   const url = `${FSC_BASE_URL}/${FSC_OPS[op]}?serviceKey=${encodedKey()}&${query.toString()}`;
@@ -90,7 +94,7 @@ export async function fetchFscPage(op: FscOp, params: Record<string, string>, pa
     }
     if (attempt < FSC_RETRY_WAITS_MS.length) await sleep(FSC_RETRY_WAITS_MS[attempt]);
   }
-  throw new Error(`금융위원회 ${op} 요청 ${FSC_RETRY_WAITS_MS.length + 1}회 실패: ${last}`);
+  throw new FscUnavailableError(`금융위원회 ${op} 요청 ${FSC_RETRY_WAITS_MS.length + 1}회 실패: ${last}`);
 }
 
 /** 조건에 맞는 모든 행(페이지를 끝까지 넘긴다). 받은 행 수가 전체 수와 다르면 던진다. */
@@ -102,7 +106,7 @@ export async function fetchFscAll(op: FscOp, params: Record<string, string>): Pr
     if (next.rows.length === 0) break;
     rows.push(...next.rows);
   }
-  if (rows.length !== first.total) throw new Error(`금융위원회 ${op}: 전체 ${first.total}행인데 ${rows.length}행만 받음`);
+  if (rows.length !== first.total) throw new FscApiError(op, "행 수", `전체 ${first.total}행인데 ${rows.length}행만 받음`);
   return rows;
 }
 

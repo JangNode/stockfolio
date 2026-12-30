@@ -1,11 +1,14 @@
 import "server-only";
-import { FSC_FIRST_DATE } from "@/lib/fscConfig";
-import { fetchFscAll, FscApiError } from "@/lib/fscMarketData";
+import { writeFileSync } from "node:fs";
+import { FSC_FIRST_DATE, FSC_MAX_ATTEMPTS } from "@/lib/fscConfig";
+import { fetchFscAll, FscUnavailableError } from "@/lib/fscMarketData";
 import { KRX_DAY_MEMO_DATES, KRX_DAY_MIN_ROWS, KRX_DAY_PATHS, KRX_OPEN_API_BASE_URL, KRX_RETRY_WAITS_MS, KRX_TIMEOUT_MS, type KrxDayKind } from "@/lib/krxDailySourceConfig";
 
 /**
  * 국내 하루치 시세(서버 전용). 금융위원회 자료를 먼저 부르고, 자료가 없거나 오류면 KRX Open API(종료 전까지 예비)를 부른다.
  * 어느 쪽에서 받아도 KRX 항목 이름(ISU_CD, TDD_CLSPRC 등)으로 돌려주므로 부르는 쪽의 계산은 그대로다.
+ * 금융위원회 서버에 연결하지 못하면(시간 초과·연결 끊김·서버 오류) 예약 작업은 KRX로 가지 않고 던진다. 새 실행기에서 다시 돌리고,
+ * 마지막 회차에서도 안 될 때만 KRX를 쓴다(환경 변수 FSC_ATTEMPT가 없는 수동·주간 작업은 바로 KRX).
  * 휴장일이거나 아직 올라오지 않은 날은 빈 배열. 하루치가 덜 올라왔거나 두 경로가 모두 실패하면 던진다.
  */
 export type KrxDayRow = Record<string, string>;
@@ -76,21 +79,36 @@ async function fromKrx(kind: KrxDayKind, basDd: string): Promise<KrxDayRow[]> {
  */
 let fscUnreachable = false;
 
+/** 새 실행기에서 다시 돌릴 회차가 남아 있는지. */
+const hasNextAttempt = (): boolean => { const n = Number(process.env.FSC_ATTEMPT || NaN); return n >= 1 && n < FSC_MAX_ATTEMPTS; };
+/** 부르는 쪽이 오류를 삼켜도 다시 돌릴 수 있게 표시 파일을 남기고 던진다. */
+function requestNextAttempt(problem: string): never {
+  const marker = process.env.FSC_RETRY_MARKER;
+  if (marker) writeFileSync(marker, "1");
+  throw new Error(`${problem} — 새 실행기에서 다시 돌린다(${process.env.FSC_ATTEMPT}/${FSC_MAX_ATTEMPTS}회차)`);
+}
+
 /** 하루치 자료(date는 YYYY-MM-DD 또는 YYYYMMDD). 동작은 파일 위 설명 참고. */
 export async function fetchKrxDay(kind: KrxDayKind, date: string): Promise<KrxDayRow[]> {
   const basDd = date.replaceAll("-", ""), hasKrx = krxKey() !== "";
-  const canFsc = fscKey() !== "" && basDd >= FSC_FIRST_DATE.replaceAll("-", ""), useFsc = canFsc && !(fscUnreachable && hasKrx);
+  const retryLater = hasNextAttempt();
+  const canFsc = fscKey() !== "" && basDd >= FSC_FIRST_DATE.replaceAll("-", ""), useFsc = canFsc && !(fscUnreachable && (hasKrx || retryLater));
   let problem = "", partial = false;
   if (!canFsc) problem = "금융위원회 자료를 쓸 수 없는 날짜이거나 키가 없음";
-  else if (!useFsc) problem = "이 실행에서 금융위원회 서버에 연결하지 못함";
-  else {
+  else if (!useFsc) {
+    problem = "이 실행에서 금융위원회 서버에 연결하지 못함";
+    if (retryLater) requestNextAttempt(problem);
+  } else {
     try {
       const rows = await fromFsc(kind, basDd);
       if (rows.length >= KRX_DAY_MIN_ROWS[kind]) return rows;
       if (rows.length > 0) { partial = true; problem = `금융위원회 ${kind}(${basDd}) ${rows.length}행 < ${KRX_DAY_MIN_ROWS[kind]}행 — 아직 올라오는 중으로 봄`; }
     } catch (e) {
-      if (!(e instanceof FscApiError)) fscUnreachable = true;
       problem = messageOf(e);
+      if (e instanceof FscUnavailableError) {
+        fscUnreachable = true;
+        if (retryLater) requestNextAttempt(problem);
+      }
     }
   }
   if (!hasKrx) {

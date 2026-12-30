@@ -1,0 +1,31 @@
+name: 금융위원회 자료 재시도
+description: >
+  금융위원회 서버에 연결하지 못해 남긴 표시 파일(FSC_RETRY_MARKER)이 있으면 10분 뒤 같은 워크플로를 새 실행기에서 다시 돌린다(최대 3회차, lib/fscConfig.ts FSC_MAX_ATTEMPTS).
+  한도 초과(429)·접근 거부(403)·키 오류는 표시를 남기지 않고 바로 KRX로 가므로 여기까지 오지 않는다. 다시 돌리지 않을 때 앞 단계가 실패했으면 이 단계도 실패한다.
+inputs:
+  workflow: { description: 다시 돌릴 워크플로 파일 이름, required: true }
+  outcome: { description: 앞 단계의 결과(success·failure·skipped·cancelled), required: true }
+  attempt: { description: 지금 몇 회차인지, required: true }
+  inputs-json: { description: 이번 실행의 입력(toJSON(inputs)). 회차만 바꿔 그대로 넘긴다, required: false, default: "{}" }
+  token: { description: actions write 권한이 있는 토큰, required: true }
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        WORKFLOW: ${{ inputs.workflow }}
+        OUTCOME: ${{ inputs.outcome }}
+        ATTEMPT: ${{ inputs.attempt }}
+        INPUTS_JSON: ${{ inputs.inputs-json }}
+      run: |
+        if [ -f "$FSC_RETRY_MARKER" ]; then
+          next=$((ATTEMPT + 1))
+          jq -n --argjson i "${INPUTS_JSON:-null}" --arg ref "$GITHUB_REF_NAME" --arg next "$next" \
+            '{ref: $ref, inputs: ((($i // {}) | with_entries(select(.value != null)) | map_values(tostring)) + {fsc_attempt: $next})}' > "$RUNNER_TEMP/fsc-retry.json"
+          echo "::warning::금융위원회 서버에 연결하지 못했습니다(${ATTEMPT}회차). 10분 뒤 새 실행기에서 ${next}회차를 돌립니다."
+          sleep 600
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/dispatches" --input "$RUNNER_TEMP/fsc-retry.json"
+          exit 0
+        fi
+        if [ "$OUTCOME" = "failure" ]; then echo "::error::앞 단계가 실패했습니다."; exit 1; fi

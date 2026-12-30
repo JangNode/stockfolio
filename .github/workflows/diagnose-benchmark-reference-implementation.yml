@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch | net | retry3 | kisme | kisnext"
+        description: "selftest | probe | full | time | newyear | newyear-keep | kodex | krxcall | holiday | kodexbackup | kodexverify | day14 | switch | net | retry3 | kisme | kisnext | kissnap"
         type: string
         required: true
       target:
@@ -151,6 +151,7 @@ jobs:
 
       - name: Next-day KIS fetch against KRX
         if: ${{ inputs.mode == 'kisnext' }}
+        timeout-minutes: 40
         run: npx tsx --conditions=react-server scripts/diagnose-kis-nextday.ts
         env:
           KN_DATE: ${{ inputs.target }}
@@ -158,12 +159,14 @@ jobs:
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
 
-      - name: Keep today's KIS month-end rows for a later comparison
-        if: ${{ inputs.mode == 'kisme' }}
-        uses: actions/cache/save@v4
-        with:
-          path: .kis-monthend
-          key: kis-monthend-2026-12-30-${{ github.run_id }}
+      - name: Save the KIS list and share counts of the last trading day (private Storage)
+        if: ${{ inputs.mode == 'kissnap' }}
+        timeout-minutes: 60
+        run: npx tsx --conditions=react-server scripts/diagnose-kis-snapshot.ts
+        env:
+          KS_DATE: ${{ inputs.target }}
+          KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+          KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
 
       - name: Compare signals
         if: ${{ inputs.mode == 'full' || inputs.mode == 'selftest' || inputs.mode == 'kisme' }}

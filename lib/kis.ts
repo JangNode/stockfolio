@@ -221,6 +221,7 @@ async function kisFetch(
         custtype: "P",
       },
       cache: "no-store",
+      signal: AbortSignal.timeout(20_000), // 점검용: 응답 없는 요청에 끝없이 매달리지 않게 한다
     });
 
     const bodyText = await res.text();

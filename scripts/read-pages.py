@@ -7,6 +7,22 @@ import html, os, re, subprocess, tempfile, time, urllib.error, urllib.parse, url
 UA = "research-probe"
 AI_BOTS = ["ClaudeBot", "Claude-Web", "anthropic-ai", "GPTBot", "CCBot"]
 PAGES = {
+    # 2026-12-30 자율 회차 23(PROTOCOL §9-19): 사용자가 무료 키를 신청하면 열리는 공식 API의 안내 화면(시작 연도·한도·조건)
+    "r23": [
+        ("https://www.data.go.kr/data/15065437/openapi.do?format=md", r".", 60),
+        ("https://www.data.go.kr/data/15058125/openapi.do?format=md", r".", 45),
+        ("https://www.data.go.kr/data/15150946/openapi.do?format=md", r".", 60),
+        ("https://www.data.go.kr/data/15165120/fileData.do?format=md", r".", 30),
+        ("https://www.data.go.kr/data/15172802/fileData.do?format=md", r".", 30),
+        ("https://plus.kipris.or.kr/portal/data/util/DBII_000000000000001/view.do?menuNo=210000&subTab=SC002", r"출원인|일자|무료|건수|요금|월|기간|연도|19\d\d|20\d\d|약관|상업", 70),
+        ("https://epo.org/en/service-support/faq/searching-patents/open-patent-services/general-information/are-there-any", r".", 20),
+        ("https://www.epo.org/en/service-support/ordering/ops-terms-and-conditions", r"free|weekly|GB|robot|automat|commercial|redistribut|research|purpose", 24),
+        ("https://link.epo.org/web/ops_v3.2_documentation_-_version_1.3.19_en.pdf", r"within|total-result-count|applicant|2000 |maximum|range|throttl|publicationdate|\bpd\b|\bpa\b", 90),
+        ("https://kosis.kr/openapi/introduce/introduce_01List.do", r"무료|제한|호출|인증키|개인|상업|건", 30),
+        ("https://wikidocs.net/331431", r"API|유료|무료|신청|뉴스토어|협의", 24),
+        ("https://www.mdpi.com/2227-7072/6/4/88", r"patent.*(return|stock)|significan|KOSPI|sampl", 30),
+        ("https://anderson-review.ucla.edu/underappreciated-investment-edge-company-trademark-filings", r"trademark|return|large|percent", 24),
+    ],
     # 2026-12-27 자율 회차 15: 업종 공통 이익 소식(Hui·Yeung 2013)과 한국의 업종 동질성·이익 발표 뒤 표류(Shin 외 2019)
     "r15": [
         ("https://ideas.repec.org/a/bla/joares/v51y2013i4p701-737.html", r"industry-wide|firm-specific|drift|persisten|underreact|fixation", 10),
@@ -85,7 +101,7 @@ def text(raw: bytes) -> str:
 
 robots: dict = {}
 n = 0
-for url, words, cap in PAGES[os.environ.get("READ_SET") or "r15"]:
+for url, words, cap in PAGES[os.environ.get("READ_SET") or "r23"]:
     host = urllib.parse.urlsplit(url).netloc
     if host not in robots:
         code, raw, _ = get(f"https://{host}/robots.txt"); n += 1
@@ -101,7 +117,7 @@ for url, words, cap in PAGES[os.environ.get("READ_SET") or "r15"]:
     blocked = [b for b in [UA, *AI_BOTS] if not rp.can_fetch(b, url)]
     if blocked:
         print(f"  {url}\n    robots.txt가 막음({', '.join(blocked)}) → 읽지 않는다"); continue
-    code, raw, kind = get(url, max(5.0, float(rp.crawl_delay("*") or 0))); n += 1
+    code, raw, kind = get(url, max(25.0 if host == "www.data.go.kr" else 5.0, float(rp.crawl_delay("*") or 0))); n += 1
     t = pdf_text(raw) if raw[:5] == b"%PDF-" else text(raw)
     print(f"  {url}\n    HTTP {code} {kind} 글자 {len(t)}자")
     seen, k = set(), 0

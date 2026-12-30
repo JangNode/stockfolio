@@ -15,16 +15,27 @@ on:
         description: "확인 실행: 이 월말 신호일(YYYY-MM-DD)을 첫 신호일로 빈 계좌에서 시작해 저장 없이 계산만. 비우면 정상 실행(2026-12-30 신호부터, 저장)."
         type: string
         default: ""
+      fsc_attempt:
+        description: "금융위원회 서버 연결 재시도 회차(1~3). 자동으로 넣는 값이라 비워 두면 1회차"
+        type: string
+        default: "1"
 
 concurrency:
   group: sm3-daily
   cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write # 재시도 회차를 새 실행기에서 부르기 위해서만 쓴다(.github/actions/fsc-retry)
 
 jobs:
   daily:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      # 금융위원회 서버에 연결하지 못하면 표시 파일을 남기고, 마지막 단계(fsc-retry)가 10분 뒤 새 실행기에서 다시 돌린다(최대 3회차).
+      FSC_ATTEMPT: ${{ inputs.fsc_attempt || '1' }}
+      FSC_RETRY_MARKER: ${{ github.workspace }}/.fsc-retry-marker
       PARQUET_CACHE_DIR: ${{ github.workspace }}/.parquet-cache
     steps:
       - name: Checkout repository
@@ -50,6 +61,8 @@ jobs:
             parquet-v1-${{ runner.os }}-
 
       - name: Run SM3 daily record
+        id: main
+        continue-on-error: true
         run: npm run sm3:daily
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -58,3 +71,13 @@ jobs:
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: Retry on a new runner if the FSC server was unreachable
+        if: ${{ !cancelled() && steps.main.outcome != 'skipped' }}
+        uses: ./.github/actions/fsc-retry
+        with:
+          workflow: sm3-daily.yml
+          outcome: ${{ steps.main.outcome }}
+          attempt: ${{ env.FSC_ATTEMPT }}
+          inputs-json: ${{ toJSON(inputs) }}
+          token: ${{ github.token }}

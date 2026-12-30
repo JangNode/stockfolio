@@ -27,3 +27,11 @@ export const FSC_CALL_GAP_MS = 150;
 export const FSC_TIMEOUT_MS = 90_000;
 /** 일시 오류(시간 초과, 5xx) 재시도 전 대기. */
 export const FSC_RETRY_WAITS_MS: readonly number[] = [10_000, 30_000];
+/** 200으로 오지만 서버 쪽 오류인 응답 코드(활용자가이드 오류 코드표: 01 어플리케이션, 02 DB, 04 HTTP, 05 서비스 연결 실패). */
+export const FSC_SERVER_ERROR_CODES: readonly string[] = ["01", "02", "04", "05"];
+
+/**
+ * 서버에 연결하지 못했을 때 새 GitHub 실행기에서 다시 돌리는 횟수(처음 실행 포함). 2026-12-30 사용자 결정: 10분 간격, 최대 3회.
+ * 간격과 다시 돌리는 일은 .github/actions/fsc-retry가 한다(환경 변수 FSC_ATTEMPT = 몇 번째 실행인지, FSC_RETRY_MARKER = 다시 돌려 달라는 표시 파일).
+ */
+export const FSC_MAX_ATTEMPTS = 3;

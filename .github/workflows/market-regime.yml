@@ -24,6 +24,10 @@ on:
         description: "mode=backfill: 1이면 market_regime_daily에 없는 날짜만 입력(충돌 시 무시, 마이그레이션 적용 후에만)"
         required: false
         default: "0"
+      fsc_attempt:
+        description: "금융위원회 서버 연결 재시도 회차(1~3). 자동으로 넣는 값이라 비워 두면 1회차"
+        type: string
+        default: "1"
 
 # 종목 시세 Parquet을 쓰는 워크플로(일일 국면, 주간 백테스트)와 국면 백필이 겹치지 않도록 한 번에 하나만 실행한다(실행 중인 것은 취소하지 않음).
 # 주의: GitHub는 같은 그룹에 대기 중인 실행을 하나만 남기므로, 대기 중에 새 실행이 들어오면 이전 대기 실행은 취소된다.
@@ -31,11 +35,18 @@ concurrency:
   group: stock-price-parquet-refresh
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: write # 재시도 회차를 새 실행기에서 부르기 위해서만 쓴다(.github/actions/fsc-retry)
+
 jobs:
   regime:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
+      # 금융위원회 서버에 연결하지 못하면 표시 파일을 남기고, 마지막 단계(fsc-retry)가 10분 뒤 새 실행기에서 다시 돌린다(최대 3회차).
+      FSC_ATTEMPT: ${{ inputs.fsc_attempt || '1' }}
+      FSC_RETRY_MARKER: ${{ github.workspace }}/.fsc-retry-marker
       # 연도별 Parquet 가격 파일을 실행마다 다시 받지 않도록 디스크 캐시를 쓴다(lib/parquetDiskCache.ts).
       PARQUET_CACHE_DIR: ${{ github.workspace }}/.parquet-cache
     steps:
@@ -66,6 +77,8 @@ jobs:
       # 현재 연도 파일에 빠진 직전 거래일까지의 시세를 KRX Open API로 받아 붙인다(기존 날짜는 호출·덮어쓰기 없음).
       # 1월에는 작년 12월 말 공백을 메우려고 작년 파일도 본다(새 행이 없으면 업로드하지 않으므로 비용은 캐시 확인뿐).
       - name: Refresh current-year price parquet
+        id: refresh
+        continue-on-error: true
         if: ${{ inputs.mode != 'backfill' && inputs.dry_run != '1' }}
         run: |
           YEAR=$(date -u +%Y)
@@ -79,9 +92,15 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
+      # 가격 갱신이 실패했으면 계산하지 않고, 다시 돌리기로 했으면 이번 회차에서는 계산을 미룬다.
       - name: Compute market regime (daily)
+        id: main
+        continue-on-error: true
         if: ${{ inputs.mode != 'backfill' }}
-        run: npm run market-regime
+        run: |
+          if [ -f "$FSC_RETRY_MARKER" ]; then echo "다음 회차에서 계산합니다."; exit 0; fi
+          if [ "${{ steps.refresh.outcome }}" = "failure" ]; then echo "가격 갱신이 실패해 계산하지 않습니다."; exit 1; fi
+          npm run market-regime
         env:
           NODE_OPTIONS: --max-old-space-size=12288
           MARKET_REGIME_TARGET: ${{ inputs.target }}
@@ -122,3 +141,13 @@ jobs:
         with:
           path: .parquet-cache
           key: parquet-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Retry on a new runner if the FSC server was unreachable
+        if: ${{ !cancelled() && steps.main.outcome != 'skipped' }}
+        uses: ./.github/actions/fsc-retry
+        with:
+          workflow: market-regime.yml
+          outcome: ${{ steps.main.outcome }}
+          attempt: ${{ env.FSC_ATTEMPT }}
+          inputs-json: ${{ toJSON(inputs) }}
+          token: ${{ github.token }}

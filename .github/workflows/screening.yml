@@ -13,6 +13,14 @@ on:
         description: "오늘 이미 실행된 기록이 있어도 강제로 다시 스캔"
         type: boolean
         default: false
+      fsc_attempt:
+        description: "금융위원회 서버 연결 재시도 회차(1~3). 자동으로 넣는 값이라 비워 두면 1회차"
+        type: string
+        default: "1"
+
+permissions:
+  contents: read
+  actions: write # 재시도 회차를 새 실행기에서 부르기 위해서만 쓴다(.github/actions/fsc-retry)
 
 jobs:
   screen:
@@ -22,6 +30,9 @@ jobs:
     # 대비해 넉넉한 상한을 유지한다.
     timeout-minutes: 60
     env:
+      # 금융위원회 서버에 연결하지 못하면 표시 파일을 남기고, 마지막 단계(fsc-retry)가 10분 뒤 새 실행기에서 다시 돌린다(최대 3회차).
+      FSC_ATTEMPT: ${{ inputs.fsc_attempt || '1' }}
+      FSC_RETRY_MARKER: ${{ github.workspace }}/.fsc-retry-marker
       # 연도별 Parquet 가격 파일을 실행마다 다시 받지 않도록 디스크 캐시를 쓴다(lib/parquetDiskCache.ts).
       PARQUET_CACHE_DIR: ${{ github.workspace }}/.parquet-cache
     steps:
@@ -49,7 +60,9 @@ jobs:
       - name: Reset Parquet cache dirty marker
         run: rm -f .parquet-cache/.dirty
 
+      # 재시도 회차(2·3회차)에서는 맨 뒤의 시세 저장만 다시 한다 — 스크리닝·모의투자는 금융위원회 자료를 쓰지 않는다.
       - name: Run screening batch
+        if: ${{ (inputs.fsc_attempt || '1') == '1' }}
         run: npm run screen:all-stocks
         env:
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
@@ -66,6 +79,7 @@ jobs:
       # 국내 가상 계좌만 처리한다 — 미국 가상 계좌는 screening-us.yml이 미국 스크리닝
       # 직후 별도로 처리한다(scripts/paper-trade.ts의 PAPER_TRADE_MARKET 참고).
       - name: Run AI paper trading batch (KR)
+        if: ${{ (inputs.fsc_attempt || '1') == '1' }}
         run: npm run paper:trade
         env:
           PAPER_TRADE_MARKET: KR
@@ -77,6 +91,7 @@ jobs:
       # 중복으로 추가하지 않는다. 며칠 늦게 돌아도 해가 없는 작업이라 이 스텝 자체의
       # 실패/미실행에 대한 별도 감지는 두지 않는다.
       - name: Clean up old batch run logs
+        if: ${{ (inputs.fsc_attempt || '1') == '1' }}
         run: npm run cleanup:logs
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
@@ -87,6 +102,8 @@ jobs:
       # 워크플로 마지막에 붙인다. 오래된 구간을 Parquet로 옮기는 아카이빙은 별도
       # 워크플로(연 1회)가 맡는다.
       - name: Update recent daily stock prices
+        id: update
+        continue-on-error: true
         run: npm run update:stock-daily-prices-recent
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
@@ -97,7 +114,12 @@ jobs:
       # 방금 저장한 최신 거래일 기준으로 분할·병합 이벤트를 증분 탐지해 이벤트 테이블에 바로 등록한다(전체
       # 재스캔은 주간 장기 백테스트 워크플로가 맡는다). 다음 날 추적/모의투자가 조정계수를 즉시 반영한다.
       - name: Scan latest price adjustment events
-        run: npm run scan:latest-price-adjustment
+        id: main
+        continue-on-error: true
+        run: |
+          if [ -f "$FSC_RETRY_MARKER" ]; then echo "다음 회차에서 탐지합니다."; exit 0; fi
+          if [ "${{ steps.update.outcome }}" = "failure" ]; then echo "시세 저장이 실패해 탐지하지 않습니다."; exit 1; fi
+          npm run scan:latest-price-adjustment
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
@@ -117,3 +139,13 @@ jobs:
         with:
           path: .parquet-cache
           key: parquet-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Retry on a new runner if the FSC server was unreachable
+        if: ${{ !cancelled() && steps.main.outcome != 'skipped' }}
+        uses: ./.github/actions/fsc-retry
+        with:
+          workflow: screening.yml
+          outcome: ${{ steps.main.outcome }}
+          attempt: ${{ env.FSC_ATTEMPT }}
+          inputs-json: ${{ toJSON(inputs) }}
+          token: ${{ github.token }}

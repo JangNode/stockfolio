@@ -12,15 +12,27 @@ on:
         description: "신호일(YYYY-MM-DD, 월 마지막 거래일). 비우면 오늘이 첫 거래일인지 보고 직전 거래일로 계산. 실패한 달을 다시 계산할 때만 쓴다."
         type: string
         default: ""
+      fsc_attempt:
+        description: "금융위원회 서버 연결 재시도 회차(1~3). 자동으로 넣는 값이라 비워 두면 1회차"
+        type: string
+        default: "1"
 
 concurrency:
   group: kodex-sector-signal
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: write # 재시도 회차를 새 실행기에서 부르기 위해서만 쓴다(.github/actions/fsc-retry)
+
 jobs:
   signal:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # 금융위원회 서버에 연결하지 못하면 표시 파일을 남기고, 마지막 단계(fsc-retry)가 10분 뒤 새 실행기에서 다시 돌린다(최대 3회차).
+      FSC_ATTEMPT: ${{ inputs.fsc_attempt || '1' }}
+      FSC_RETRY_MARKER: ${{ github.workspace }}/.fsc-retry-marker
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,6 +47,8 @@ jobs:
         run: npm ci
 
       - name: Compute monthly signal
+        id: main
+        continue-on-error: true
         run: npm run kodex:sector-signal
         env:
           KSS_SIGNAL_DATE: ${{ inputs.signal_date }}
@@ -42,3 +56,13 @@ jobs:
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: Retry on a new runner if the FSC server was unreachable
+        if: ${{ !cancelled() && steps.main.outcome != 'skipped' }}
+        uses: ./.github/actions/fsc-retry
+        with:
+          workflow: kodex-sector-signal.yml
+          outcome: ${{ steps.main.outcome }}
+          attempt: ${{ env.FSC_ATTEMPT }}
+          inputs-json: ${{ toJSON(inputs) }}
+          token: ${{ github.token }}

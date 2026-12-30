@@ -4,9 +4,9 @@ name: FIP1C 전략 후보 월간 신호
 # fip1c_signals에 한 행을 쓴다(scripts/fip1c-signal.ts). 스크리닝 화면 "FIP1C 전략 후보" 카드가 이 행을 읽는다.
 # 검증 중인 후보(포워드 관찰 중)이며 매매 권유가 아니다. 운영 문서: docs/ops/fip1c-screening.md
 #
-# 예약: Supabase pg_cron 'trigger-fip1c-signal'이 평일 13:30 KST(04:30 UTC)에 workflow_dispatch를 부르고,
+# 예약: Supabase pg_cron 'trigger-fip1c-signal'이 평일 13:35 KST(04:35 UTC)에 workflow_dispatch를 부르고,
 # 첫 거래일이 아니면 SQL(fip1c_should_dispatch)이 먼저 거른다(supabase/migrations/20261216120000_create_fip1c_tables.sql).
-# 13:30인 이유: 신호일 종가는 연도별 Parquet에서 읽는데, 그 갱신(시장 국면 배치, 13:00 KST. docs/ops/kr-price-source.md)이 끝난 뒤여야 한다.
+# 13:35인 이유: 신호일 종가는 연도별 Parquet에서 읽는데, 그 갱신(시장 국면 배치, 13:00 KST. docs/ops/kr-price-source.md)이 끝난 뒤여야 한다.
 # 체결은 신호 다음 거래일(= 이 실행일) 종가라 몇 시간 밀리면 안 돼 GitHub schedule 대신 pg_cron을 쓴다(SKILLS.md).
 # 외부 호출은 KRX Open API(월말 KOSPI 목록, 월 1회)만 — KIS 호출 없음.
 on:

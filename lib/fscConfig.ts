@@ -24,7 +24,7 @@ export const FSC_FIRST_DATE = "2020-01-02";
 export const FSC_MAX_ROWS = 10_000;
 /** 요청 사이 최소 간격(초당 약 7건). 활용자가이드의 초당 30건 안쪽. */
 export const FSC_CALL_GAP_MS = 150;
-export const FSC_TIMEOUT_MS = 90_000;
+export const FSC_TIMEOUT_MS = 30_000;
 /** 일시 오류(시간 초과, 5xx) 재시도 전 대기. */
 export const FSC_RETRY_WAITS_MS: readonly number[] = [10_000, 30_000];
 /** 200으로 오지만 서버 쪽 오류인 응답 코드(활용자가이드 오류 코드표: 01 어플리케이션, 02 DB, 04 HTTP, 05 서비스 연결 실패). */

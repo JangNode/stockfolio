@@ -6,6 +6,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { fetchKrxDay } from "@/lib/krxDailySource";
 
 // 예약 작업(FSC_ATTEMPT 있음)이 언제 새 실행기를 부르고 언제 바로 KRX로 가는지. 연결 실패는 기억되므로 연결 실패 시험을 뒤에 둔다.
+console.log = () => {}; // 표준 출력에 찍힌 로그가 Node 테스트 실행기의 결과 전송과 섞이면 가끔 "Unable to deserialize cloned data"로 실패한다
 const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout;
 const dir = mkdtempSync(join(tmpdir(), "fsc-retry-")), marker = join(dir, "marker");
 let fsc: () => Response, seen: string[];

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { fetchKrxDay } from "@/lib/krxDailySource";
 
+console.log = () => {}; // 표준 출력에 찍힌 로그가 Node 테스트 실행기의 결과 전송과 섞이면 가끔 "Unable to deserialize cloned data"로 실패한다
 const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout;
 type Reply = { status?: number; json?: unknown } | Error;
 let fsc: (url: URL) => Reply, krx: (url: URL) => Reply, seen: string[];

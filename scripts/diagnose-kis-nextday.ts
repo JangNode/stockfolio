@@ -6,7 +6,7 @@ import AdmZip from "adm-zip";
 import iconv from "iconv-lite";
 import { getRawDailyForCheck } from "@/lib/kis";
 
-const D = process.env.KN_DATE ?? "2026-12-29", NEXT = process.env.KN_NEXT ?? "", STOCK = new Set(["ST", "MF", "RT", "SC", "IF", "DR", "FS"]);
+const D = process.env.KN_DATE || "2026-12-29", NEXT = /^\d{4}-\d{2}-\d{2}$/.test(process.env.KN_NEXT ?? "") ? process.env.KN_NEXT! : "", STOCK = new Set(["ST", "MF", "RT", "SC", "IF", "DR", "FS"]);
 const KNOWN = /^(ST|MF|RT|SC|IF|DR|EW|EF|SW|SR|BC|FE|EN|FS)$/, TAIL = { kospi: [228, 227, 229], kosdaq: [222, 221, 223] } as const, EP = { kospi: "sto/stk_bydd_trd", kosdaq: "sto/ksq_bydd_trd" } as const;
 const kst = () => new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }), c8 = (d: string) => d.replaceAll("-", "");
 type R = Record<string, string>;
